@@ -5,7 +5,8 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
-  import { AlertCircle, Camera as CameraIcon, Plus, ExternalLink, Loader2, Pencil } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2 } from 'lucide-svelte';
+  import { formatFileSize } from '$lib/format';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
@@ -28,6 +29,10 @@
   let healthData = $state<Record<string, CameraHealth>>({});
   // Archives tab child (refresh after archiving a camera).
   let archivesTab: { refresh: () => Promise<void> } | null = null;
+  // Archive count for the tab badge — owned by ArchivesTab, reported via callback
+  // so there is a single listArchives() fetch and the badge stays fresh after
+  // the child deletes an archive group.
+  let archiveCount = $state(0);
 
   // Form state
   let showForm = $state(false);
@@ -337,7 +342,7 @@
 
   let tabItems = $derived([
     { id: 'active', label: t('cameras.tab.active'), icon: CameraIcon, count: cameras.length },
-    { id: 'archived', label: t('cameras.tab.archived'), icon: ArchiveIcon, count: archives.length },
+    { id: 'archived', label: t('cameras.tab.archived'), icon: ArchiveIcon, count: archiveCount },
   ]);
 
   async function openArchiveConfirm(camera: Camera) {
@@ -890,7 +895,7 @@
 
     <!-- Archived Tab (own component; content gated on `active` so the
          cleanup-progress poll survives tab switches). -->
-    <ArchivesTab bind:this={archivesTab} active={activeTab === 'archived'} />
+    <ArchivesTab bind:this={archivesTab} active={activeTab === 'archived'} oncount={(n) => archiveCount = n} />
   </main>
 
   <!-- Archive Confirm Dialog -->

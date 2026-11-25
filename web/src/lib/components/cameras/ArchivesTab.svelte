@@ -30,9 +30,11 @@
   interface Props {
     /** Whether this tab is visible (polling runs regardless). */
     active: boolean;
+    /** Reports the archive-group count to the host for the tab badge. */
+    oncount?: (count: number) => void;
   }
 
-  let { active }: Props = $props();
+  let { active, oncount }: Props = $props();
 
   let archives = $state<ArchiveGroup[]>([]);
   let confirmDeleteArchive = $state<string | null>(null);
@@ -63,6 +65,7 @@
     try {
       const res = await listArchives();
       archives = res.archives || [];
+      oncount?.(archives.length);
     } catch (e) {
       console.warn('Failed to load archives:', e);
     }
