@@ -9,6 +9,7 @@ package relay
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,10 +21,73 @@ import (
 )
 
 func newTestManager() *Manager {
+	// Stable per-camera hubs, matching CameraManager.GetHub in production.
+	// A fresh hub on every call would make the reconcile loop restart every
+	// target on every SetCameraTargets call (the stale-hub guard added for
+	// #1197 relies on pointer stability between recorder restarts).
+	var mu sync.Mutex
+	hubs := make(map[string]*streamhub.StreamHub)
+	provider := func(cameraID string) *streamhub.StreamHub {
+		mu.Lock()
+		defer mu.Unlock()
+		if h := hubs[cameraID]; h != nil {
+			return h
+		}
+		h := streamhub.New()
+		hubs[cameraID] = h
+		return h
+	}
 	return NewManager(
-		func(string) *streamhub.StreamHub { return streamhub.New() },
+		provider,
 		func(string) ([]byte, []byte, bool) { return []byte{0x67}, []byte{0x68}, true },
 	)
+}
+
+// TestManager_RestartsTargetWhenHubChanges is the #1197 regression guard: a
+// recorder restart (e.g. toggling audio_enabled) replaces the camera's hub.
+// The reconcile loop must treat that as a target change even when the target
+// config is byte-identical — otherwise the target keeps the dead hub, sends
+// headers only, and the receiver times out during reader init.
+func TestManager_RestartsTargetWhenHubChanges(t *testing.T) {
+	hub1, hub2 := streamhub.New(), streamhub.New()
+	current := hub1
+	m := NewManager(
+		func(string) *streamhub.StreamHub { return current },
+		func(string) ([]byte, []byte, bool) { return []byte{0x67}, []byte{0x68}, true },
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+
+	target := config.PushTargetConfig{
+		ID: "t1", Name: "Test", Protocol: "bogus", URL: "x://nope", Enabled: true,
+	}
+	m.SetCameraTargets("cam1", []config.PushTargetConfig{target})
+
+	m.mu.Lock()
+	rt1 := m.targets["cam1/t1"]
+	m.mu.Unlock()
+	require.NotNil(t, rt1)
+	require.Same(t, hub1, rt1.target.hub)
+
+	// Same hub + same config = no churn.
+	m.SetCameraTargets("cam1", []config.PushTargetConfig{target})
+	m.mu.Lock()
+	rt2 := m.targets["cam1/t1"]
+	m.mu.Unlock()
+	require.Same(t, rt1.target, rt2.target, "unchanged hub must not restart the target")
+
+	// New hub (recorder restarted) = restart the target on the fresh hub.
+	current = hub2
+	m.SetCameraTargets("cam1", []config.PushTargetConfig{target})
+	m.mu.Lock()
+	rt3 := m.targets["cam1/t1"]
+	m.mu.Unlock()
+	require.NotNil(t, rt3)
+	require.NotSame(t, rt1.target, rt3.target, "stale hub must restart the target")
+	require.Same(t, hub2, rt3.target.hub)
+
+	m.Stop()
 }
 
 func TestManager_FFmpegAvailable(t *testing.T) {

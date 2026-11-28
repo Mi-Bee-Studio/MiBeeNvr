@@ -228,7 +228,7 @@ func (t *PushTarget) connectRTMP(ctx context.Context) error {
 	// G.711 passthrough: subscribe to audio bus.
 	if g711SubID != "" {
 		if err := t.hub.SubscribeAudio(g711SubID, func(pts int64, codec model.AudioCodec, data []byte) {
-			if codec != model.AudioG711 {
+			if !isG711Codec(codec) {
 				return
 			}
 			d := durationFromPTS(pts)
@@ -420,7 +420,7 @@ func (t *PushTarget) connectRTMPH265Passthrough(ctx context.Context) error {
 
 	if g711SubID != "" {
 		if err := t.hub.SubscribeAudio(g711SubID, func(pts int64, codec model.AudioCodec, data []byte) {
-			if codec != model.AudioG711 {
+			if !isG711Codec(codec) {
 				return
 			}
 			d := durationFromPTS(pts)

@@ -194,17 +194,35 @@ func (m *Manager) SetCameraTargets(cameraID string, cfgs []config.PushTargetConf
 		desired[c.ID] = c
 	}
 
-	// Stop + remove targets that are gone or whose config changed.
+	// Stop + remove targets that are gone, whose config changed, or whose
+	// source hub was replaced by a recorder restart (#1197). The hub pointer
+	// is resolved once at target construction; a recorder restart (e.g. an
+	// audio_enabled toggle) creates a new hub, and a target left on the old
+	// one sends headers but no media — the receiver then times out during
+	// RTMP reader init.
 	for key, rt := range m.targets {
 		if rt.target.CameraID != cameraID {
 			continue
 		}
 		want, ok := desired[rt.target.Config.ID]
-		if !ok || !targetConfigEqual(want, rt.target.Config) {
+		staleHub := false
+		if ok && m.hubProvider != nil {
+			if current := m.hubProvider(cameraID); current != nil && rt.target.hub != current {
+				staleHub = true
+			}
+		}
+		if !ok || !targetConfigEqual(want, rt.target.Config) || staleHub {
+			reason := "removed"
+			if ok {
+				reason = "config changed"
+			}
+			if staleHub && targetConfigEqual(want, rt.target.Config) {
+				reason = "source hub changed"
+			}
 			rt.cancel()
 			delete(m.targets, key)
 			managerLogger.Info("relay target stopped",
-				"camera_id", cameraID, "target_id", rt.target.Config.ID, "reason", ternary(ok, "config changed", "removed"))
+				"camera_id", cameraID, "target_id", rt.target.Config.ID, "reason", reason)
 		}
 	}
 
