@@ -39,7 +39,7 @@ var statusLogger = slogx.Component("mqtt-status")
 
 // StatusPublisher forwards whitelisted event-bus topics to MQTT so smart-home
 // platforms (Home Assistant etc.) can consume NVR state without REST polling
-// or an SSE bridge. Implements the pkg/app Service interface.
+// or an SSE bridge. Implements the internal/app Service interface.
 type StatusPublisher struct {
 	bus  *event.EventBus
 	mqtt MQTTPublisher
@@ -56,7 +56,7 @@ func NewStatusPublisher(bus *event.EventBus, mqtt MQTTPublisher) *StatusPublishe
 	return &StatusPublisher{bus: bus, mqtt: mqtt}
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (p *StatusPublisher) Name() string { return "mqtt-status" }
 
 // Start subscribes to the whitelisted topics and launches the drain loop.

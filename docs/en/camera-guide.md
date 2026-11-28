@@ -883,11 +883,10 @@ Full guide: [Zero-Touch Camera Onboarding](onboarding.md) · API reference: [Onb
 - Discussions: [MiBee NVR Discussions](https://github.com/Mi-Bee-Studio/MiBeeNvr/discussions)
 - Discord: Join our community server for help
 
-### Professional Support
+### Integration Questions
 
-- Commercial support available for enterprise users
-- Contact us for custom camera integration
-- On-site consultation available for large deployments
+- Custom camera integration: open a GitHub Discussion with the device model and protocol details
+- Large deployments: share your topology in the Discussion so the community can compare notes
 
 ## Camera Discovery Tools
 

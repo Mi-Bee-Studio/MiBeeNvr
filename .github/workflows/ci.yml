@@ -139,6 +139,12 @@ jobs:
       # a renamed file silently turns them into 404s without this check.
       - name: Check docs relative links + zh/en parity
         run: python3 tests/check_docs_links.py
+
+      # Public-repo red lines: credentials, internal addresses, private repo
+      # names, commercial intent. High-confidence patterns only — see
+      # tests/check_sensitive_content.py.
+      - name: Scan for sensitive content
+        run: python3 tests/check_sensitive_content.py
   build:
     runs-on: ubuntu-latest
     # Run in parallel with test — build validates compilation; test validates correctness.
@@ -169,6 +175,7 @@ jobs:
       - name: Build
         run: |
           cp -r web/dist/* internal/ui/static/
+          python3 tests/check_spa_embed.py
           CGO_ENABLED=0 go build -trimpath ./cmd/mibee-nvr/
 
   # Desktop compile guard: release.yml ships windows/amd64 + darwin

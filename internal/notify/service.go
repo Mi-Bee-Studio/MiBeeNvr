@@ -46,7 +46,7 @@ var ErrNoSinks = errors.New("notifications.enabled is true but no sinks are conf
 // envelope, and fans them out to the configured webhook sinks. It also
 // implements the health pipeline's alert sink interface (camera
 // offline/frozen/etc. events do not travel the event bus — the pipeline
-// dispatches them directly). Implements the pkg/app Service interface.
+// dispatches them directly). Implements the internal/app Service interface.
 type Service struct {
 	bus    *event.EventBus
 	sinks  []*WebhookSink
@@ -86,7 +86,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	}, nil
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (s *Service) Name() string { return "notifications" }
 
 // Start subscribes to the bus and launches the sink workers. Idempotent.

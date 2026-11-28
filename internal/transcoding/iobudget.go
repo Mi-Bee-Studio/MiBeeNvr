@@ -9,7 +9,7 @@ import (
 // ioBudget paces transcode I/O against the process-wide background budget
 // (#848). nil = budgeting off (the io.budget_bytes_per_sec default) — tasks
 // run unthrottled exactly as before this variable existed. Set once by
-// pkg/app wiring at startup, before the queue starts; read-only afterwards.
+// internal/app wiring at startup, before the queue starts; read-only afterwards.
 var ioBudget iobudget.Limiter
 
 // SetIOBudget installs the shared background I/O budget for all transcode

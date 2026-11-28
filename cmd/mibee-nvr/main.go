@@ -373,7 +373,7 @@ func main() {
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			// WriteTimeout intentionally not set (SSE / streaming), matching
-			// the boot server built in pkg/app.
+			// the boot server built in internal/app.
 		}
 		httpSrv.RegisterOnShutdown(api.CloseStreams)
 		go func() {

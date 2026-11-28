@@ -13,7 +13,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2p"
 )
 
-// P2PController 是 pkg/app p2pAgent 暴露给 API 层的控制面（状态快照 +
+// P2PController 是 internal/app p2pAgent 暴露给 API 层的控制面（状态快照 +
 // 热应用配置）。nil（单测/能力缺席）时状态端点只报 unavailable。
 type P2PController interface {
 	Status() p2p.StatusSnapshot

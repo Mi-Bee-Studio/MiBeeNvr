@@ -131,7 +131,7 @@ type p2pLinkEvent struct {
 // 轮转见 appendViewerJSONL）。
 const p2pLinkEventCap = 200
 
-// RecordP2pLinkEvent 收一条链路事件（pkg/app 经 Manager.OnEvent 接线）：
+// RecordP2pLinkEvent 收一条链路事件（internal/app 经 Manager.OnEvent 接线）：
 // 落内存环 + 追加 events.jsonl（连接处理记录，重启后仍可查）。
 func (h *Handler) RecordP2pLinkEvent(ev p2p.Event) {
 	e := p2pLinkEvent{At: ev.At, Type: ev.Type, SessionID: ev.SessionID, Detail: ev.Detail}

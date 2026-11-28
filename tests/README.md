@@ -34,3 +34,5 @@ CI 的 `test` job 用 `go list ./...` 分片，已覆盖本目录；本地跑全
 | 脚本 | 职责 | 运行方 |
 |---|---|---|
 | `check_docs_links.py` | `docs/{zh,en}` 相对链接可解析 + 中英页面对等（#412 回归类） | CI `lint` job（`python3 tests/check_docs_links.py`），也可本地手跑 |
+| `check_sensitive_content.py` | 凭据/内网地址/私有仓名/商业措辞扫描；默认扫 `git ls-files`，`--paths` 可扫构建产物 | CI `lint` job；发布前扫二进制/SPA 产物 |
+| `check_spa_embed.py` | 校验 `internal/ui/static` 是完整构建产物且 `build-info.json` 指纹可对账 | CI `build` job；release 构建（带 `--expect-git`） |

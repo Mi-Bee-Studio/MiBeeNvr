@@ -72,7 +72,7 @@ func (h *Handler) SetSnapshotCapturer(c SnapshotCapturer) {
 }
 
 // HasSnapshotCapturer reports whether the snapshot capturer is wired —
-// observable wiring guard for the pkg/app regression tests.
+// observable wiring guard for the internal/app regression tests.
 func (h *Handler) HasSnapshotCapturer() bool {
 	return h.snapStore.HasCapturer()
 }

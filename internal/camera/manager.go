@@ -179,7 +179,7 @@ type CameraManager struct {
 	// preventing concurrent-recorder-construction leaks. See registry.go.
 	lifecycleMu sync.Map
 	// startStopMu serializes the top-level Start/Stop pair. App wiring runs
-	// Start detached (pkg/app spawns it in a goroutine so readiness doesn't
+	// Start detached (internal/app spawns it in a goroutine so readiness doesn't
 	// wait on cameras), so Stop can arrive while Start is still registering
 	// recorders — without this lock the teardown races the registration
 	// (fields + the recorder snapshot itself, leaking recorders that Stop

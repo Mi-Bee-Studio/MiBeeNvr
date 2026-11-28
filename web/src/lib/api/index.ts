@@ -416,7 +416,7 @@ export type {
 // Offload — remote object-storage archive (issue #874)
 export * from './offload';
 
-// P2P external access + commercial license
+// P2P external access + license
 export {
   getP2pSettings,
   updateP2pSettings,

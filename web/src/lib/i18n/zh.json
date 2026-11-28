@@ -2232,7 +2232,7 @@
   "settings.p2p.assocRequestedAt": "申请时间",
   "settings.p2p.assocConfirmedAt": "确认时间",
   "settings.p2p.configTitle": "外网远程访问",
-  "settings.p2p.licenseTitle": "商业化授权（License）",
+  "settings.p2p.licenseTitle": "授权（License）",
   "settings.p2p.online": "信令在线",
   "settings.p2p.offline": "信令离线",
   "settings.p2p.disabled": "未启用",

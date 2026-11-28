@@ -118,7 +118,7 @@ type appDeps struct {
 	healthMgr    *health.Manager
 	relayMgr     *relay.Manager
 
-	// licenseMgr 商业化收费授权（P2P 门控与 /api/license 共享同一实例，
+	// licenseMgr 授权（P2P 门控与 /api/license 共享同一实例，
 	// API 安装新文档热生效）。恒非 nil（未配文档时状态 none）。
 	licenseMgr *license.Manager
 

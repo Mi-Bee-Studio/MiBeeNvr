@@ -98,7 +98,7 @@ type Manager struct {
 	ctx  context.Context
 }
 
-// NewManager builds the manager (a pkg/app Service). Cameras are staged via
+// NewManager builds the manager (a internal/app Service). Cameras are staged via
 // SetCameras and reconciled on Start.
 func NewManager(cfg Config) *Manager {
 	if cfg.Log == nil {
@@ -121,7 +121,7 @@ func (m *Manager) segDur(cameraID string) time.Duration {
 	return m.cfg.SegmentDur
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (m *Manager) Name() string { return "tiered-recording" }
 
 // SetCameras stages the tiered camera set (camera IDs).

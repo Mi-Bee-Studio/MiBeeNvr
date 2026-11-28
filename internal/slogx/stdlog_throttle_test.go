@@ -95,7 +95,7 @@ func TestStdLogThrottle_SurvivesSetDefault(t *testing.T) {
 	InstallStdLogThrottle(time.Hour)
 
 	// The reconfigure swap (main's post-config re-logger, the remote-log
-	// MultiHandler wrap in pkg/app/builders.go — anything).
+	// MultiHandler wrap in internal/app/builders.go — anything).
 	SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
 
 	for range 20 {

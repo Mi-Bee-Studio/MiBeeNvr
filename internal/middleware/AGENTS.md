@@ -47,7 +47,7 @@ remotelog/      # Remote log shipping subdirectory
 | Auth metrics | `auth_metrics.go` `recordAuthAttempt()` | Success/failure counters for Prometheus |
 | Remote log shipping | `remotelog/handler.go` | Batch log ingest from external sources, rate-limited, auth-gated |
 | Generate API key | `apikey.go` `GenerateAPIKey()` | Produces mbv_ + 40-char hex (44 chars total) |
-| Response compression | `compress.go` `StreamingGzip(level)` | Registered in `pkg/app/run.go` via `r.Use(...)`. SSE-safe (flushes per Write), auto-skips video/image/audio/octet-stream. ⚠️ MUST guard `gz.Close()` with `wroteGzip` — see ANTI-PATTERNS |
+| Response compression | `compress.go` `StreamingGzip(level)` | Registered in `internal/app/run.go` via `r.Use(...)`. SSE-safe (flushes per Write), auto-skips video/image/audio/octet-stream. ⚠️ MUST guard `gz.Close()` with `wroteGzip` — see ANTI-PATTERNS |
 
 ## CONVENTIONS
 

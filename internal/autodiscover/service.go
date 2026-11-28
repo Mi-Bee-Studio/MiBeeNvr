@@ -12,12 +12,12 @@ import (
 )
 
 // Service orchestrates background ONVIF auto-discovery. It implements
-// pkg/app.Service and wires together the passive HelloListener and the active
+// internal/app.Service and wires together the passive HelloListener and the active
 // Scanner, both feeding the shared Adder.
 //
 // Lifecycle: Start() launches the configured modes (listener and/or scanner) on
 // background goroutines honoring the passed context; Stop() tears them down.
-// Service is registered in pkg/app/run.go after the camera manager (so
+// Service is registered in internal/app/run.go after the camera manager (so
 // camMgr.AddCamera is available) and stops before it on shutdown.
 type Service struct {
 	cfg     *config.AutoDiscoverConfig
@@ -34,7 +34,7 @@ type Service struct {
 // AutoDiscoverConfig (ApplyDefaults already applied). camMgr is typed as
 // CameraEnroller (an interface satisfied by *camera.CameraManager) so the adder
 // can be unit-tested with a fake; db/bus are the shared instances from
-// pkg/app/run.go, bus may be nil.
+// internal/app/run.go, bus may be nil.
 func New(cfg *config.AutoDiscoverConfig, camMgr CameraEnroller, db *storage.DB, bus *event.EventBus) *Service {
 	adder := NewAdder(cfg, camMgr, db, bus)
 	return &Service{
@@ -44,7 +44,7 @@ func New(cfg *config.AutoDiscoverConfig, camMgr CameraEnroller, db *storage.DB, 
 	}
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 // SetCredentialProber wires the default-credential probe hook (#credprobe)
 // through to the Adder.
 func (s *Service) SetCredentialProber(p CredentialProber) {

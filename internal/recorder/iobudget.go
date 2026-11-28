@@ -8,7 +8,7 @@ import (
 
 // writeBudget paces segment-sample writes against the process-wide budget as
 // the "recording" tenant (#886, gray-release). nil (default) = recording
-// writes are unthrottled, exactly as before. Set once by pkg/app wiring at
+// writes are unthrottled, exactly as before. Set once by internal/app wiring at
 // startup when io.recording_writes_budgeted is enabled; read-only afterwards.
 var writeBudget iobudget.Limiter
 

@@ -11,7 +11,7 @@ import (
 // This file is the DEFAULT-build half of the GB 35114 A-level seam (#707).
 // The real authenticator (security35114.Platform from gb28181-go, itself
 // behind the same tag) only compiles with `-tags gb35114`; default builds
-// carry this no-op so the wiring site in pkg/app stays build-tag-free.
+// carry this no-op so the wiring site in internal/app stays build-tag-free.
 
 // ApplySecurity35114 wires the GB 35114 A-level REGISTER authenticator into
 // the SIP server config. In this default build it is a no-op: when the config

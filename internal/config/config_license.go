@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// LicenseConfig 商业化收费授权（internal/license）。
+// LicenseConfig 授权（internal/license）。
 //
 // 授权文档 = base64(payloadJSON).base64(Ed25519 签名)，由运营侧铸造工具
 // （私有运维侧铸造）签发；本机只持公钥验签。文档非机密（签名即完整性）

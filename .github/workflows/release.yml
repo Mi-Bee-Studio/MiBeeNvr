@@ -54,6 +54,9 @@ jobs:
       - name: Build frontend
         run: cd web && npm ci && npm run build && cp -r dist/* ../internal/ui/static/
 
+      - name: Verify embedded SPA fingerprint
+        run: python3 tests/check_spa_embed.py --expect-git "${{ github.ref_name }}"
+
       - name: Build binaries
         run: |
           LDFLAGS="-s -w -X main.appVersion=${{ github.ref_name }}"
@@ -135,6 +138,17 @@ jobs:
       # If RELEASE_SIGNING_KEY is unset the checksums still upload, unsigned —
       # a missing secret must never block a release (same policy as the ACR
       # mirror job).
+      # The 死规则 applies to compiled artifacts too: scan the binaries and
+      # the embedded SPA text before anything is published.
+      - name: Scan release artifacts for sensitive content
+        run: |
+          python3 tests/check_sensitive_content.py --paths \
+            mibee-nvr-amd64 mibee-nvr-arm64 mibee-nvr-armv7 \
+            mibee-nvr-windows-amd64.exe \
+            "MiBeeNVR-Setup-${{ github.ref_name }}-windows-amd64.exe" \
+            mibee-nvr-darwin-arm64 mibee-nvr-darwin-amd64 \
+            mibee_nvr.zip internal/ui/static
+
       - name: Generate checksums and signature
         env:
           SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -268,6 +282,9 @@ jobs:
 
       - name: Build frontend
         run: cd web && npm ci && npm run build && cp -r dist/* ../internal/ui/static/
+
+      - name: Verify embedded SPA
+        run: python3 tests/check_spa_embed.py
 
       - name: Resolve version
         run: |

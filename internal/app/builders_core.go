@@ -53,7 +53,7 @@ func buildCoreDeps(deps *appDeps) error {
 		slog.Warn("failed to persist device identity", "path", configPath, "error", err)
 	}
 
-	// Step -0.5: 商业化收费授权——共享实例（P2P 门控 + /api/license 同源，
+	// Step -0.5: 授权——共享实例（P2P 门控 + /api/license 同源，
 	// 安装新文档热生效）。配置层错误（文档/公钥不可解码）只降级为日志：
 	// 授权是运行态不是启动条件，绝不阻塞主服务。
 	deps.licenseMgr = license.NewManager(cfg.Server.DeviceID)

@@ -1,4 +1,4 @@
-// P2P external access + commercial license (feat/p2p-device line).
+// P2P external access + license.
 // Settings GET/PUT hot-applies the link (no restart); status is the live
 // diagnostics snapshot; license install hot-applies to the P2P gate.
 
@@ -122,7 +122,7 @@ export async function getP2pStatus(signal?: AbortSignal): Promise<P2pStatus> {
   return apiRequest<P2pStatus>('/p2p/status', { signal });
 }
 
-// --- Commercial license ---
+// --- License ---
 
 export interface LicenseDocumentInfo {
   plan?: string;

@@ -35,7 +35,7 @@ retry.go             # RetryOnBusy + SetBusyErrorHook (SQLITE_BUSY retry, increm
 | Query recordings (paginated) | `ListRecordingsWithTotal()` | Page via `ListRecordings` (covering index) + cached count (2s TTL). Do NOT use `COUNT(*) OVER()` — it's a proven regression (full scan + temp sort). |
 | Query recordings (count only) | `CountRecordingsWithFilter()` | Shares `recordingsFilterWhere` with List methods; cached when called via ListRecordingsWithTotal |
 | Batch merge-status update | `SetMergeStatus`/`SetMergeError`/`UpdateMergeProgressBatch` | Chunked `WHERE id IN (...)` via `chunkIDs(ids, 500)` |
-| Startup merge integrity | `ListMergedRecordingsForValidation()` / `ResetMergeStatus()` | Startup scan: list rows where `merge_status='merged'`; caller `os.Stat`s each `merge_path` and resets any that are missing/empty so playback falls back to frames. Called from `pkg/app/run.go:validateMergedRecordings` |
+| Startup merge integrity | `ListMergedRecordingsForValidation()` / `ResetMergeStatus()` | Startup scan: list rows where `merge_status='merged'`; caller `os.Stat`s each `merge_path` and resets any that are missing/empty so playback falls back to frames. Called from `internal/app/run.go:validateMergedRecordings` |
 | Route a new SELECT | use `d.readConn()` (read pool) | Writes/transactions stay on `d.db` (single serialized writer) |
 | Tune read pool | `SetReadPoolSize(n)` | Default 3 conns (~60MB page cache); raise on high-RAM hosts |
 | Read pool metrics | `ReadPoolStats()` | Returns read-pool `sql.DBStats` (open/in-use/wait); used by cleanup's 60s metrics ticker |

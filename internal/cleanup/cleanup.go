@@ -59,7 +59,7 @@ type CleanupManager struct {
 	// directory-scanning cleanup (orphanFileCleanup) iterates only these
 	// IDs, skipping orphan dirs from cameras removed from yaml but still
 	// present on disk / in the DB cache. nil = legacy behaviour (fall back
-	// to db.ListCameras). Injected from pkg/app/run.go — mirrors the
+	// to db.ListCameras). Injected from internal/app/run.go — mirrors the
 	// provider pattern used by the merge coordinators. (staleRecordCleanup
 	// does not use it: the ghost-row sweep queries pending rows directly.)
 	activeCameraProvider       func() []config.CameraConfig
@@ -143,7 +143,7 @@ func (cm *CleanupManager) SetTranscodeHistoryRetention(retention time.Duration) 
 // scans over directories belonging to cameras that have been removed from
 // the config but whose rows/files remain. nil provider = fall back to
 // db.ListCameras() (legacy behaviour). Mirrors the provider injection
-// pattern already used by the merge coordinators (see pkg/app/run.go).
+// pattern already used by the merge coordinators (see internal/app/run.go).
 func (cm *CleanupManager) SetActiveCameraProvider(fn func() []config.CameraConfig) {
 	if cm == nil {
 		return

@@ -20,7 +20,7 @@ package slogx
 //     discarding any writer installed before it. InstallStdLogThrottle
 //     remembers the armed interval and SetDefault re-installs the writer
 //     after every swap, so the throttle survives main's post-config
-//     re-logger AND the remote-log MultiHandler wrap in pkg/app (#813
+//     re-logger AND the remote-log MultiHandler wrap in internal/app (#813
 //     review ①/P0).
 
 import (

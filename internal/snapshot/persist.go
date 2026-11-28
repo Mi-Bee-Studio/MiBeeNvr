@@ -80,7 +80,7 @@ type Publisher interface {
 	Publish(ctx context.Context, topic string, data any)
 }
 
-// Runner couples capture → persist → event publish. Wired in pkg/app for the
+// Runner couples capture → persist → event publish. Wired in internal/app for the
 // MQTT snapshot trigger; the capture runs on the caller's goroutine (the MQTT
 // dispatcher already moves it off the paho handler).
 type Runner struct {

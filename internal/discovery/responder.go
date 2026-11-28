@@ -51,7 +51,7 @@ type udpResponse struct {
 }
 
 // UDPResponder answers MIBEE-NVR-DISC/v1 probes over UDP. It implements the
-// pkg/app.Service interface (Name/Start/Stop).
+// internal/app.Service interface (Name/Start/Stop).
 type UDPResponder struct {
 	payload []byte
 	port    int
@@ -88,7 +88,7 @@ func NewUDPResponder(deviceID, deviceName string, apiPort int, tls bool, port in
 	}
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (r *UDPResponder) Name() string { return "discovery" }
 
 // Start binds the UDP socket and serves probes until Stop. A bind failure
