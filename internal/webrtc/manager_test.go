@@ -605,6 +605,35 @@ func TestWriteH264UpdatesLastUsed(t *testing.T) {
 	_ = sessionID
 }
 
+// TestIdleWatchdogRebindsAfterHubReplacement is the #1169 recovery guard: a
+// recorder restart replaces the StreamHub but the viewer is still connected.
+// The watchdog must rebind to the fresh hub and keep the session, not evict it
+// as if the client were idle.
+func TestIdleWatchdogRebindsAfterHubReplacement(t *testing.T) {
+	hub1, hub2 := streamhub.New(), streamhub.New()
+	current := hub1
+	mgr := NewManager(
+		WithIdleTimeout(400*time.Millisecond),
+		withFrameBufSize(10),
+	)
+	mgr.SetHubProvider(func(string) *streamhub.StreamHub { return current })
+	defer mgr.StopAll()
+
+	mgr.RegisterStream("test-cam", hub1, nil)
+
+	client := newTestClient(t, false)
+	defer client.close()
+	offerSDP := createOfferSDP(t, client.pc)
+	_, _ = connectWHEP(t, mgr, "test-cam", client.pc, offerSDP)
+
+	// Recorder restart: the camera now exposes a different hub.
+	current = hub2
+	require.Eventually(t, func() bool {
+		return mgr.RegisteredHub("test-cam") == hub2
+	}, 2*time.Second, 30*time.Millisecond, "watchdog must rebind to the replaced hub")
+	require.Equal(t, 1, mgr.activePeerCount("test-cam"), "session must survive the hub replacement")
+}
+
 // TestMultipleCameras verifies that the peer limit is per-camera, not global.
 func TestMultipleCameras(t *testing.T) {
 	mgr := newTestManager(t)

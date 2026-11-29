@@ -65,6 +65,10 @@ type Manager struct {
 	// WHEP sessions outlive their creating HTTP request, so this is the only
 	// reliable per-session release anchor.
 	onSessionEnd func(streamKey string)
+	// hubProvider resolves the camera's CURRENT StreamHub. It lets the idle
+	// watchdog tell "the source was replaced by a recorder restart" (rebind and
+	// keep the session) from "the source is dead" (evict). Nil = no rebinding.
+	hubProvider func(cameraID string) *streamhub.StreamHub
 }
 
 // audioConfig is the per-camera audio wire format for WHEP tracks (#372).
@@ -928,6 +932,14 @@ func (m *Manager) idleWatchdog(ctx context.Context, entry *peerEntry) {
 			entry.mu.Unlock()
 
 			if time.Since(lastUsed) > m.idleTimeout {
+				// The camera may have been restarted (new hub) while the
+				// viewer is still connected: rebind and keep the session.
+				if m.rebindStaleHub(entry.streamKey) {
+					entry.lastUsed.Store(time.Now().UnixMilli())
+					logger.Info("WebRTC session kept across hub replacement",
+						"camera_id", entry.camID, "session_id", entry.sessionID)
+					continue
+				}
 				logger.Info("WebRTC peer idle timeout, closing",
 					"camera_id", entry.camID, "session_id", entry.sessionID)
 				_ = m.DeleteWHEPSession(entry.sessionID)
@@ -956,6 +968,76 @@ func (m *Manager) PeerCount(camID string) int {
 // DeleteWHEPSession (#513). Set once at wiring time, before traffic arrives.
 func (m *Manager) SetOnSessionEnd(cb func(streamKey string)) {
 	m.onSessionEnd = cb
+}
+
+// SetHubProvider wires the camera→current-StreamHub resolver. The idle
+// watchdog uses it to rebind a session whose recorder was restarted (new hub)
+// instead of evicting a viewer that is still connected (#1169). Set once at
+// wiring time, before sessions are created.
+func (m *Manager) SetHubProvider(p func(cameraID string) *streamhub.StreamHub) {
+	m.mu.Lock()
+	m.hubProvider = p
+	m.mu.Unlock()
+}
+
+// rebindStaleHub moves a stream key's video/audio subscriptions to the
+// camera's current hub. Returns false when there is no replacement (source
+// still dead) or the key is a sub-stream bucket (recycled by the substream
+// manager, not by the camera recorder). Called from the idle watchdog.
+func (m *Manager) rebindStaleHub(streamKey string) bool {
+	if m.hubProvider == nil || strings.HasSuffix(streamKey, streamhub.SubStreamKeySuffix) {
+		return false
+	}
+	hub := m.hubProvider(streamKey)
+	if hub == nil {
+		return false
+	}
+
+	m.mu.Lock()
+	sub, ok := m.hubSubs[streamKey]
+	if !ok || sub == nil || sub.hub == nil || sub.hub == hub {
+		m.mu.Unlock()
+		return false
+	}
+	oldHub := sub.hub
+	subID := sub.subID
+	audioSubscribed := sub.audioSubscribed
+	m.mu.Unlock()
+
+	// Move subscriptions outside the manager lock: Unsubscribe waits for the
+	// hub's drain goroutine, which may call back into WriteH264.
+	audioSubID := "webrtc-audio-" + streamKey
+	oldHub.Unsubscribe(subID)
+	if audioSubscribed {
+		oldHub.UnsubscribeAudio(audioSubID)
+	}
+	_ = hub.Subscribe(subID, func(pts int64, au [][]byte) {
+		m.WriteH264(streamKey, pts, au)
+	})
+	if audioSubscribed {
+		_ = hub.SubscribeAudio(audioSubID, func(pts int64, codec model.AudioCodec, data []byte) {
+			m.WriteAudio(streamKey, pts, data)
+		})
+	}
+
+	// A concurrent UnregisterStream wins: drop the just-created subscriptions
+	// instead of leaking them on a hub nobody references.
+	m.mu.Lock()
+	cur, stillRegistered := m.hubSubs[streamKey]
+	stillRegistered = stillRegistered && cur == sub
+	if stillRegistered {
+		sub.hub = hub
+	}
+	m.mu.Unlock()
+	if !stillRegistered {
+		hub.Unsubscribe(subID)
+		if audioSubscribed {
+			hub.UnsubscribeAudio(audioSubID)
+		}
+		return false
+	}
+	logger.Info("WebRTC stream rebound to replacement hub", "stream_key", streamKey)
+	return true
 }
 
 // totalPeerCount returns the total number of active WHEP sessions across all cameras.
