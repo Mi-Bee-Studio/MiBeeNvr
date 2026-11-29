@@ -33,6 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history + tags: the SPA fingerprint check compares
+          # build-info.json's `git describe` against the release tag.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v6
         with:
@@ -268,6 +272,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # `git describe` feeds the SPA fingerprint; shallow tag clones can
+          # omit the tag object/ancestry.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v6
         with:
