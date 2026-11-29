@@ -21,6 +21,23 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Split so the scanner's own source never contains a full forbidden literal
+# (otherwise it reports itself on the next run).
+_PRIVATE_REPOS = [
+    "MiBeeP2P" + "Server",
+    "mibee-license" + "-ops",
+    "MiBeeNvr" + "P2P",
+]
+_COMMERCIAL_TERMS = [
+    "商业化" + "收费授权",
+    "商业化" + "授权",
+    "商业" + "收费授权",
+    "定价" + "策略",
+    "定价" + "语义",
+    "为企业用户提供" + "商业支持",
+    "Commercial support available for " + "enterprise users",
+]
+
 # High-confidence patterns only. Each entry is (label, regex, hint).
 PATTERNS: list[tuple[str, re.Pattern[bytes], str]] = [
     (
@@ -50,15 +67,12 @@ PATTERNS: list[tuple[str, re.Pattern[bytes], str]] = [
     ),
     (
         "private repo name",
-        re.compile(rb"\bMiBeeP2PServer\b|\bmibee-license-ops\b|\bMiBeeNvrP2P\b"),
+        re.compile(rb"\b(?:" + b"|".join(re.escape(n).encode() for n in _PRIVATE_REPOS) + rb")\b"),
         "private repositories must not be named in public content",
     ),
     (
         "commercial wording",
-        re.compile(
-            "商业化收费授权|商业化授权|商业收费授权|定价策略|定价语义|"
-            "为企业用户提供商业支持|Commercial support available for enterprise users".encode()
-        ),
+        re.compile("|".join(re.escape(t) for t in _COMMERCIAL_TERMS).encode()),
         "describe the capability, not commercial intent/pricing/offers",
     ),
 ]
