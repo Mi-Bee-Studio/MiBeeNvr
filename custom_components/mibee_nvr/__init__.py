@@ -51,18 +51,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     nvr_device_id = str(health["device_id"])
-    hass.data[DOMAIN][entry.entry_id] = {
-        "client": client,
-        "coordinator": coordinator,
-        "device_id": nvr_device_id,
-        "rtsp_port": entry.options.get(
-            CONF_RTSP_PORT, entry.data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT)
-        ),
-        "version": health.get("version", "unknown"),
-    }
-
     device_registry = dr.async_get(hass)
-    device_registry.async_get_or_create(
+    hub_entry = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, nvr_device_id)},
         name=f"MiBee NVR ({entry.data[CONF_HOST]})",
@@ -71,6 +61,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sw_version=health.get("version"),
         configuration_url=f"http://{entry.data[CONF_HOST]}:{entry.data[CONF_PORT]}",
     )
+    # HA 2026.11 removed the tuple-based via_device parameter; entities must
+    # link to the hub's registry ID instead.
+    hass.data[DOMAIN][entry.entry_id] = {
+        "client": client,
+        "coordinator": coordinator,
+        "device_id": hub_entry.id,
+        "rtsp_port": entry.options.get(
+            CONF_RTSP_PORT, entry.data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT)
+        ),
+        "version": health.get("version", "unknown"),
+    }
+
     # Per-camera devices link to the hub so entities group per camera.
     for camera in health["cameras"]:
         if camera.get("id"):
@@ -80,7 +82,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 name=str(camera.get("name") or camera["id"]),
                 manufacturer="Mi-Bee Studio",
                 model=f"NVR camera ({camera.get('protocol', 'unknown')})",
-                via_device=(DOMAIN, nvr_device_id),
+                via_device_id=hub_entry.id,
             )
 
     # async_forward_entry_setups: the older async_forward_platforms was
