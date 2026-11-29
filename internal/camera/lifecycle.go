@@ -341,8 +341,26 @@ func (cm *CameraManager) RestartRecorder(ctx context.Context, cameraID string) e
 		}
 		// startRecorderLocked registers via apply; safe to call under the guard
 		// (it does not re-enter withCameraLifecycle).
-		return cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy))
+		if err := cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy)); err != nil {
+			return err
+		}
+		// A restart replaces the StreamHub. Reconcile push targets so they
+		// re-resolve it instead of pushing into the dead one (#1197).
+		cm.reconcileRelayTargets(cameraID, camCopy.PushTargets)
+		return nil
 	})
+}
+
+// reconcileRelayTargets replays a camera's push-target config asynchronously.
+// SetCameraTargets is idempotent and now restarts targets whose source hub was
+// replaced (recorder restart / health remediation). Async because target
+// teardown must not block the caller (API response or recorder start).
+func (cm *CameraManager) reconcileRelayTargets(cameraID string, targets []config.PushTargetConfig) {
+	if cm.relayMgr == nil {
+		return
+	}
+	cfgs := append([]config.PushTargetConfig(nil), targets...)
+	go cm.relayMgr.SetCameraTargets(cameraID, cfgs)
 }
 
 // StartCamera manually starts the recorder for the given camera. Serialized
@@ -372,7 +390,11 @@ func (cm *CameraManager) StartCamera(ctx context.Context, cameraID string) error
 				cm.metrics.ActiveCameras.Dec()
 			}
 		}
-		return cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy))
+		if err := cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy)); err != nil {
+			return err
+		}
+		cm.reconcileRelayTargets(cameraID, camCopy.PushTargets)
+		return nil
 	})
 }
 

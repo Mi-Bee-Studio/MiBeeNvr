@@ -880,13 +880,9 @@ func (cm *CameraManager) UpdateCamera(ctx context.Context, cameraID string, upda
 		go cm.autoPopulateSnapshotURL(context.Background(), cameraID)
 	}
 
-	// Reconcile push-out relay targets. Run in a goroutine to avoid blocking the
-	// API response on relay-engine teardown.
-	if cm.relayMgr != nil {
-		cameraID := cameraID
-		targets := relayTargets
-		go cm.relayMgr.SetCameraTargets(cameraID, targets)
-	}
+	// Reconcile push-out relay targets (async: relay-engine teardown must not
+	// block the API response).
+	cm.reconcileRelayTargets(cameraID, relayTargets)
 
 	// Start or update recording schedule monitor if a schedule is configured;
 	// otherwise make sure none is left behind. A recorder the old schedule had
