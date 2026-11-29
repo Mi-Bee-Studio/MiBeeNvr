@@ -21,6 +21,7 @@
     listWallPresets, saveWallPreset, deleteWallPreset, MAX_WALL_PRESETS,
     type WallPreset,
   } from '$lib/wall-presets';
+  import type { LayoutSource } from '$lib/surveillance-layout';
   import type { Camera } from '$lib/api';
 
   interface Props {
@@ -34,12 +35,24 @@
     rotationSecs: number;
     wallTemplateId: string;
     pendingCameraIds: string[];
+    /** Active layout source: browser cache or the shared NVR document. */
+    layoutSource: LayoutSource;
+    /** Bumped by the parent after a server layout replaced the browser copy —
+     *  refreshes the preset chips without remounting the panel. */
+    presetsVersion: number;
     /** Fired on Apply — the parent rebuilds the grid from pendingCameraIds. */
     onapply: () => void;
     /** Fired on a capacity chip (parent grows/trims the applied grid). */
     onchangecapacity: (n: number) => void;
     /** Fired when a saved wall preset is loaded — the parent applies it. */
     onloadpreset: (preset: WallPreset) => void;
+    /** Fired after any wall setting / preset change — the parent mirrors the
+     *  layout locally and (when the NVR source is active) saves it server-side. */
+    onlayoutchange: () => void;
+    /** Fired when the user picks a different layout source. */
+    onchangesource: (source: LayoutSource) => void;
+    /** Fired on "reload from NVR" — the parent re-fetches the server document. */
+    onreloadlayout: () => void;
     /** Fired on Dismiss — the parent closes the panel. */
     ondismiss: () => void;
   }
@@ -55,9 +68,14 @@
     rotationSecs = $bindable(),
     wallTemplateId = $bindable(),
     pendingCameraIds = $bindable(),
+    layoutSource,
+    presetsVersion,
     onapply,
     onchangecapacity,
     onloadpreset,
+    onlayoutchange,
+    onchangesource,
+    onreloadlayout,
     ondismiss,
   } = $props();
 
@@ -72,6 +90,13 @@
   function refreshPresets() {
     wallPresets = listWallPresets();
   }
+
+  // The parent bumps presetsVersion after a server layout replaced the browser
+  // mirror (source switch / reload); re-read so the chips stay in sync.
+  $effect(() => {
+    presetsVersion;
+    refreshPresets();
+  });
 
   function handleSavePreset() {
     if (!presetName.trim()) {
@@ -93,11 +118,13 @@
     presetName = '';
     refreshPresets();
     showToast(t('dashboard.presetSaved'), 'success');
+    onlayoutchange();
   }
 
   function handleDeletePreset(preset: WallPreset) {
     wallPresets = deleteWallPreset(preset.id);
     showToast(t('dashboard.presetDeleted'), 'success');
+    onlayoutchange();
   }
 
   function handleLoadPreset(preset: WallPreset) {
@@ -108,16 +135,19 @@
   function changeWallTemplate(id: string) {
     wallTemplateId = id;
     setWallTemplateId(id);
+    onlayoutchange();
   }
 
   function changeWallRotation(secs: number) {
     rotationSecs = secs;
     setWallRotationSecs(secs);
+    onlayoutchange();
   }
 
   function togglePhotoWall() {
     photoWall = !photoWall;
     setPhotoWallEnabled(photoWall);
+    onlayoutchange();
   }
 
   function isCameraOnline(c: Camera): boolean {
@@ -299,6 +329,35 @@
     >
       {t('dashboard.clearSelection')}
     </button>
+  </div>
+
+  <!-- Layout storage source (#1207): the browser cache is the per-device
+       default; the NVR database holds one global document shared by every
+       browser. Reload re-reads the server copy without switching sources. -->
+  <div class="flex items-center gap-2 mb-3 flex-wrap text-xs">
+    <span class="font-semibold th-text-primary">{t('dashboard.layoutSource')}</span>
+    <div class="flex items-center gap-1" role="group" aria-label={t('dashboard.layoutSource')}>
+      <button
+        type="button"
+        class="opt-chip {layoutSource === 'local' ? 'opt-chip-active' : ''}"
+        aria-pressed={layoutSource === 'local'}
+        onclick={() => onchangesource('local')}
+      >{t('dashboard.layoutSourceLocal')}</button>
+      <button
+        type="button"
+        class="opt-chip {layoutSource === 'nvr' ? 'opt-chip-active' : ''}"
+        aria-pressed={layoutSource === 'nvr'}
+        onclick={() => onchangesource('nvr')}
+      >{t('dashboard.layoutSourceNvr')}</button>
+    </div>
+    {#if layoutSource === 'nvr'}
+      <button
+        type="button"
+        class="btn btn-ghost text-xs px-2 py-1"
+        onclick={onreloadlayout}
+      >{t('dashboard.layoutReload')}</button>
+    {/if}
+    <span class="text-[11px] th-text-muted">{t('dashboard.layoutSourceHint')}</span>
   </div>
 
   <!-- Saved wall combinations (max 3): one-click switch between named

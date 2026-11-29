@@ -39,8 +39,10 @@ function isTemplateId(v: unknown): v is WallTemplateId {
   return typeof v === 'string' && (WALL_TEMPLATE_IDS as readonly string[]).includes(v);
 }
 
-/** Validate one stored entry; drop malformed ones rather than crashing the UI. */
-function parsePreset(raw: unknown, index: number): WallPreset | null {
+/** Validate one stored entry; drop malformed ones rather than crashing the UI.
+ *  Exported so the server-document normalizer (surveillance-layout.ts) reuses
+ *  the exact same rules instead of growing a second copy. */
+export function parseWallPreset(raw: unknown, index: number): WallPreset | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
   if (typeof p.name !== 'string' || !p.name.trim()) return null;
@@ -68,7 +70,7 @@ function readStorage(storage: Storage): WallPreset[] {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .map(parsePreset)
+      .map(parseWallPreset)
       .filter((p): p is WallPreset => p !== null)
       .slice(0, MAX_WALL_PRESETS);
   } catch {
