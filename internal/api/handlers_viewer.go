@@ -31,7 +31,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/viewer"
 )
 
-// ViewerLoginFn 核验观看者用户 JWT（由 pkg/app 注入——桥接 p2p Manager 的
+// ViewerLoginFn 核验观看者用户 JWT（由 internal/app 注入——桥接 p2p Manager 的
 // 设备身份；P2P 未启用/未绑定时返回错误）。
 type ViewerLoginFn func(ctx context.Context, viewerJWT string) (*p2p.ViewerScope, error)
 

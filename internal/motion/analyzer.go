@@ -30,7 +30,7 @@ type ScoreDB interface {
 type segmentParser func(path string) (*merge.SegmentInfo, error)
 
 // FGWindow is the pixel-domain activity summary for a wall-time window,
-// supplied by the pixgate FG time series (adapter in pkg/app).
+// supplied by the pixgate FG time series (adapter in internal/app).
 type FGWindow struct {
 	Valid       int     // trustworthy samples in the window
 	MeanAreaPct float64 // mean largest-blob area over valid samples
@@ -57,7 +57,7 @@ const (
 )
 
 // Analyzer scores completed segments for activity. It implements the
-// pkg/app Service interface (Name/Start/Stop).
+// internal/app Service interface (Name/Start/Stop).
 type Analyzer struct {
 	db      ScoreDB
 	bus     *event.EventBus
@@ -103,7 +103,7 @@ func NewAnalyzer(db ScoreDB, bus *event.EventBus, rootDir string, opts Options) 
 	}
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (a *Analyzer) Name() string { return "motion-score" }
 
 // Start subscribes to SegmentCompleted and launches the worker loop.

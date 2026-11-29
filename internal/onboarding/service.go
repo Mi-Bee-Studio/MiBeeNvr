@@ -297,7 +297,7 @@ func (m *Manager) pruneJobsLocked() {
 
 // Start runs the periodic background sweep (scan_interval_s > 0 only).
 // Always non-fatal: discovery is a convenience path. Implements the
-// service contract pkg/app expects (Start/Stop pair).
+// service contract internal/app expects (Start/Stop pair).
 func (m *Manager) Start(ctx context.Context) error {
 	cfg := m.cfg()
 	interval := cfg.CameraOnboarding.ScanIntervalS

@@ -13,7 +13,7 @@
 // # Architecture
 //
 // The GB28181 implementation follows the existing ingest (push-in) pattern:
-//   - SIP Server (pkg/app.Service "gb28181") owns the signaling lifecycle
+//   - SIP Server (internal/app.Service "gb28181") owns the signaling lifecycle
 //   - Device/Channel manager tracks registered devices and their channels
 //   - SessionManager orchestrates INVITE/BYE media sessions (pull model)
 //   - RTP Receiver + PS Demuxer extract NALUs from RTP/PS streams

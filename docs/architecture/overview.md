@@ -74,7 +74,7 @@ See [streaming.md](streaming.md) for the full protocol matrix.
 
 ## 3. Service orchestration
 
-`pkg/app` starts ~19 services in dependency order and stops them in reverse.
+`internal/app` starts ~19 services in dependency order and stops them in reverse.
 A startup failure aborts the process, except for services explicitly marked
 "log-only" (e.g. the P2P client and the RTSP server when their port is taken).
 State lives in SQLite (idempotent, versioned schema migrations); recordings,

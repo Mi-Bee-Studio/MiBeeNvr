@@ -1,6 +1,6 @@
 package api
 
-// handlers_license.go — 商业化收费授权（internal/license）：状态查询与
+// handlers_license.go — 授权（internal/license）：状态查询与
 // 授权文档安装。安装热生效：共享管理器（P2P 门控同源）立即换新配置，
 // P2P 侧在下一个门控检查周期感知（未授权停拨 → 授权后自动重拨）。
 
@@ -13,7 +13,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/license"
 )
 
-// SetLicenseManager wires the shared license manager (built once in pkg/app;
+// SetLicenseManager wires the shared license manager (built once in internal/app;
 // the P2P device agent gates on the same instance). nil = 授权能力缺席，
 // 端点只报 none。Setter 形态与 vodMgr 等自包含组件一致，避免再撑
 // NewHandler 的位置参数。

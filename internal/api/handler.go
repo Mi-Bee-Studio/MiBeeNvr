@@ -258,7 +258,7 @@ type Handler struct {
 	gb28181Commander gbCommander
 	// gb28181SnapMgr tracks on-demand snapshot sessions (#708).
 	gb28181SnapMgr *gb28181.SnapshotSessionManager
-	// licenseMgr 商业化收费授权（P2P 门控同源共享实例；nil = 能力缺席）。
+	// licenseMgr 授权（P2P 门控同源共享实例；nil = 能力缺席）。
 	licenseMgr *license.Manager
 
 	// p2pAgent 热可配的 P2P 设备代理（nil = 能力缺席，状态端点报

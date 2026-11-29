@@ -4,9 +4,24 @@ import (
 	"time"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 )
 
 // --- Audio helpers ---
+
+// isG711Codec reports whether a hub audio frame is G.711, in any of the three
+// markers the recorders use: RTSP/Xiaomi sources normalize to "g711" while
+// GB28181 preserves the law ("g711a"/"g711u"). The RTMP/RTSP writers carry the
+// raw bytes regardless of law, so all three must pass the relay filter.
+func isG711Codec(codec model.AudioCodec) bool {
+	switch codec {
+	case model.AudioG711, model.AudioG711A, model.AudioG711U:
+		return true
+	default:
+		return false
+	}
+}
 
 // parseASC unmarshals an AudioSpecificConfig from raw bytes.
 // Returns nil if config is empty or unparsable.

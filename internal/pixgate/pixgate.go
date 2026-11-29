@@ -281,7 +281,7 @@ func (m *Manager) suppressedUntil(cameraID string) time.Time {
 	return m.suppress[cameraID]
 }
 
-// NewManager builds the manager (a pkg/app Service).
+// NewManager builds the manager (a internal/app Service).
 func NewManager(cfg Config) *Manager {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
@@ -298,7 +298,7 @@ func NewManager(cfg Config) *Manager {
 	return m
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (m *Manager) Name() string { return "pixgate" }
 
 // SetCameras swaps the enabled set at runtime; cameras no longer present are
@@ -688,7 +688,7 @@ func ffmpegArgs(target Target, fps float64) []string {
 }
 
 // HasHubResolver reports whether the shared-hub sampler feed is wired —
-// observable wiring guard for the pkg/app regression tests (#643).
+// observable wiring guard for the internal/app regression tests (#643).
 func (m *Manager) HasHubResolver() bool {
 	return m.cfg.HubResolver != nil
 }

@@ -134,7 +134,7 @@ func (cm *CameraManager) SetGB28181ChannelImagingProbe(f func(deviceID, channelI
 
 // NewGBChannelImagingProbe adapts the SIP server's device manager — the
 // source of catalog channel state — into the probe SetGB28181ChannelImagingProbe
-// expects. pkg/app wiring uses exactly this constructor.
+// expects. internal/app wiring uses exactly this constructor.
 func NewGBChannelImagingProbe(dm *platform.DeviceManager) func(deviceID, channelID string) (int, bool) {
 	return func(deviceID, channelID string) (int, bool) {
 		ch, ok := dm.FindChannel(deviceID, channelID)

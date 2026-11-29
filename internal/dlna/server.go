@@ -30,7 +30,7 @@ type ServerConfig struct {
 // Server runs the DLNA media server: per-interface SSDP announcements plus
 // one HTTP listener per interface serving the device description, CDS/CM
 // SOAP control, and the recording items themselves. Implements the
-// pkg/app optional-service lifecycle (Start blocks, Stop/Close unwinds).
+// internal/app optional-service lifecycle (Start blocks, Stop/Close unwinds).
 type Server struct {
 	cfg     ServerConfig
 	content *contentDirectory

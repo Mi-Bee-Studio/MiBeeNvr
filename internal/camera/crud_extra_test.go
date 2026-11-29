@@ -18,7 +18,7 @@ import (
 )
 
 // newManagerWithBus mirrors newTestManagerWithCfg but injects a real event
-// bus through the variadic opts (same wiring as pkg/app).
+// bus through the variadic opts (same wiring as internal/app).
 func newManagerWithBus(t *testing.T, cfg *config.Config) (*CameraManager, *event.EventBus) {
 	t.Helper()
 	bus := event.NewEventBus(8)

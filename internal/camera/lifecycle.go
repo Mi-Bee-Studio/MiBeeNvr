@@ -36,8 +36,8 @@ const startupBringupConcurrency = 4
 
 // Start creates and starts recorders for all enabled cameras in the config.
 // If a single camera fails to start, it logs the error and continues with the rest.
-// Name returns the service identifier used by pkg/app.App.
-// *CameraManager satisfies pkg/app.Service via Name + Start + Stop.
+// Name returns the service identifier used by internal/app.App.
+// *CameraManager satisfies internal/app.Service via Name + Start + Stop.
 func (cm *CameraManager) Name() string { return "camera" }
 
 func (cm *CameraManager) Start(ctx context.Context) error {
@@ -341,8 +341,26 @@ func (cm *CameraManager) RestartRecorder(ctx context.Context, cameraID string) e
 		}
 		// startRecorderLocked registers via apply; safe to call under the guard
 		// (it does not re-enter withCameraLifecycle).
-		return cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy))
+		if err := cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy)); err != nil {
+			return err
+		}
+		// A restart replaces the StreamHub. Reconcile push targets so they
+		// re-resolve it instead of pushing into the dead one (#1197).
+		cm.reconcileRelayTargets(cameraID, camCopy.PushTargets)
+		return nil
 	})
+}
+
+// reconcileRelayTargets replays a camera's push-target config asynchronously.
+// SetCameraTargets is idempotent and now restarts targets whose source hub was
+// replaced (recorder restart / health remediation). Async because target
+// teardown must not block the caller (API response or recorder start).
+func (cm *CameraManager) reconcileRelayTargets(cameraID string, targets []config.PushTargetConfig) {
+	if cm.relayMgr == nil {
+		return
+	}
+	cfgs := append([]config.PushTargetConfig(nil), targets...)
+	go cm.relayMgr.SetCameraTargets(cameraID, cfgs)
 }
 
 // StartCamera manually starts the recorder for the given camera. Serialized
@@ -372,7 +390,11 @@ func (cm *CameraManager) StartCamera(ctx context.Context, cameraID string) error
 				cm.metrics.ActiveCameras.Dec()
 			}
 		}
-		return cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy))
+		if err := cm.startRecorderLocked(ctx, camCopy, cm.segmentDurFor(camCopy)); err != nil {
+			return err
+		}
+		cm.reconcileRelayTargets(cameraID, camCopy.PushTargets)
+		return nil
 	})
 }
 

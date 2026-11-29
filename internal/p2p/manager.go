@@ -39,7 +39,7 @@ const maxRejectionBackoff = 30 * time.Minute
 // 的会话/拨号——外层 Run 循环据此走指数退避而非普通重拨间隔。
 var errPlatformRejected = errors.New("platform rejected the connection (license)")
 
-// LicenseGate 报告 P2P 外网链路此刻是否被商业化授权放行（internal/license
+// LicenseGate 报告 P2P 外网链路此刻是否被授权放行（internal/license
 // 的 *license.Manager 实现之；nil = 未启用授权，恒放行）。
 type LicenseGate interface {
 	Allowed() bool
@@ -245,7 +245,7 @@ type Manager struct {
 }
 
 // New 构造 Manager。localAddr 是注册到隧道的本机服务地址（HTTP API）。
-// gate 可为 nil（未启用商业化授权）。
+// gate 可为 nil（未启用授权）。
 func New(cfg config.P2PConfig, localAddr, tokenStatePath string, logger *slog.Logger, gate LicenseGate) *Manager {
 	if logger == nil {
 		logger = slog.Default()
@@ -346,7 +346,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		lastStart = time.Now()
 
-		// 商业化授权门控：未获放行则不铸 token 不拨号，周期复查待
+		// 授权门控：未获放行则不铸 token 不拨号，周期复查待
 		// 授权热生效（API 安装新文档后自动恢复）。
 		if !m.gateAllowed() {
 			select {

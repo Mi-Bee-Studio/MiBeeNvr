@@ -59,7 +59,7 @@ type Config struct {
 	// Extensions holds arbitrary key-value pairs for external modules to
 	// declare custom configuration sections. MiBeeNvr core does NOT read
 	// or validate these — they are a passthrough for out-of-module consumers
-	// (e.g. service extensions registered via pkg/app.App.Register).
+	// (e.g. service extensions registered via internal/app.App.Register).
 	// Unknown keys are silently ignored if no consumer reads them.
 	Extensions map[string]any `yaml:"extensions,omitempty"`
 }

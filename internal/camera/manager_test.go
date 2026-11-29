@@ -841,6 +841,43 @@ func TestRestartRecorder(t *testing.T) {
 	assert.True(t, ok)
 }
 
+// TestRestartRecorderReconcilesRelayTargets is the health/recovery half of
+// #1197: RestartRecorder (health auto-remediation, manual restart) creates a
+// new StreamHub but does not go through UpdateCamera's reconcile. Without an
+// explicit reconcile the push targets keep the dead hub and the receiver's
+// RTMP reader init times out.
+func TestRestartRecorderReconcilesRelayTargets(t *testing.T) {
+	cfg := testConfig()
+	cfg.Cameras[0].PushTargets = []config.PushTargetConfig{{
+		ID: "t1", Name: "Test", Protocol: "rtmp", URL: "rtmp://example.com/live/x", Enabled: true,
+	}}
+	mgr, _, _, _ := newTestManagerWithCfg(t, cfg)
+	mock := &mockRelayManager{}
+	mgr.SetRelayManager(mock)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, mgr.Start(ctx))
+	require.Eventually(t, func() bool {
+		mock.mu.Lock()
+		defer mock.mu.Unlock()
+		return len(mock.targets["cam-h264"]) == 1
+	}, 2*time.Second, 20*time.Millisecond, "startup must reconcile push targets")
+
+	// Simulate the post-restart state: the reconcile map is cleared, then a
+	// restart must repopulate it (and the relay Manager will see the new hub).
+	mock.mu.Lock()
+	delete(mock.targets, "cam-h264")
+	mock.mu.Unlock()
+
+	require.NoError(t, mgr.RestartRecorder(ctx, "cam-h264"))
+	require.Eventually(t, func() bool {
+		mock.mu.Lock()
+		defer mock.mu.Unlock()
+		return len(mock.targets["cam-h264"]) == 1
+	}, 2*time.Second, 20*time.Millisecond, "restart must reconcile push targets")
+}
+
 // TestWithCameraLifecycle_SerializesConcurrentOps verifies the per-camera
 // single-flight guard serializes lifecycle operations for one camera (no two
 // run concurrently — the precondition that prevents recorder-construction

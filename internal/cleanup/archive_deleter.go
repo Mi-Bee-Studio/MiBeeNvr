@@ -3,7 +3,7 @@ package cleanup
 // This file defines ArchiveDeleter, a background worker that polls the
 // archive_cleanup_tasks table and processes pending archive cleanup tasks
 // (delete recordings, camera directory, and camera row). It implements
-// pkg/app.Service and recovers tasks stuck in 'running' state after a crash.
+// internal/app.Service and recovers tasks stuck in 'running' state after a crash.
 
 import (
 	"context"
@@ -35,7 +35,7 @@ func NewArchiveDeleter(db *storage.DB, store *storage.Manager) *ArchiveDeleter {
 	}
 }
 
-// Name returns the service name registered in pkg/app.
+// Name returns the service name registered in internal/app.
 func (d *ArchiveDeleter) Name() string { return "archive-deleter" }
 
 // Start launches the polling loop in a background goroutine and returns

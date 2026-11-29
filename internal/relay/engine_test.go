@@ -85,6 +85,20 @@ func TestParseG711Config_Short(t *testing.T) {
 	require.Equal(t, 8000, sampleRate)
 }
 
+// TestIsG711Codec pins the relay audio filter (#1197): GB28181 sources emit
+// the law-specific "g711a"/"g711u" markers, while RTSP/Xiaomi sources emit
+// the generic "g711". All three are the same G.711 payload family and must
+// reach the RTMP/RTSP writer — filtering only "g711" silently drops every
+// audio frame from a GB camera.
+func TestIsG711Codec(t *testing.T) {
+	require.True(t, isG711Codec(model.AudioG711))
+	require.True(t, isG711Codec(model.AudioG711A))
+	require.True(t, isG711Codec(model.AudioG711U))
+	require.False(t, isG711Codec(model.AudioAAC))
+	require.False(t, isG711Codec(model.AudioOpus))
+	require.False(t, isG711Codec(""))
+}
+
 // ---------------------------------------------------------------------------
 // Audio media building logic
 // ---------------------------------------------------------------------------

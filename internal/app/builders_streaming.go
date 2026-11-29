@@ -88,6 +88,9 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 				camMgr.ReleaseSubStream(id)
 			}
 		})
+		// Keep viewers across recorder restarts: the watchdog re-resolves the
+		// camera's current hub and rebinds instead of evicting (#1169).
+		deps.webrtcMgr.SetHubProvider(camMgr.GetHub)
 		slog.Info(
 			"WebRTC manager initialized",
 			"max_viewers", cfg.Streaming.WebRTC.MaxViewers,

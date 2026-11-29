@@ -8,7 +8,7 @@ import (
 
 // ioBudget paces merge I/O against the process-wide background budget
 // (#751). nil = budgeting off (the default) — merges run unthrottled exactly
-// as before this variable existed. Set once by pkg/app wiring at startup,
+// as before this variable existed. Set once by internal/app wiring at startup,
 // before the first merge runs; read-only afterwards.
 var ioBudget iobudget.Limiter
 

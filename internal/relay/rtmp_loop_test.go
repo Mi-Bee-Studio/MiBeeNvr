@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 	"github.com/bluenviron/gortmplib/pkg/amf0"
 	"github.com/bluenviron/gortmplib/pkg/bytecounter"
@@ -38,6 +39,8 @@ type fakeRTMPServer struct {
 	listener    net.Listener
 	published   chan string // stream key from the publish command
 	videoMsgs   atomic.Int64
+	audioMsgs   atomic.Int64
+	audioCodec  atomic.Int32
 	metaData    atomic.Bool
 	gotSetChunk atomic.Bool
 }
@@ -94,6 +97,9 @@ func (s *fakeRTMPServer) serve() {
 			s.metaData.Store(true)
 		case *message.Video:
 			s.videoMsgs.Add(1)
+		case *message.Audio:
+			s.audioMsgs.Add(1)
+			s.audioCodec.Store(int32(m.Codec))
 		case *message.CommandAMF0:
 			switch m.Name {
 			case "connect":
@@ -197,6 +203,62 @@ func TestConnectRTMPFullFlow(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return target.Status().Status == StatusStreaming
 	}, 5*time.Second, 50*time.Millisecond, "target must report streaming")
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("connectAndStream did not return after cancel")
+	}
+}
+
+// TestConnectRTMPG711AFromGBSource is the #1197 audio regression guard: a
+// GB28181 source broadcasts "g711a"/"g711u", not the generic "g711" marker.
+// The relay used to filter those frames out, so the declared G.711 track
+// stayed silent forever. Both law markers must reach the RTMP wire.
+func TestConnectRTMPG711AFromGBSource(t *testing.T) {
+	srv := startFakeRTMPServer(t)
+	hub := newHubForRelay()
+
+	target := NewPushTarget("cam-gb", PushTargetConfig{
+		ID: "rtmp-g711a", Protocol: "rtmp",
+		URL:             "rtmp://" + srv.addr() + "/live/key",
+		TranscodePolicy: "off",
+	}, hub, func() ([]byte, []byte, bool) {
+		return append([]byte(nil), rlSPS...), append([]byte(nil), rlPPS...), true
+	})
+	target.SetCodecInfoProvider(func() model.CodecInfo {
+		return model.CodecInfo{
+			SPS: rlSPS, PPS: rlPPS, IsH264: true,
+			AudioCodec: "g711", AudioChannels: 1,
+			// A-law flag 0 + 8000 Hz.
+			AudioConfig: []byte{0, 0, 0, 0x1F, 0x40},
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- target.connectAndStream(ctx) }()
+
+	select {
+	case key := <-srv.published:
+		require.Equal(t, "key", key)
+	case <-time.After(5 * time.Second):
+		t.Fatal("publish never reached the server")
+	}
+
+	au := [][]byte{append([]byte(nil), rlSPS...), append([]byte(nil), rlPPS...), append([]byte(nil), rlIDR...)}
+	audio := make([]byte, 160)
+	for i := range audio {
+		audio[i] = 0xD5 // A-law silence
+	}
+	require.Eventually(t, func() bool {
+		hub.Broadcast(time.Now().UnixNano()/1e6, au, true)
+		hub.BroadcastAudio(0, model.AudioG711A, audio)
+		return srv.audioMsgs.Load() >= 1
+	}, 5*time.Second, 50*time.Millisecond, "g711a audio must reach the RTMP writer")
+	require.Equal(t, int32(message.CodecPCMA), srv.audioCodec.Load())
 
 	cancel()
 	select {

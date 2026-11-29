@@ -314,7 +314,7 @@ func cameraRecordingEnabled(cam config.CameraConfig) bool {
 }
 
 // cliSourceDeleter adapts cleanup.CleanupManager to timelapse.SourceRecordingDeleter
-// (the CLI twin of pkg/app's timelapseSourceDeleter).
+// (the CLI twin of internal/app's timelapseSourceDeleter).
 type cliSourceDeleter struct{ cm *cleanup.CleanupManager }
 
 func (d cliSourceDeleter) DeleteRecordings(ctx context.Context, recordings []model.Recording, reason string) ([]string, error) {

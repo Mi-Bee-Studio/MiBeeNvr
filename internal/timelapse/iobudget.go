@@ -8,7 +8,7 @@ import (
 
 // ioBudget paces timelapse frame extraction against the process-wide
 // background budget (#751). nil = budgeting off (default) — extraction runs
-// unthrottled exactly as before. Set once by pkg/app wiring at startup.
+// unthrottled exactly as before. Set once by internal/app wiring at startup.
 var ioBudget iobudget.Limiter
 
 // SetIOBudget installs the shared background I/O budget for frame extraction

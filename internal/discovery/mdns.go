@@ -61,7 +61,7 @@ func TXTRecords(deviceID, deviceName string, apiPort int, tlsEnabled bool) []str
 // NSD browse, avahi, ...) can discover it without subnet scanning. It is the
 // fast path of the discovery layer; the UDP responder (responder.go) is the
 // fallback for multicast-restricted networks. It implements the
-// pkg/app.Service interface.
+// internal/app.Service interface.
 //
 // Conformance notes (RFC 6762): answers to ordinary multicast (QM) queries
 // go back to the multicast group; only legacy one-shot queries (source port
@@ -102,7 +102,7 @@ func NewMDNSRegistrar(deviceID, deviceName string, apiPort int, tlsEnabled bool)
 	}
 }
 
-// Name implements pkg/app.Service.
+// Name implements internal/app.Service.
 func (m *MDNSRegistrar) Name() string { return "mdns" }
 
 // Start registers the service. A failure (multicast unavailable, port 5353

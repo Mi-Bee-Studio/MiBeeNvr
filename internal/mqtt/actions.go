@@ -23,7 +23,7 @@ type CameraLifecycle interface {
 
 // SnapshotRunner captures a frame, persists it under the storage root, and
 // publishes a camera.snapshot event. Satisfied by *snapshot.Runner (wired in
-// pkg/app); narrow interface keeps the dispatcher testable with a stub.
+// internal/app); narrow interface keeps the dispatcher testable with a stub.
 type SnapshotRunner interface {
 	RunSnapshot(ctx context.Context, cameraID string, trigger string) (string, error)
 }

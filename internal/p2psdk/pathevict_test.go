@@ -30,7 +30,7 @@ func TestPathologicalDirectPair(t *testing.T) {
 		}, true},
 		{"genuine same-LAN prflx (3ms) stays", StatsSnapshot{
 			ICERemoteCandidateType:    "prflx",
-			ICERemoteCandidateAddress: "192.168.63.52",
+			ICERemoteCandidateAddress: "10.0.3.52",
 			ICERTTSeconds:             0.003,
 		}, false},
 		{"public prflx stays", StatsSnapshot{
@@ -49,7 +49,7 @@ func TestPathologicalDirectPair(t *testing.T) {
 		}, true},
 		{"routed cross-subnet LAN host pair (11ms) stays", StatsSnapshot{
 			ICERemoteCandidateType:    "host",
-			ICERemoteCandidateAddress: "192.168.62.41",
+			ICERemoteCandidateAddress: "10.0.2.41",
 			ICERTTSeconds:             0.011,
 		}, false},
 		{"CGNAT-space VPN overlay host pair (220ms) stays", StatsSnapshot{

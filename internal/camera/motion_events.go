@@ -75,7 +75,7 @@ type motionTriggerable interface {
 
 // SetMotionActionHandler wires the shared trigger dispatcher (the same
 // mqtt.NewActionDispatcher instance the MQTT and webhook triggers use). Called
-// from pkg/app wiring after the dispatcher is built — the camera manager owns
+// from internal/app wiring after the dispatcher is built — the camera manager owns
 // the recorders, the dispatcher owns the camera manager, so the handler is
 // injected rather than constructed here.
 func (cm *CameraManager) SetMotionActionHandler(h func(cameraID, action string, duration time.Duration)) {

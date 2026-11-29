@@ -69,7 +69,7 @@ func TestEnsureGB28181CameraNoProbeNoLabel(t *testing.T) {
 // TestGBChannelImagingProbeFromDeviceManager pins the PRODUCTION probe
 // wiring (NewGBChannelImagingProbe over the SIP server's device manager)
 // against a real platform.DeviceManager carrying a catalog-registered
-// thermal channel — the exact shape pkg/app installs at boot.
+// thermal channel — the exact shape internal/app installs at boot.
 func TestGBChannelImagingProbeFromDeviceManager(t *testing.T) {
 	t.Parallel()
 	dm := platform.NewDeviceManager(time.Second)

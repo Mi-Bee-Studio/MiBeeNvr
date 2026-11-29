@@ -96,7 +96,7 @@ type Options struct {
 	// Logger override (defaults to the offload component logger).
 	Logger *slog.Logger
 
-	// Observers (metrics wiring in pkg/app; nil = unobserved).
+	// Observers (metrics wiring in internal/app; nil = unobserved).
 	// OnStatusCounts fires once per scan with the outbox row counts per
 	// status; OnUploaded fires per confirmed upload with the byte count.
 	OnStatusCounts func(counts map[string]int)

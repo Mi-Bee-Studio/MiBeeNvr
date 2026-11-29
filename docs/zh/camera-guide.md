@@ -901,11 +901,10 @@ cameras:
 - 讨论区：[MiBee NVR Discussions](https://github.com/Mi-Bee-Studio/MiBeeNvr/discussions)
 - Discord：加入我们的社区服务器获取帮助
 
-### 专业支持
+### 集成问题
 
-- 为企业用户提供商业支持
-- 联系我们进行自定义摄像头集成
-- 针对大型部署提供现场咨询
+- 自定义摄像头集成：在 GitHub Discussions 提供设备型号与协议细节
+- 大型部署：在 Discussions 分享拓扑，便于社区对照经验
 
 ## 摄像头发现工具
 

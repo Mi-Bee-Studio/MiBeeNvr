@@ -105,7 +105,7 @@ func (a *App) Get(name string) Service {
 // Unlike Register, this does NOT add the value to the service lifecycle.
 // Use it to expose typed handles (e.g., a pkg/camera.Manager wrapper) for
 // out-of-module consumers when the underlying concrete type cannot satisfy
-// both pkg/app.Service and the public interface simultaneously
+// both internal/app.Service and the public interface simultaneously
 // (e.g., due to method-name conflicts).
 //
 // Returns an error if name is already used by either a Service or a value,

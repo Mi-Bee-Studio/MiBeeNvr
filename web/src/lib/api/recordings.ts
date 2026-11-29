@@ -16,7 +16,7 @@ export interface Recording {
   duration: number;
   file_size: number;
   frame_count: number;
-  merge_status: 'pending' | 'merged' | 'failed' | 'incompatible' | 'dark' | 'daily_merged' | 'merging' | 'sublayer';
+  merge_status: 'pending' | 'merged' | 'failed' | 'incompatible' | 'dark' | 'daily_merged' | 'merging' | 'sublayer' | 'audio';
   merge_progress?: number; // 0-100, persisted to DB
   merge_path?: string;
   archived?: boolean;
