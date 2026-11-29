@@ -80,24 +80,39 @@ jobs:
           # server binary — a bare double-click installs (desktop_entry.go).
           cp mibee-nvr-windows-amd64.exe "MiBeeNVR-Setup-${{ github.ref_name }}-windows-amd64.exe"
 
-      # ---- Home Assistant custom integration (HACS) --------------------------
+      # ---- Home Assistant custom integration (HACS / Marketplace) ------------
       # This repo ships the integration as a release zip (hacs.json:
       # zip_release + filename): its source must live at the repository root
       # (custom_components/mibee_nvr, required by HA's loader) while its
-      # dev/test harness lives in deploy/home-assistant. Build the zip with
-      # the same custom_components/ layout HA expects on install.
-      # manifest.version is stamped from the tag — hacs/default requires it
-      # to equal the release tag.
+      # dev/test harness lives in deploy/home-assistant.
+      #
+      # The ZIP ROOT must be the integration directory itself (manifest.json
+      # at the root), NOT a custom_components/mibee_nvr/ tree: HACS
+      # zip_release and HA 2026.11's built-in Marketplace both extract the
+      # asset directly into custom_components/<domain>. A nested tree made
+      # Marketplace fail with “no usable manifest.json” and HACS relied on
+      # legacy path handling. manifest.version is stamped from the tag —
+      # hacs/default requires it to equal the release tag.
       - name: Package HA integration zip
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          mkdir -p ha-stage/custom_components
-          cp -r custom_components/mibee_nvr ha-stage/custom_components/
+          rm -rf ha-stage
+          mkdir -p ha-stage
+          cp -r custom_components/mibee_nvr/. ha-stage/
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" \
-            ha-stage/custom_components/mibee_nvr/manifest.json
-          grep '"version"' ha-stage/custom_components/mibee_nvr/manifest.json
-          cd ha-stage && zip -r ../mibee_nvr.zip custom_components && cd ..
+            ha-stage/manifest.json
+          grep '"version"' ha-stage/manifest.json
+          (cd ha-stage && zip -r ../mibee_nvr.zip .)
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("mibee_nvr.zip")
+          names = z.namelist()
+          assert "manifest.json" in names, "manifest.json must be at the ZIP root"
+          assert not any(n.startswith("custom_components/") for n in names), \
+              "ZIP must not contain a nested custom_components/ tree"
+          print("HA zip layout OK:", len(names), "entries")
+          PY
 
       # ---- Native Linux packages (deb/rpm) -------------------------------------
       # nfpm builds both formats from one spec (deploy/packaging/nfpm.yaml) —
