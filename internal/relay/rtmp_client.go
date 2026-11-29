@@ -220,14 +220,29 @@ func (c *rtmpPublishConn) writeRawMessage(chunkID, msgType byte, timeMS uint32, 
 		cs = 4096
 	}
 
+	// RTMP carries timestamps in 24 bits. At/after 0xFFFFFF the header field
+	// is a sentinel and the real 32-bit value follows the message header (and
+	// every Type 3 continuation). Without this, a target running longer than
+	// 4h39m makes receivers see the clock jump backwards.
+	const extendedTimestampSentinel = 0xFFFFFF
+	hasExtended := timeMS >= extendedTimestampSentinel
+	extLen := 0
+	if hasExtended {
+		extLen = 4
+	}
+	tsField := timeMS
+	if hasExtended {
+		tsField = extendedTimestampSentinel
+	}
+
 	var buf []byte
 	if bodyLen <= cs {
-		// Single chunk: Type 0 header (12 bytes) + body
-		buf = make([]byte, 12+bodyLen)
+		// Single chunk: Type 0 header (12 bytes) [+ ext timestamp] + body
+		buf = make([]byte, 12+extLen+int(bodyLen))
 		buf[0] = chunkID // fmt=0, csid
-		buf[1] = byte(timeMS >> 16)
-		buf[2] = byte(timeMS >> 8)
-		buf[3] = byte(timeMS)
+		buf[1] = byte(tsField >> 16)
+		buf[2] = byte(tsField >> 8)
+		buf[3] = byte(tsField)
 		buf[4] = byte(bodyLen >> 16)
 		buf[5] = byte(bodyLen >> 8)
 		buf[6] = byte(bodyLen)
@@ -236,15 +251,21 @@ func (c *rtmpPublishConn) writeRawMessage(chunkID, msgType byte, timeMS uint32, 
 		buf[9] = byte(c.streamID >> 16) // chunk0.Marshal which strict FMS-
 		buf[10] = byte(c.streamID >> 8) // compatible receivers (Douyu) expect.
 		buf[11] = byte(c.streamID)      // (RTMP spec says little-endian, but
-		copy(buf[12:], payload)         //  gortmplib/FFmpeg-in-practice use BE.)
+		off := 12                       //  gortmplib/FFmpeg-in-practice use BE.)
+		if hasExtended {
+			binary.BigEndian.PutUint32(buf[off:], timeMS)
+			off += extLen
+		}
+		copy(buf[off:], payload)
 	} else {
-		// Multi-chunk: Type 0 first chunk + Type 3 continuations
+		// Multi-chunk: Type 0 first chunk + Type 3 continuations. When the
+		// timestamp is extended, every continuation carries it too.
 		numChunks := (bodyLen + cs - 1) / cs
-		buf = make([]byte, 12+bodyLen+(numChunks-1))
+		buf = make([]byte, 12+extLen+int(bodyLen)+int(numChunks-1)*(1+extLen))
 		buf[0] = chunkID
-		buf[1] = byte(timeMS >> 16)
-		buf[2] = byte(timeMS >> 8)
-		buf[3] = byte(timeMS)
+		buf[1] = byte(tsField >> 16)
+		buf[2] = byte(tsField >> 8)
+		buf[3] = byte(tsField)
 		buf[4] = byte(bodyLen >> 16)
 		buf[5] = byte(bodyLen >> 8)
 		buf[6] = byte(bodyLen)
@@ -253,8 +274,13 @@ func (c *rtmpPublishConn) writeRawMessage(chunkID, msgType byte, timeMS uint32, 
 		buf[9] = byte(c.streamID >> 16)
 		buf[10] = byte(c.streamID >> 8)
 		buf[11] = byte(c.streamID)
-		copy(buf[12:12+cs], payload[:cs])
-		off := uint32(12 + cs)
+		off := uint32(12)
+		if hasExtended {
+			binary.BigEndian.PutUint32(buf[off:], timeMS)
+			off += uint32(extLen)
+		}
+		copy(buf[off:off+cs], payload[:cs])
+		off += cs
 		for pos := cs; pos < bodyLen; pos += cs {
 			end := pos + cs
 			if end > bodyLen {
@@ -262,6 +288,10 @@ func (c *rtmpPublishConn) writeRawMessage(chunkID, msgType byte, timeMS uint32, 
 			}
 			buf[off] = 0xC0 | chunkID // fmt=3, same csid
 			off++
+			if hasExtended {
+				binary.BigEndian.PutUint32(buf[off:], timeMS)
+				off += uint32(extLen)
+			}
 			copy(buf[off:off+end-pos], payload[pos:end])
 			off += end - pos
 		}
