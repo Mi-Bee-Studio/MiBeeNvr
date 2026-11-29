@@ -1040,6 +1040,12 @@ func (m *Manager) rebindStaleHub(streamKey string) bool {
 	if m.hubProvider == nil || strings.HasSuffix(streamKey, streamhub.SubStreamKeySuffix) {
 		return false
 	}
+	m.mu.RLock()
+	stopped := m.stopped
+	m.mu.RUnlock()
+	if stopped {
+		return false
+	}
 	hub := m.hubProvider(streamKey)
 	if hub == nil {
 		return false
@@ -1076,7 +1082,7 @@ func (m *Manager) rebindStaleHub(streamKey string) bool {
 	// instead of leaking them on a hub nobody references.
 	m.mu.Lock()
 	cur, stillRegistered := m.hubSubs[streamKey]
-	stillRegistered = stillRegistered && cur == sub
+	stillRegistered = stillRegistered && cur == sub && !m.stopped
 	if stillRegistered {
 		sub.hub = hub
 	}
