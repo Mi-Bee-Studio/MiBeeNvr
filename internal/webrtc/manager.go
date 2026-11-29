@@ -37,6 +37,10 @@ const (
 	highDropRateThreshold = 0.20                  // 20% — trigger frame skipping
 	lowDropRateThreshold  = 0.05                  // 5% — restore full frame rate
 	defaultAudioFrameDur  = 20 * time.Millisecond // typical G.711/Opus frame
+	// disconnectGrace keeps a WHEP session through a transient ICE
+	// "disconnected" state before treating it as terminal (#1169). Pion can
+	// recover a disconnected pair; an immediate Close prevents that.
+	disconnectGrace = 10 * time.Second
 )
 
 // Manager manages WebRTC WHEP sessions for camera streaming.
@@ -589,14 +593,20 @@ func (m *Manager) CreateWHEPSession(streamKey string, offerSDP []byte) (answerSD
 	// Generate session ID
 	sid := uuid.New().String()
 
-	// Set up connection state monitor — auto-cleanup on disconnect/failure
+	// Set up connection state monitor — auto-cleanup on failure/close.
+	// Disconnected gets a grace window: it can be a transient ICE blip that
+	// Pion recovers from, and closing immediately guarantees a client reconnect.
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if m.mets != nil {
 			m.mets.WebRTCConnectionStateChanges.WithLabelValues(camID, state.String()).Inc()
 		}
-		if state == webrtc.PeerConnectionStateClosed ||
-			state == webrtc.PeerConnectionStateFailed ||
-			state == webrtc.PeerConnectionStateDisconnected {
+		switch state {
+		case webrtc.PeerConnectionStateConnected:
+			m.cancelDisconnectEviction(sid)
+		case webrtc.PeerConnectionStateDisconnected:
+			m.scheduleDisconnectEviction(sid, disconnectGrace)
+		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
+			m.cancelDisconnectEviction(sid)
 			_ = m.DeleteWHEPSession(sid)
 		}
 	})
@@ -681,6 +691,41 @@ func (m *Manager) CreateWHEPSession(streamKey string, offerSDP []byte) (answerSD
 	return []byte(pc.LocalDescription().SDP), sid, nil
 }
 
+// scheduleDisconnectEviction arms a one-shot teardown after the ICE pair has
+// been disconnected for grace. Idempotent: an existing timer wins.
+func (m *Manager) scheduleDisconnectEviction(sessionID string, grace time.Duration) {
+	m.mu.RLock()
+	entry := m.peers[sessionID]
+	m.mu.RUnlock()
+	if entry == nil {
+		return
+	}
+	entry.mu.Lock()
+	if entry.disconnectTimer == nil {
+		entry.disconnectTimer = time.AfterFunc(grace, func() {
+			_ = m.DeleteWHEPSession(sessionID)
+		})
+	}
+	entry.mu.Unlock()
+}
+
+// cancelDisconnectEviction clears a pending grace teardown after ICE recovers
+// (or the session is being deleted for another reason).
+func (m *Manager) cancelDisconnectEviction(sessionID string) {
+	m.mu.RLock()
+	entry := m.peers[sessionID]
+	m.mu.RUnlock()
+	if entry == nil {
+		return
+	}
+	entry.mu.Lock()
+	if entry.disconnectTimer != nil {
+		entry.disconnectTimer.Stop()
+		entry.disconnectTimer = nil
+	}
+	entry.mu.Unlock()
+}
+
 // DeleteWHEPSession removes a WHEP session and cleans up all associated resources.
 // Returns ErrSessionNotFound if the session does not exist.
 func (m *Manager) DeleteWHEPSession(sessionID string) error {
@@ -715,6 +760,13 @@ func (m *Manager) DeleteWHEPSession(sessionID string) error {
 	}
 	_, hasSub := m.hubSubs[key]
 	m.mu.Unlock()
+
+	entry.mu.Lock()
+	if entry.disconnectTimer != nil {
+		entry.disconnectTimer.Stop()
+		entry.disconnectTimer = nil
+	}
+	entry.mu.Unlock()
 
 	if hasSub {
 		// Schedule cleanup — don't unsubscribe immediately in case a new peer connects

@@ -634,6 +634,52 @@ func TestIdleWatchdogRebindsAfterHubReplacement(t *testing.T) {
 	require.Equal(t, 1, mgr.activePeerCount("test-cam"), "session must survive the hub replacement")
 }
 
+// addFakeWHEPSession inserts a peer entry without a PeerConnection so the
+// grace-timer unit tests are independent of real ICE state transitions.
+func addFakeWHEPSession(m *Manager, camID string) string {
+	sid := "fake-" + camID
+	m.mu.Lock()
+	m.peers[sid] = &peerEntry{
+		sessionID: sid,
+		camID:     camID,
+		streamKey: camID,
+		cancel:    func() {},
+	}
+	m.camPeers[camID] = append(m.camPeers[camID], sid)
+	m.mu.Unlock()
+	return sid
+}
+
+// TestDisconnectedGraceEvictsAfterDelay pins the transient-ICE grace (#1169):
+// Disconnected must not close the session immediately, but a pair that never
+// recovers is still reclaimed after the grace window.
+func TestDisconnectedGraceEvictsAfterDelay(t *testing.T) {
+	mgr := NewManager(WithIdleTimeout(5 * time.Second))
+	defer mgr.StopAll()
+
+	sessionID := addFakeWHEPSession(mgr, "test-cam")
+	mgr.scheduleDisconnectEviction(sessionID, 200*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, 1, mgr.activePeerCount("test-cam"), "grace window must keep the session")
+
+	require.Eventually(t, func() bool {
+		return mgr.activePeerCount("test-cam") == 0
+	}, 2*time.Second, 30*time.Millisecond, "unrecovered session must be evicted after grace")
+}
+
+// TestConnectedCancelsDisconnectGrace covers the recovery edge: a Connected
+// transition inside the grace window must cancel the pending eviction.
+func TestConnectedCancelsDisconnectGrace(t *testing.T) {
+	mgr := NewManager(WithIdleTimeout(5 * time.Second))
+	defer mgr.StopAll()
+
+	sessionID := addFakeWHEPSession(mgr, "test-cam")
+	mgr.scheduleDisconnectEviction(sessionID, 300*time.Millisecond)
+	mgr.cancelDisconnectEviction(sessionID)
+	time.Sleep(500 * time.Millisecond)
+	require.Equal(t, 1, mgr.activePeerCount("test-cam"), "recovered session must survive")
+}
+
 // TestMultipleCameras verifies that the peer limit is per-camera, not global.
 func TestMultipleCameras(t *testing.T) {
 	mgr := newTestManager(t)

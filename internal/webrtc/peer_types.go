@@ -8,6 +8,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pion/webrtc/v4"
 	"github.com/prometheus/client_golang/prometheus"
@@ -41,12 +42,13 @@ type peerEntry struct {
 	sessionID    string
 	// lastUsed is the last activity stamp in unix milliseconds (atomic — the
 	// per-frame path must not take the entry mutex, #875 H3).
-	lastUsed   atomic.Int64
-	frameCh    chan encodedFrame
-	drops      uint64             // atomic: total frames dropped due to buffer full
-	framesSent prometheus.Counter // pre-resolved per-camera counter (#875 H5)
-	congestion *congestionTracker // tracks drop rate for bitrate adaptation
-	lastPTS    int64
+	lastUsed        atomic.Int64
+	disconnectTimer *time.Timer // guarded by mu; grace after ICE Disconnected
+	frameCh         chan encodedFrame
+	drops           uint64             // atomic: total frames dropped due to buffer full
+	framesSent      prometheus.Counter // pre-resolved per-camera counter (#875 H5)
+	congestion      *congestionTracker // tracks drop rate for bitrate adaptation
+	lastPTS         int64
 }
 
 // congestionTracker tracks frame send/drop rates in a sliding window
