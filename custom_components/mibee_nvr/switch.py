@@ -31,7 +31,7 @@ async def async_setup_entry(
     for cam in coordinator.data.values():
         device_info = DeviceInfo(
             identifiers={(DOMAIN, cam.id)},
-            via_device=(DOMAIN, hub_device_id),
+            via_device_id=hub_device_id,
         )
         entities.append(MiBeeRecordingSwitch(coordinator, cam, device_info))
     async_add_entities(entities)

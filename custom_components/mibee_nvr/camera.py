@@ -40,7 +40,7 @@ async def async_setup_entry(
     for cam in coordinator.data.values():
         device_info = DeviceInfo(
             identifiers={(DOMAIN, cam.id)},
-            via_device=(DOMAIN, hub_device_id),
+            via_device_id=hub_device_id,
         )
         if cam.is_jpeg_family:
             entities.append(MiBeeMjpegCamera(coordinator, client, cam, device_info))
