@@ -40,6 +40,11 @@ func Register(r chi.Router, deps Deps) {
 	r.Get("/api/features", s.handleGetFeatures)
 	r.Put("/api/features", s.handleUpdateFeatures)
 
+	// Shared UI documents (surveillance-wall layout — optional NVR-side
+	// persistence vs. the browser-local default, #1207).
+	r.Get("/api/ui/layout", s.handleGetUILayout)
+	r.Put("/api/ui/layout", s.handlePutUILayout)
+
 	// Transcoding subsystem (check/status/tasks/backfill/config listing).
 	r.Get("/api/transcoding/check", s.handleTranscodingCheck)
 	r.Get("/api/transcoding/ffmpeg/status", s.handleFFmpegStatus)

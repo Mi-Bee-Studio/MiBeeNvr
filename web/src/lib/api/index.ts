@@ -269,6 +269,10 @@ export {
   updateVisionSettings,
 } from './settings';
 
+// Shared UI documents — surveillance-wall layout (#1207)
+export { getSurveillanceLayout, saveSurveillanceLayout } from './ui-state';
+export type { SurveillanceLayoutResponse } from './ui-state';
+
 export type {
   CleanupConfig,
   WebDAVConfig,

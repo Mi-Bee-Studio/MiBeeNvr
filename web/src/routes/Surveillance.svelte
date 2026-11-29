@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, setContext } from 'svelte';
-  import { getDashboardCameras, getAuthHeader, listProtocols, getCameraProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, normalizeProtocol, getProtocolCapabilities, getHealthCameras, listCameraGroups, getStreamingSettings, HLS_MAX_STREAMS_FALLBACK, API_BASE } from '$lib/api';
+  import { getDashboardCameras, getAuthHeader, listProtocols, getCameraProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, normalizeProtocol, getProtocolCapabilities, getHealthCameras, listCameraGroups, getStreamingSettings, HLS_MAX_STREAMS_FALLBACK, API_BASE, getSurveillanceLayout, saveSurveillanceLayout } from '$lib/api';
   import type { Camera, ProtocolInfo, CameraProtocolsResponse } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
@@ -18,6 +18,18 @@
   import { getGridQuality, toggleGridQuality } from '$lib/stream-quality.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
   import type { WallPreset } from '$lib/wall-presets';
+  import { listWallPresets } from '$lib/wall-presets';
+  import {
+    createLayoutSaver,
+    getLayoutSource,
+    loadLocalCameraIds,
+    normalizeServerLayout,
+    saveLocalCameraIds,
+    setLayoutSource,
+    writeLocalLayout,
+    type LayoutSource,
+    type SurveillanceLayout,
+  } from '$lib/surveillance-layout';
 
   let cameras = $state<Camera[]>([]);
   let loading = $state(true);
@@ -117,11 +129,15 @@
       setPhotoWallEnabled(false);
     }
     if (pendingCameraIds.length > n) pendingCameraIds = pendingCameraIds.slice(0, n);
+    // Mirror + (in NVR mode) persist the new capacity. The clamp effect below
+    // queues another save if the trim shrinks the applied selection.
+    persistLayout();
   }
 
   function togglePhotoWall() {
     photoWall = !photoWall;
     setPhotoWallEnabled(photoWall);
+    persistLayout();
   }
 
   // Grow the applied grid up to a raised tier: pick from the full camera
@@ -139,7 +155,7 @@
     cameras = [...cameras, ...added];
     selectedCameraIds = cameras.map((c) => c.id);
     pendingCameraIds = [...selectedCameraIds];
-    saveCameraIds(selectedCameraIds);
+    persistLayout();
     syncOrchestrator();
     void refreshCameraProtocols(addedIds);
   }
@@ -153,7 +169,7 @@
       cameras = cameras.slice(0, effectiveMax);
       selectedCameraIds = cameras.map((c) => c.id);
       if (pendingCameraIds.length > effectiveMax) pendingCameraIds = pendingCameraIds.slice(0, effectiveMax);
-      saveCameraIds(selectedCameraIds);
+      persistLayout();
       for (const c of dropped) orchestrator.unregisterCamera(c.id);
     }
   });
@@ -181,7 +197,139 @@
 
   // Protocol capabilities for capability-based checks
   let protocolsMap = $state<Map<string, ProtocolInfo>>(buildProtocolsMap(DEFAULT_PROTOCOLS));
-  const STORAGE_KEY = 'dashboard-selected-cameras';
+
+  // --- Layout persistence source (#1207) ---
+  // The wall layout lives in this browser's cache by default. The optional NVR
+  // source stores one global document in SQLite (GET/PUT /api/ui/layout) and
+  // shares it across every browser; the local copy is always kept as a mirror
+  // so switching back to "local" loses nothing. Saves are debounced and
+  // last-write-wins (user-ruled 2026-11-29).
+  let layoutSource = $state<LayoutSource>(getLayoutSource());
+  let presetsVersion = $state(0);
+  let layoutSaveErrorShown = false;
+  const layoutSaver = createLayoutSaver({
+    save: (doc) => saveSurveillanceLayout(doc),
+    onError: (e) => {
+      console.warn('Failed to save the layout to the NVR:', e);
+      if (layoutSaveErrorShown) return;
+      layoutSaveErrorShown = true;
+      showToast(t('dashboard.layoutSaveFailed'), 'error');
+    },
+  });
+
+  function currentLayout(): SurveillanceLayout {
+    return {
+      cameraIds: [...selectedCameraIds],
+      maxGridCameras,
+      photoWall,
+      rotationSecs,
+      wallTemplateId,
+      presets: listWallPresets(),
+    };
+  }
+
+  // Persist after every user edit: always into the browser mirror, and into
+  // the NVR document when that source is active (debounced by the saver).
+  function persistLayout(): void {
+    const doc = currentLayout();
+    writeLocalLayout(doc);
+    if (layoutSource === 'nvr') layoutSaver.queue(doc);
+  }
+
+  // Wall-settings half of a document (capacity / photo wall / rotation /
+  // template). Camera ids are applied separately because on mount the camera
+  // list has not been fetched yet.
+  function applyLayoutSettings(layout: SurveillanceLayout): void {
+    maxGridCameras = layout.maxGridCameras;
+    photoWall = layout.photoWall;
+    rotationSecs = layout.rotationSecs;
+    wallTemplateId = layout.wallTemplateId;
+  }
+
+  // Grid half of a document: map saved ids onto the live camera list (stale
+  // ids from archived cameras are dropped, like the local path does), cap to
+  // the document's capacity, then re-register with the orchestrator.
+  function applyLayoutCameraIds(layout: SurveillanceLayout): void {
+    const previousIds = [...selectedCameraIds];
+    const available = new Map(allCameras.map((c) => [c.id, c]));
+    const valid = layout.cameraIds
+      .map((id) => available.get(id))
+      .filter((c): c is Camera => c !== undefined)
+      .slice(0, layout.maxGridCameras);
+    // Every saved id may be stale — fall back to the default wall instead of
+    // rendering an empty page.
+    const initial = valid.length > 0
+      ? valid
+      : allCameras.slice(0, Math.min(4, layout.maxGridCameras));
+    cameras = initial;
+    selectedCameraIds = initial.map((c) => c.id);
+    pendingCameraIds = [...selectedCameraIds];
+    // Keep the mirror accurate after stale ids were filtered out.
+    saveLocalCameraIds(selectedCameraIds);
+    const newIds = new Set(selectedCameraIds);
+    for (const id of previousIds) {
+      if (!newIds.has(id)) orchestrator.unregisterCamera(id);
+    }
+    syncOrchestrator();
+    void refreshCameraProtocols(selectedCameraIds);
+  }
+
+  // Replace the wall with a document loaded from the NVR, mirroring it into
+  // the browser cache so switching back to "local" keeps it. A document that
+  // references cameras this NVR no longer has is healed on the server too.
+  function applyServerLayout(layout: SurveillanceLayout): void {
+    writeLocalLayout(layout);
+    applyLayoutSettings(layout);
+    applyLayoutCameraIds(layout);
+    presetsVersion += 1;
+    const stale = layout.cameraIds.length !== selectedCameraIds.length
+      || layout.cameraIds.some((id, i) => id !== selectedCameraIds[i]);
+    if (stale) layoutSaver.queue(currentLayout());
+  }
+
+  // Re-read the shared NVR document. `seedIfEmpty` distinguishes the source
+  // switch (an empty server is seeded from the current wall) from the manual
+  // "reload" action (an empty server just reports that nothing is saved).
+  async function reloadLayoutFromServer(seedIfEmpty: boolean): Promise<void> {
+    try {
+      const resp = await getSurveillanceLayout();
+      const layout = resp.layout ? normalizeServerLayout(resp.layout) : null;
+      if (layout) {
+        applyServerLayout(layout);
+        showToast(t('dashboard.layoutLoaded'), 'success');
+        return;
+      }
+      if (seedIfEmpty) {
+        const doc = currentLayout();
+        writeLocalLayout(doc);
+        await saveSurveillanceLayout(doc);
+        showToast(t('dashboard.layoutSeeded'), 'success');
+        return;
+      }
+      showToast(t('dashboard.layoutEmpty'), 'info');
+    } catch (e) {
+      console.warn('Failed to load the NVR layout:', e);
+      layoutSaver.cancel();
+      layoutSource = 'local';
+      setLayoutSource('local');
+      showToast(t('dashboard.layoutLoadFailed'), 'warning');
+    }
+  }
+
+  // Switch between this browser's cache and the shared NVR document. The
+  // browser mirror is always current, so going back to "local" never loses
+  // anything; going to "nvr" loads the server copy (seeding it when empty).
+  function changeLayoutSource(source: LayoutSource): void {
+    if (source === layoutSource) return;
+    layoutSource = source;
+    setLayoutSource(source);
+    if (source === 'local') {
+      layoutSaver.cancel();
+      showToast(t('dashboard.layoutSwitchedLocal'), 'info');
+      return;
+    }
+    void reloadLayoutFromServer(true);
+  }
 
   // Per-camera protocol responses from GET /api/cameras/{id}/protocols.
   // Keyed by camera id. Fetched in parallel on mount and whenever the grid
@@ -224,26 +372,11 @@
     }
   }
 
-  function loadSavedCameraIds(): string[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const ids: string[] = JSON.parse(raw);
-        if (Array.isArray(ids)) return ids;
-      }
-    } catch (e) { console.warn('Failed to load saved camera IDs:', e); }
-    return [];
-  }
-
-  function saveCameraIds(ids: string[]) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
-  }
-
   let registryGroups = $state<string[]>([]);
 
   function applyCameraSelection() {
     selectedCameraIds = [...pendingCameraIds];
-    saveCameraIds(selectedCameraIds);
+    persistLayout();
     const available = new Map(allCameras.map(c => [c.id, c]));
     const filtered = selectedCameraIds
       .map(id => available.get(id))
@@ -292,7 +425,7 @@
       .slice(0, cap);
     pendingCameraIds = [...validIds];
     selectedCameraIds = [...validIds];
-    saveCameraIds(selectedCameraIds);
+    persistLayout();
     cameras = validIds.map((id) => available.get(id)!);
 
     const newIds = new Set(validIds);
@@ -523,7 +656,7 @@
     cameras = next;
     // Keep selectedCameraIds in the same new order so persistence reflects it.
     selectedCameraIds = next.map((c) => c.id);
-    saveCameraIds(selectedCameraIds);
+    persistLayout();
   }
 
   function handleDragStart(index: number, e: DragEvent) {
@@ -604,6 +737,30 @@
         /* older binary or transient failure — keep the safe default */
       }
     })();
+    // Optional NVR-side layout source (#1207): fetch the shared document
+    // before reading the browser mirror so the first render already uses it.
+    // A failure means the endpoint is unavailable (older binary or network) —
+    // fall back to the browser cache instead of stranding the wall on a
+    // source that cannot be read.
+    let serverLayout: SurveillanceLayout | null = null;
+    let serverLayoutReachable = true;
+    if (layoutSource === 'nvr') {
+      try {
+        const resp = await getSurveillanceLayout();
+        serverLayout = resp.layout ? normalizeServerLayout(resp.layout) : null;
+        if (serverLayout) {
+          writeLocalLayout(serverLayout);
+          applyLayoutSettings(serverLayout);
+          presetsVersion += 1;
+        }
+      } catch (e) {
+        console.warn('Failed to load the NVR layout; falling back to the browser cache:', e);
+        serverLayoutReachable = false;
+        setLayoutSource('local');
+        layoutSource = 'local';
+        showToast(t('dashboard.layoutLoadFailed'), 'warning');
+      }
+    }
     try {
       const fetched = await getDashboardCameras();
       // Audio-only devices (v43, encoding "audio") have no video stream — they
@@ -611,19 +768,24 @@
       // error tile. Exclude them from the grid and its picker.
       const activeFetched = fetched.filter((c) => c.encoding !== 'audio');
       allCameras = activeFetched;
-      const savedIds = loadSavedCameraIds();
+      const savedIds = loadLocalCameraIds();
       if (savedIds.length > 0) {
         const available = new Map(activeFetched.map(c => [c.id, c]));
         const filtered = savedIds
           .map(id => available.get(id))
           .filter((c): c is Camera => c !== undefined);
-        selectedCameraIds = filtered.map(c => c.id);
-        cameras = filtered;
+        // All saved ids may be stale (archived cameras) — self-heal to the
+        // default wall rather than rendering an empty page.
+        const initial = filtered.length > 0 ? filtered : activeFetched.slice(0, 4);
+        selectedCameraIds = initial.map(c => c.id);
+        cameras = initial;
       } else {
         cameras = activeFetched.slice(0, 4);
         selectedCameraIds = cameras.map(c => c.id);
       }
       pendingCameraIds = [...selectedCameraIds];
+      // Keep the mirror accurate after stale camera ids were filtered out.
+      saveLocalCameraIds(selectedCameraIds);
       // Probe device caps once (cached in sessionStorage) so the orchestrator
       // can build latency-optimal chains (WebCodecs/wasm lead when available).
       // This MUST happen before syncOrchestrator() reads the caps.
@@ -637,6 +799,22 @@
       // re-resolve once the responses arrive (refreshCameraProtocols calls
       // syncOrchestrator again with the fresh rankings).
       void refreshCameraProtocols(cameras.map((c) => c.id));
+
+      // NVR source: seed an empty server document from the current wall, or
+      // heal one that referenced cameras no longer present.
+      if (layoutSource === 'nvr' && serverLayoutReachable) {
+        const serverIds = serverLayout?.cameraIds ?? null;
+        const healed = serverIds !== null && (
+          serverIds.length !== selectedCameraIds.length ||
+          serverIds.some((id, i) => id !== selectedCameraIds[i])
+        );
+        if (serverLayout === null) {
+          layoutSaver.queue(currentLayout());
+          showToast(t('dashboard.layoutSeeded'), 'info');
+        } else if (healed) {
+          layoutSaver.queue(currentLayout());
+        }
+      }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -800,9 +978,14 @@
         bind:rotationSecs
         bind:wallTemplateId
         bind:pendingCameraIds
+        {layoutSource}
+        {presetsVersion}
         onapply={applyCameraSelection}
         onchangecapacity={changeGridCapacity}
         onloadpreset={loadWallPreset}
+        onlayoutchange={persistLayout}
+        onchangesource={changeLayoutSource}
+        onreloadlayout={() => void reloadLayoutFromServer(false)}
         ondismiss={() => (configOpen = false)}
       />
     {/if}

@@ -283,8 +283,13 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // association). Both are pure additions with idempotent ensures; the
 // baseline CREATE covers fresh installs either way.
 //
+// v44: added ui_state (#1207 — generic per-key UI document store; first
+// consumer is the surveillance-wall layout, which can be persisted on the NVR
+// instead of a single browser's localStorage). Pure addition; the baseline
+// CREATE covers fresh installs.
+//
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "43"
+const currentSchemaVersion = "44"
 
 func (d *DB) Init(ctx context.Context) error {
 	// ── Tables (full baseline — new installs get the final schema in one step) ──
@@ -373,6 +378,11 @@ func (d *DB) Init(ctx context.Context) error {
 		key TEXT PRIMARY KEY,
 		value BOOLEAN NOT NULL DEFAULT FALSE,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);`
+	uiStateSQL := `CREATE TABLE IF NOT EXISTS ui_state (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at TEXT NOT NULL
 	);`
 	healthSQL := `CREATE TABLE IF NOT EXISTS camera_health_events (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -536,7 +546,7 @@ func (d *DB) Init(ctx context.Context) error {
         UNIQUE(camera_id, minute)
     );`
 
-	for _, sql := range []string{camSQL, recSQL, metaSQL, featSQL, healthSQL, transcodeSQL, aiEventsSQL, timelapseMergesSQL, archiveCleanupTasksSQL, gbDevSQL, gbChSQL, gbFpSQL, cascadeChSQL, ptzPresetsSQL, camGroupsSQL, offloadOutboxSQL, mergeLineageSQL, thermalReadingsSQL} {
+	for _, sql := range []string{camSQL, recSQL, metaSQL, featSQL, uiStateSQL, healthSQL, transcodeSQL, aiEventsSQL, timelapseMergesSQL, archiveCleanupTasksSQL, gbDevSQL, gbChSQL, gbFpSQL, cascadeChSQL, ptzPresetsSQL, camGroupsSQL, offloadOutboxSQL, mergeLineageSQL, thermalReadingsSQL} {
 		if _, err := d.db.ExecContext(ctx, sql); err != nil {
 			return fmt.Errorf("create table: %w", err)
 		}
