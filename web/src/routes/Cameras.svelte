@@ -5,11 +5,14 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2 } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
+  import CameraListRow from '$lib/components/CameraListRow.svelte';
+  import { countDeviceTypes, matchesDeviceTypeFilter, type DeviceTypeFilter } from '$lib/device-type-filter';
+  import { getCamerasViewMode, setCamerasViewMode, type CamerasViewMode } from '$lib/cameras-view';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import ArchiveConfirmDialog from '$lib/components/ArchiveConfirmDialog.svelte';
   import OnboardingOverlay from '$lib/components/OnboardingOverlay.svelte';
@@ -58,18 +61,25 @@
 
   // Device type filter (v46): groups are the single organization axis
   // (sections + registry + drag-to-regroup); the only orthogonal cut is
-  // device TYPE - video cameras vs audio pickups. Rendered as a compact
-  // segmented control, hidden entirely when the deployment has no pickups,
-  // so a pure-camera install keeps its pre-audio look.
-  type DeviceTypeFilter = 'all' | 'camera' | 'audio';
+  // device TYPE - video cameras, thermal channels, audio pickups. Rendered as
+  // a compact segmented control, hidden entirely when the deployment has
+  // neither pickups nor thermal channels, so a plain install keeps its
+  // pre-audio look.
   let typeFilter = $state<DeviceTypeFilter>('all');
-  const audioCount = $derived(cameras.filter((c) => c.encoding === 'audio').length);
-  const cameraCount = $derived(cameras.length - audioCount);
-  const filteredCameras = $derived.by(() => {
-    if (typeFilter === 'audio') return cameras.filter((c) => c.encoding === 'audio');
-    if (typeFilter === 'camera') return cameras.filter((c) => c.encoding !== 'audio');
-    return cameras;
-  });
+  const deviceCounts = $derived(countDeviceTypes(cameras));
+  const audioCount = $derived(deviceCounts.audio);
+  const thermalCount = $derived(deviceCounts.thermal);
+  const cameraCount = $derived(deviceCounts.camera);
+  const filteredCameras = $derived(cameras.filter((c) => matchesDeviceTypeFilter(c, typeFilter)));
+
+  // Card/list toggle (user request 2026-11-30): cards keep the rich status
+  // tiles; the list renders dense rows for scanning a large fleet. Preference
+  // is per-browser (localStorage) and defaults to the existing card layout.
+  let viewMode = $state<CamerasViewMode>(getCamerasViewMode());
+  function changeViewMode(mode: CamerasViewMode): void {
+    viewMode = mode;
+    setCamerasViewMode(mode);
+  }
 
   // Device grouping (v37/v46): groups are plain labels on each device
   // (assigned via drag & drop, the form, or a page-level create); an EMPTY
@@ -618,6 +628,19 @@
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
       <h2 class="text-2xl font-bold th-text-primary">{t('cameras.title')}</h2>
       <div class="flex gap-3">
+        <!-- Card/list view toggle (2026-11-30) -->
+        <div class="type-seg" role="group" aria-label={t('cameras.viewAria')}>
+          <button type="button" class="type-seg-btn {viewMode === 'card' ? 'type-seg-btn--active' : ''}"
+            aria-pressed={viewMode === 'card'} title={t('cameras.viewCard')} aria-label={t('cameras.viewCard')}
+            onclick={() => changeViewMode('card')}>
+            <LayoutGrid size={16} />
+          </button>
+          <button type="button" class="type-seg-btn {viewMode === 'list' ? 'type-seg-btn--active' : ''}"
+            aria-pressed={viewMode === 'list'} title={t('cameras.viewList')} aria-label={t('cameras.viewList')}
+            onclick={() => changeViewMode('list')}>
+            <List size={16} />
+          </button>
+        </div>
         {#if discoverableProtocols.length > 0}
           <div class="relative">
             <button onclick={() => {
@@ -742,10 +765,11 @@
             <button onclick={openAddForm} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
           </div>
         {:else}
-          <!-- Device type filter (v46): groups organize devices into sections;
-               this only cuts by type (camera / audio pickup). Hidden when the
-               deployment has no pickups. -->
-          {#if audioCount > 0}
+          <!-- Device type filter (v46, thermal added 2026-11-30): groups organize
+               devices into sections; this only cuts by type (camera / thermal /
+               audio pickup). Hidden when the deployment has neither pickups nor
+               thermal channels. -->
+          {#if audioCount > 0 || thermalCount > 0}
             <div class="type-seg mt-4" role="tablist" aria-label={t('cameras.filterAria')}>
               <button type="button" role="tab" aria-selected={typeFilter === 'all'}
                 class="type-seg-btn {typeFilter === 'all' ? 'type-seg-btn--active' : ''}"
@@ -757,11 +781,20 @@
                 onclick={() => (typeFilter = 'camera')}>
                 {t('cameras.filter.cameras')}<span class="type-seg-count">{cameraCount}</span>
               </button>
-              <button type="button" role="tab" aria-selected={typeFilter === 'audio'}
-                class="type-seg-btn {typeFilter === 'audio' ? 'type-seg-btn--active' : ''}"
-                onclick={() => (typeFilter = 'audio')}>
-                {t('cameras.filter.audio')}<span class="type-seg-count">{audioCount}</span>
-              </button>
+              {#if thermalCount > 0}
+                <button type="button" role="tab" aria-selected={typeFilter === 'thermal'}
+                  class="type-seg-btn {typeFilter === 'thermal' ? 'type-seg-btn--active' : ''}"
+                  onclick={() => (typeFilter = 'thermal')}>
+                  {t('cameras.filter.thermal')}<span class="type-seg-count">{thermalCount}</span>
+                </button>
+              {/if}
+              {#if audioCount > 0}
+                <button type="button" role="tab" aria-selected={typeFilter === 'audio'}
+                  class="type-seg-btn {typeFilter === 'audio' ? 'type-seg-btn--active' : ''}"
+                  onclick={() => (typeFilter = 'audio')}>
+                  {t('cameras.filter.audio')}<span class="type-seg-count">{audioCount}</span>
+                </button>
+              {/if}
             </div>
           {/if}
           {#if filteredCameras.length === 0}
@@ -846,6 +879,39 @@
                     <!-- Empty group (registered but no member yet): drop hint -->
                     <div class="mt-3 border-2 border-dashed th-border rounded-lg p-8 text-center text-sm th-text-muted">
                       {t('cameras.groupDropHint')}
+                    </div>
+                  {:else if viewMode === 'list'}
+                    <div class="space-y-2 {hasGroups ? 'mt-3' : 'mt-6'}">
+                      {#each grp.cameras as camera (camera.id)}
+                        <CameraListRow
+                          {camera}
+                          health={healthData[camera.id]}
+                          onedit={openEditForm}
+                          ondelete={openArchiveConfirm}
+                          onstart={handleStartCamera}
+                          onstop={handleStopCamera}
+                          onrestart={handleRestartCamera}
+                          onrediscover={handleRediscoverCamera}
+                          onactivate={handleActivateCamera}
+                        />
+                        <!-- Inline Edit Form for this camera -->
+                        {#if editingCamera && editingCamera.id === camera.id}
+                          <div class="animate-slide-down">
+                            <CameraForm
+                              {editingCamera}
+                              {protocols}
+                              {protocolsMap}
+                              {xiaomiDeviceList}
+                              globalTranscodingEnabled={globalTranscodingEnabled}
+                              h265Available={h265Available}
+                              groupSuggestions={knownGroups}
+                              onsave={handleFormSave}
+                              oncancel={handleFormCancel}
+                              onbackfillneeded={handleBackfillNeeded}
+                            />
+                          </div>
+                        {/if}
+                      {/each}
                     </div>
                   {:else}
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'mt-3' : 'mt-6'}">
