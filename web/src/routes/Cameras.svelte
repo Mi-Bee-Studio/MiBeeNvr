@@ -5,11 +5,15 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2 } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
+  import CameraListRow from '$lib/components/CameraListRow.svelte';
+  import { countDeviceTypes, matchesDeviceTypeFilter, type DeviceTypeFilter } from '$lib/device-type-filter';
+  import { getCamerasViewMode, setCamerasViewMode, type CamerasViewMode } from '$lib/cameras-view';
+  import { loadCollapsedGroups, saveCollapsedGroups, toggleCollapsedGroup, collapseAllGroups, expandAllGroups } from '$lib/group-collapse';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import ArchiveConfirmDialog from '$lib/components/ArchiveConfirmDialog.svelte';
   import OnboardingOverlay from '$lib/components/OnboardingOverlay.svelte';
@@ -58,25 +62,31 @@
 
   // Device type filter (v46): groups are the single organization axis
   // (sections + registry + drag-to-regroup); the only orthogonal cut is
-  // device TYPE - video cameras vs audio pickups. Rendered as a compact
-  // segmented control, hidden entirely when the deployment has no pickups,
-  // so a pure-camera install keeps its pre-audio look.
-  type DeviceTypeFilter = 'all' | 'camera' | 'audio';
+  // device TYPE - video cameras, thermal channels, audio pickups. Rendered as
+  // a compact segmented control, hidden entirely when the deployment has
+  // neither pickups nor thermal channels, so a plain install keeps its
+  // pre-audio look.
   let typeFilter = $state<DeviceTypeFilter>('all');
-  const audioCount = $derived(cameras.filter((c) => c.encoding === 'audio').length);
-  const cameraCount = $derived(cameras.length - audioCount);
-  const filteredCameras = $derived.by(() => {
-    if (typeFilter === 'audio') return cameras.filter((c) => c.encoding === 'audio');
-    if (typeFilter === 'camera') return cameras.filter((c) => c.encoding !== 'audio');
-    return cameras;
-  });
+  const deviceCounts = $derived(countDeviceTypes(cameras));
+  const audioCount = $derived(deviceCounts.audio);
+  const thermalCount = $derived(deviceCounts.thermal);
+  const cameraCount = $derived(deviceCounts.camera);
+  const filteredCameras = $derived(cameras.filter((c) => matchesDeviceTypeFilter(c, typeFilter)));
+
+  // Card/list toggle (user request 2026-11-30): cards keep the rich status
+  // tiles; the list renders dense rows for scanning a large fleet. Preference
+  // is per-browser (localStorage) and defaults to the existing card layout.
+  let viewMode = $state<CamerasViewMode>(getCamerasViewMode());
+  function changeViewMode(mode: CamerasViewMode): void {
+    viewMode = mode;
+    setCamerasViewMode(mode);
+  }
 
   // Device grouping (v37/v46): groups are plain labels on each device
   // (assigned via drag & drop, the form, or a page-level create); an EMPTY
   // group lives in the server-side registry until a device joins it. Collapse
   // state persists in localStorage. With no group at all, rendering falls
   // back to the legacy flat grid.
-  const GROUPS_COLLAPSED_KEY = 'mibee_nvr_camera_groups_collapsed';
   let collapsedGroups = $state<Set<string>>(loadCollapsedGroups());
   let registryGroups = $state<string[]>([]);
   // New-group dialog
@@ -90,25 +100,23 @@
   // Drag & drop: which section a device is currently dragged over ('' = ungrouped).
   let dragOverGroup = $state<string | null>(null);
 
-  function loadCollapsedGroups(): Set<string> {
-    try {
-      const raw = localStorage.getItem(GROUPS_COLLAPSED_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? new Set(arr.filter(x => typeof x === 'string')) : new Set();
-    } catch {
-      return new Set();
-    }
-  }
-
-  function persistCollapsedGroups(): void {
-    localStorage.setItem(GROUPS_COLLAPSED_KEY, JSON.stringify([...collapsedGroups]));
+  function setCollapsedGroups(next: Set<string>): void {
+    collapsedGroups = next;
+    saveCollapsedGroups(next);
   }
 
   function toggleGroupCollapse(name: string): void {
-    const next = new Set(collapsedGroups);
-    if (next.has(name)) next.delete(name); else next.add(name);
-    collapsedGroups = next;
-    persistCollapsedGroups();
+    setCollapsedGroups(toggleCollapsedGroup(collapsedGroups, name));
+  }
+
+  // Collapse/expand-all controls (user request 2026-11-30). Only named groups
+  // are collapsed; the ungrouped bucket stays visible.
+  function collapseAllSections(): void {
+    setCollapsedGroups(collapseAllGroups(groupedSections.map((s) => s.name)));
+  }
+
+  function expandAllSections(): void {
+    setCollapsedGroups(expandAllGroups());
   }
 
   async function loadGroups(): Promise<void> {
@@ -199,9 +207,7 @@
       showToast(t('cameras.groupRenamedToast'), 'success');
       // Keep the collapse state under the new name.
       if (collapsedGroups.has(oldName)) {
-        const next = new Set([...collapsedGroups].map(g => (g === oldName ? newName : g)));
-        collapsedGroups = next;
-        persistCollapsedGroups();
+        setCollapsedGroups(new Set([...collapsedGroups].map(g => (g === oldName ? newName : g))));
       }
       await Promise.all([loadGroups(), loadCameras()]);
     } catch (e) {
@@ -217,8 +223,7 @@
       await deleteCameraGroup(name);
       const next = new Set(collapsedGroups);
       next.delete(name);
-      collapsedGroups = next;
-      persistCollapsedGroups();
+      setCollapsedGroups(next);
       showToast(t('cameras.groupDeletedToast'), 'success');
       await Promise.all([loadGroups(), loadCameras()]);
     } catch (e) {
@@ -618,6 +623,34 @@
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
       <h2 class="text-2xl font-bold th-text-primary">{t('cameras.title')}</h2>
       <div class="flex gap-3">
+        <!-- Card/list view toggle (2026-11-30) -->
+        <div class="type-seg" role="group" aria-label={t('cameras.viewAria')}>
+          <button type="button" class="type-seg-btn {viewMode === 'card' ? 'type-seg-btn--active' : ''}"
+            aria-pressed={viewMode === 'card'} title={t('cameras.viewCard')} aria-label={t('cameras.viewCard')}
+            onclick={() => changeViewMode('card')}>
+            <LayoutGrid size={16} />
+          </button>
+          <button type="button" class="type-seg-btn {viewMode === 'list' ? 'type-seg-btn--active' : ''}"
+            aria-pressed={viewMode === 'list'} title={t('cameras.viewList')} aria-label={t('cameras.viewList')}
+            onclick={() => changeViewMode('list')}>
+            <List size={16} />
+          </button>
+        </div>
+        {#if hasGroups}
+          <!-- Collapse/expand every group at once (user request 2026-11-30) -->
+          <div class="type-seg" role="group" aria-label={t('cameras.groupsCollapseAria')}>
+            <button type="button" class="type-seg-btn"
+              title={t('cameras.expandAllGroups')} aria-label={t('cameras.expandAllGroups')}
+              onclick={expandAllSections}>
+              <ChevronsUp size={16} />
+            </button>
+            <button type="button" class="type-seg-btn"
+              title={t('cameras.collapseAllGroups')} aria-label={t('cameras.collapseAllGroups')}
+              onclick={collapseAllSections}>
+              <ChevronsDown size={16} />
+            </button>
+          </div>
+        {/if}
         {#if discoverableProtocols.length > 0}
           <div class="relative">
             <button onclick={() => {
@@ -742,10 +775,11 @@
             <button onclick={openAddForm} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
           </div>
         {:else}
-          <!-- Device type filter (v46): groups organize devices into sections;
-               this only cuts by type (camera / audio pickup). Hidden when the
-               deployment has no pickups. -->
-          {#if audioCount > 0}
+          <!-- Device type filter (v46, thermal added 2026-11-30): groups organize
+               devices into sections; this only cuts by type (camera / thermal /
+               audio pickup). Hidden when the deployment has neither pickups nor
+               thermal channels. -->
+          {#if audioCount > 0 || thermalCount > 0}
             <div class="type-seg mt-4" role="tablist" aria-label={t('cameras.filterAria')}>
               <button type="button" role="tab" aria-selected={typeFilter === 'all'}
                 class="type-seg-btn {typeFilter === 'all' ? 'type-seg-btn--active' : ''}"
@@ -757,11 +791,20 @@
                 onclick={() => (typeFilter = 'camera')}>
                 {t('cameras.filter.cameras')}<span class="type-seg-count">{cameraCount}</span>
               </button>
-              <button type="button" role="tab" aria-selected={typeFilter === 'audio'}
-                class="type-seg-btn {typeFilter === 'audio' ? 'type-seg-btn--active' : ''}"
-                onclick={() => (typeFilter = 'audio')}>
-                {t('cameras.filter.audio')}<span class="type-seg-count">{audioCount}</span>
-              </button>
+              {#if thermalCount > 0}
+                <button type="button" role="tab" aria-selected={typeFilter === 'thermal'}
+                  class="type-seg-btn {typeFilter === 'thermal' ? 'type-seg-btn--active' : ''}"
+                  onclick={() => (typeFilter = 'thermal')}>
+                  {t('cameras.filter.thermal')}<span class="type-seg-count">{thermalCount}</span>
+                </button>
+              {/if}
+              {#if audioCount > 0}
+                <button type="button" role="tab" aria-selected={typeFilter === 'audio'}
+                  class="type-seg-btn {typeFilter === 'audio' ? 'type-seg-btn--active' : ''}"
+                  onclick={() => (typeFilter = 'audio')}>
+                  {t('cameras.filter.audio')}<span class="type-seg-count">{audioCount}</span>
+                </button>
+              {/if}
             </div>
           {/if}
           {#if filteredCameras.length === 0}
@@ -786,7 +829,7 @@
               >
                 {#if hasGroups}
                   {#if renamingGroup === grp.name}
-                    <div class="mt-6 card border th-border rounded-lg px-3 py-2 flex items-center gap-2">
+                    <div class="mt-6 camera-group-header rounded-lg px-3 py-2 flex items-center gap-2">
                       <input
                         type="text"
                         class="input h-8 max-w-[260px] text-sm"
@@ -804,7 +847,7 @@
                     </div>
                   {:else}
                     <div
-                      class="mt-6 card border th-border rounded-lg px-3 py-2 flex items-center gap-2 select-none {reorderDragOver === grp.name ? 'camera-group-header--insert' : ''}"
+                      class="mt-6 camera-group-header rounded-lg px-3 py-2 flex items-center gap-2 select-none {reorderDragOver === grp.name ? 'camera-group-header--insert' : ''}"
                       ondragover={hasGroups ? (e) => onHeaderDragOver(e, grp.name) : undefined}
                       ondragleave={hasGroups ? (e) => onHeaderDragLeave(e, grp.name) : undefined}
                       ondrop={hasGroups ? (e) => onHeaderDrop(e, grp.name) : undefined}
@@ -821,10 +864,15 @@
                         {:else}
                           <ChevronDown size={16} class="th-text-secondary shrink-0" />
                         {/if}
-                        <span class="font-semibold th-text-primary truncate">
+                        {#if collapsed}
+                          <Folder size={16} class="camera-group-icon shrink-0" />
+                        {:else}
+                          <FolderOpen size={16} class="camera-group-icon shrink-0" />
+                        {/if}
+                        <span class="camera-group-title truncate">
                           {grp.name || t('cameras.groupUngrouped')}
                         </span>
-                        <span class="badge badge-neutral shrink-0">{grp.cameras.length}</span>
+                        <span class="camera-group-count shrink-0">{grp.cameras.length}</span>
                       </button>
                       {#if grp.name}
                         <button type="button" class="btn btn-ghost btn-sm shrink-0 p-1.5"
@@ -847,8 +895,41 @@
                     <div class="mt-3 border-2 border-dashed th-border rounded-lg p-8 text-center text-sm th-text-muted">
                       {t('cameras.groupDropHint')}
                     </div>
+                  {:else if viewMode === 'list'}
+                    <div class="space-y-2 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
+                      {#each grp.cameras as camera (camera.id)}
+                        <CameraListRow
+                          {camera}
+                          health={healthData[camera.id]}
+                          onedit={openEditForm}
+                          ondelete={openArchiveConfirm}
+                          onstart={handleStartCamera}
+                          onstop={handleStopCamera}
+                          onrestart={handleRestartCamera}
+                          onrediscover={handleRediscoverCamera}
+                          onactivate={handleActivateCamera}
+                        />
+                        <!-- Inline Edit Form for this camera -->
+                        {#if editingCamera && editingCamera.id === camera.id}
+                          <div class="animate-slide-down">
+                            <CameraForm
+                              {editingCamera}
+                              {protocols}
+                              {protocolsMap}
+                              {xiaomiDeviceList}
+                              globalTranscodingEnabled={globalTranscodingEnabled}
+                              h265Available={h265Available}
+                              groupSuggestions={knownGroups}
+                              onsave={handleFormSave}
+                              oncancel={handleFormCancel}
+                              onbackfillneeded={handleBackfillNeeded}
+                            />
+                          </div>
+                        {/if}
+                      {/each}
+                    </div>
                   {:else}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'mt-3' : 'mt-6'}">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
                         <CameraCard
                           {camera}
@@ -1030,6 +1111,37 @@
      over another header. */
   .camera-group-section {
     border-radius: 0.5rem;
+  }
+  /* Group vs. member hierarchy (user request 2026-11-30): the section header is
+     a primary-tinted bar with a folder icon; members sit inside an indented
+     rail so a glance separates "group" from "camera". */
+  .camera-group-header {
+    background: color-mix(in srgb, var(--color-primary, #7c3aed) 8%, var(--bg-elevated, #1a1a1a));
+    border: 1px solid color-mix(in srgb, var(--color-primary, #7c3aed) 24%, var(--border, #262626));
+    border-left: 3px solid var(--color-primary, #7c3aed);
+  }
+  .camera-group-icon {
+    color: var(--color-primary, #7c3aed);
+  }
+  .camera-group-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+  }
+  .camera-group-count {
+    min-width: 1.5rem;
+    text-align: center;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--color-primary, #7c3aed);
+    background: color-mix(in srgb, var(--color-primary, #7c3aed) 14%, transparent);
+  }
+  .camera-group-members {
+    margin-left: 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid color-mix(in srgb, var(--color-primary, #7c3aed) 22%, transparent);
   }
   .camera-group-section--drop {
     background-color: color-mix(in srgb, var(--color-primary, #7c3aed) 8%, transparent);

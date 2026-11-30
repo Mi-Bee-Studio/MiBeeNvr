@@ -231,7 +231,7 @@ let healthShowWarningIcon = $derived(
         />
       {:else}
         <button
-          class="font-medium th-text-primary hover:underline cursor-pointer flex items-center gap-1.5 text-left"
+          class="font-medium th-text-primary hover:underline cursor-pointer flex items-center gap-1.5 text-left min-w-0 w-full"
           onclick={startEditName}
           title={t('cameras.editName')}
         >
