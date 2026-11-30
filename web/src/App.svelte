@@ -3,6 +3,7 @@
   import { isAuthenticated, isLocalBypass, healthCheck, tryGatewaySession } from '$lib/api';
   import { t } from '$lib/i18n';
   import { WifiOff } from 'lucide-svelte';
+  import { CHUNK_RELOAD_KEY, loadWithTimeout, shouldReloadForChunkError } from '$lib/route-load-error';
   // Route loader map — lazy loaded on demand
   const routeLoaders = {
     login: () => import('./routes/Login.svelte'),
@@ -252,6 +253,30 @@ function parseRoute(hash: string) {
     setActiveKeepAliveRoute(currentRoute);
   });
 
+  // Lazy route chunk failures (2026-11-30): a tab opened before a deploy holds
+  // chunk URLs the new binary no longer serves, so the first visit to a
+  // not-yet-loaded route rejects. Without {:catch} Svelte rethrows and leaves
+  // the skeleton forever. Reload once (guarded) to pick up the fresh index,
+  // and surface a retry panel if that is suppressed.
+  let routeLoadError = $state('');
+  type RouteName = keyof typeof routeLoaders;
+  function loadRoute(name: RouteName) {
+    return loadWithTimeout(routeLoaders[name]()).catch((err: unknown) => {
+      routeLoadError = err instanceof Error ? err.message : String(err);
+      console.warn('Route chunk failed to load:', err);
+      try {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+        if (shouldReloadForChunkError(last, Date.now())) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          location.reload();
+        }
+      } catch {
+        /* sessionStorage unavailable — the retry panel still works */
+      }
+      throw err;
+    });
+  }
+
 
   function updateRoute() {
     const hash = window.location.hash;
@@ -344,10 +369,16 @@ function parseRoute(hash: string) {
 {/if}
 
 {#if currentRoute === 'login' || currentRoute === 'setup'}
-  {#await routeLoaders[currentRoute]()}
+  {#await loadRoute(currentRoute as RouteName)}
     <div class="skeleton skeleton--page"></div>
   {:then module}
     <module.default />
+  {:catch}
+    <div class="route-load-error" role="alert">
+      <p class="route-load-error-title">{t('common.routeLoadFailed')}</p>
+      <p class="route-load-error-detail">{routeLoadError}</p>
+      <button class="btn btn-primary btn-sm" onclick={() => location.reload()}>{t('common.retry')}</button>
+    </div>
   {/await}
 {:else}
   <Header showBack={currentRoute === 'recording-detail' || currentRoute === 'timelapse-merge' || currentRoute === 'live'} />
@@ -363,10 +394,16 @@ function parseRoute(hash: string) {
        remount for id changes — keep the id in their key. -->
   {#if !KEEPALIVE_ROUTES.includes(currentRoute)}
     {#key currentRoute + '|' + (currentRoute === 'recording-detail' ? '' : params.id || '')}
-    {#await routeLoaders[currentRoute]()}
+    {#await loadRoute(currentRoute as RouteName)}
       <div class="skeleton skeleton--page"></div>
     {:then module}
       <module.default {...routeProps} />
+    {:catch}
+      <div class="route-load-error" role="alert">
+        <p class="route-load-error-title">{t('common.routeLoadFailed')}</p>
+        <p class="route-load-error-detail">{routeLoadError}</p>
+        <button class="btn btn-primary btn-sm" onclick={() => location.reload()}>{t('common.retry')}</button>
+      </div>
     {/await}
     {/key}
   {/if}
@@ -376,10 +413,16 @@ function parseRoute(hash: string) {
   {#each KEEPALIVE_ROUTES as kr (kr)}
     {#if visitedKeepAlive[kr]}
       <div style={kr === currentRoute ? '' : 'display:none'}>
-        {#await routeLoaders[kr]()}
+        {#await loadRoute(kr as RouteName)}
           <div class="skeleton skeleton--page"></div>
         {:then module}
           <module.default {...getRouteProps(kr)} />
+        {:catch}
+          <div class="route-load-error" role="alert">
+            <p class="route-load-error-title">{t('common.routeLoadFailed')}</p>
+            <p class="route-load-error-detail">{routeLoadError}</p>
+            <button class="btn btn-primary btn-sm" onclick={() => location.reload()}>{t('common.retry')}</button>
+          </div>
         {/await}
       </div>
     {/if}
@@ -445,6 +488,29 @@ function parseRoute(hash: string) {
   .skeleton--page {
     min-height: 60vh;
     margin: 1rem;
+  }
+
+  /* Lazy route chunk failure fallback (normally auto-reloads once). */
+  .route-load-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 50vh;
+    padding: 2rem 1rem;
+    text-align: center;
+  }
+  .route-load-error-title {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .route-load-error-detail {
+    max-width: 32rem;
+    font-size: 0.75rem;
+    color: var(--text-tertiary);
+    word-break: break-word;
   }
 
   @keyframes pulse {

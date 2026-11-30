@@ -410,6 +410,7 @@
   "common.remove": "Удалить",
   "common.resume": "Возобновить",
   "common.retry": "Повторить",
+  "common.routeLoadFailed": "Не удалось загрузить ресурсы страницы — возможно, вышла новая версия",
   "common.saved": "Сохранено",
   "common.showPassword": "Показать пароль",
   "common.unknownError": "Неизвестная ошибка",

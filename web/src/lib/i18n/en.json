@@ -410,6 +410,7 @@
   "common.remove": "Remove",
   "common.resume": "Resume",
   "common.retry": "Retry",
+  "common.routeLoadFailed": "Failed to load page resources — a new version may have been published",
   "common.saved": "Saved",
   "common.showPassword": "Show password",
   "common.unknownError": "Unknown error",
