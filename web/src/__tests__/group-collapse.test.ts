@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   GROUPS_COLLAPSED_KEY,
+  areAllGroupsCollapsed,
   collapseAllGroups,
   expandAllGroups,
   loadCollapsedGroups,
@@ -45,5 +46,14 @@ describe('group collapse state', () => {
 
   it('expands all groups', () => {
     expect(expandAllGroups()).toEqual(new Set());
+  });
+
+  it('reports whether every named group is collapsed', () => {
+    expect(areAllGroupsCollapsed(['a', 'b'], new Set(['a', 'b']))).toBe(true);
+    expect(areAllGroupsCollapsed(['a', 'b'], new Set(['a']))).toBe(false);
+    // The ungrouped bucket never counts as a collapsible group.
+    expect(areAllGroupsCollapsed([''], new Set())).toBe(false);
+    expect(areAllGroupsCollapsed([], new Set())).toBe(false);
+    expect(areAllGroupsCollapsed(['', 'a'], new Set(['a']))).toBe(true);
   });
 });

@@ -13,7 +13,7 @@
   import CameraListRow from '$lib/components/CameraListRow.svelte';
   import { countDeviceTypes, matchesDeviceTypeFilter, type DeviceTypeFilter } from '$lib/device-type-filter';
   import { getCamerasViewMode, setCamerasViewMode, type CamerasViewMode } from '$lib/cameras-view';
-  import { loadCollapsedGroups, saveCollapsedGroups, toggleCollapsedGroup, collapseAllGroups, expandAllGroups } from '$lib/group-collapse';
+  import { loadCollapsedGroups, saveCollapsedGroups, toggleCollapsedGroup, collapseAllGroups, expandAllGroups, areAllGroupsCollapsed } from '$lib/group-collapse';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import ArchiveConfirmDialog from '$lib/components/ArchiveConfirmDialog.svelte';
   import OnboardingOverlay from '$lib/components/OnboardingOverlay.svelte';
@@ -109,14 +109,11 @@
     setCollapsedGroups(toggleCollapsedGroup(collapsedGroups, name));
   }
 
-  // Collapse/expand-all controls (user request 2026-11-30). Only named groups
-  // are collapsed; the ungrouped bucket stays visible.
-  function collapseAllSections(): void {
-    setCollapsedGroups(collapseAllGroups(groupedSections.map((s) => s.name)));
-  }
-
-  function expandAllSections(): void {
-    setCollapsedGroups(expandAllGroups());
+  // Single collapse/expand-all toggle (user request 2026-11-30). Only named
+  // groups are collapsed; the ungrouped bucket stays visible.
+  function toggleAllSections(): void {
+    if (allGroupsCollapsed) setCollapsedGroups(expandAllGroups());
+    else setCollapsedGroups(collapseAllGroups(groupedSections.map((s) => s.name)));
   }
 
   async function loadGroups(): Promise<void> {
@@ -168,6 +165,12 @@
     if (ungrouped && ungrouped.length > 0) sections.push({ name: '', cameras: ungrouped });
     return sections;
   });
+
+  // Drives the single collapse/expand toggle: true when every named section is
+  // collapsed (the ungrouped bucket does not count).
+  const allGroupsCollapsed = $derived(
+    areAllGroupsCollapsed(groupedSections.map((s) => s.name), collapsedGroups)
+  );
 
   function autofocus(el: HTMLInputElement): void {
     el.focus();
@@ -637,19 +640,18 @@
           </button>
         </div>
         {#if hasGroups}
-          <!-- Collapse/expand every group at once (user request 2026-11-30) -->
-          <div class="type-seg" role="group" aria-label={t('cameras.groupsCollapseAria')}>
-            <button type="button" class="type-seg-btn"
-              title={t('cameras.expandAllGroups')} aria-label={t('cameras.expandAllGroups')}
-              onclick={expandAllSections}>
+          <!-- Single toggle: collapse all ↔ expand all (user request 2026-11-30) -->
+          <button type="button" class="btn btn-ghost p-2"
+            title={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
+            aria-label={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
+            aria-pressed={allGroupsCollapsed}
+            onclick={toggleAllSections}>
+            {#if allGroupsCollapsed}
               <ChevronsUp size={16} />
-            </button>
-            <button type="button" class="type-seg-btn"
-              title={t('cameras.collapseAllGroups')} aria-label={t('cameras.collapseAllGroups')}
-              onclick={collapseAllSections}>
+            {:else}
               <ChevronsDown size={16} />
-            </button>
-          </div>
+            {/if}
+          </button>
         {/if}
         {#if discoverableProtocols.length > 0}
           <div class="relative">

@@ -41,3 +41,18 @@ export function collapseAllGroups(names: Iterable<string>): Set<string> {
 export function expandAllGroups(): Set<string> {
   return new Set();
 }
+
+/**
+ * True when every NAMED group is collapsed (the ungrouped bucket is ignored,
+ * and a deployment without named groups is never "all collapsed"). Drives the
+ * single collapse/expand toggle button.
+ */
+export function areAllGroupsCollapsed(names: Iterable<string>, collapsed: Set<string>): boolean {
+  let any = false;
+  for (const name of names) {
+    if (!name) continue;
+    any = true;
+    if (!collapsed.has(name)) return false;
+  }
+  return any;
+}
