@@ -5,7 +5,7 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
@@ -13,6 +13,7 @@
   import CameraListRow from '$lib/components/CameraListRow.svelte';
   import { countDeviceTypes, matchesDeviceTypeFilter, type DeviceTypeFilter } from '$lib/device-type-filter';
   import { getCamerasViewMode, setCamerasViewMode, type CamerasViewMode } from '$lib/cameras-view';
+  import { loadCollapsedGroups, saveCollapsedGroups, toggleCollapsedGroup, collapseAllGroups, expandAllGroups } from '$lib/group-collapse';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import ArchiveConfirmDialog from '$lib/components/ArchiveConfirmDialog.svelte';
   import OnboardingOverlay from '$lib/components/OnboardingOverlay.svelte';
@@ -86,7 +87,6 @@
   // group lives in the server-side registry until a device joins it. Collapse
   // state persists in localStorage. With no group at all, rendering falls
   // back to the legacy flat grid.
-  const GROUPS_COLLAPSED_KEY = 'mibee_nvr_camera_groups_collapsed';
   let collapsedGroups = $state<Set<string>>(loadCollapsedGroups());
   let registryGroups = $state<string[]>([]);
   // New-group dialog
@@ -100,25 +100,23 @@
   // Drag & drop: which section a device is currently dragged over ('' = ungrouped).
   let dragOverGroup = $state<string | null>(null);
 
-  function loadCollapsedGroups(): Set<string> {
-    try {
-      const raw = localStorage.getItem(GROUPS_COLLAPSED_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? new Set(arr.filter(x => typeof x === 'string')) : new Set();
-    } catch {
-      return new Set();
-    }
-  }
-
-  function persistCollapsedGroups(): void {
-    localStorage.setItem(GROUPS_COLLAPSED_KEY, JSON.stringify([...collapsedGroups]));
+  function setCollapsedGroups(next: Set<string>): void {
+    collapsedGroups = next;
+    saveCollapsedGroups(next);
   }
 
   function toggleGroupCollapse(name: string): void {
-    const next = new Set(collapsedGroups);
-    if (next.has(name)) next.delete(name); else next.add(name);
-    collapsedGroups = next;
-    persistCollapsedGroups();
+    setCollapsedGroups(toggleCollapsedGroup(collapsedGroups, name));
+  }
+
+  // Collapse/expand-all controls (user request 2026-11-30). Only named groups
+  // are collapsed; the ungrouped bucket stays visible.
+  function collapseAllSections(): void {
+    setCollapsedGroups(collapseAllGroups(groupedSections.map((s) => s.name)));
+  }
+
+  function expandAllSections(): void {
+    setCollapsedGroups(expandAllGroups());
   }
 
   async function loadGroups(): Promise<void> {
@@ -209,9 +207,7 @@
       showToast(t('cameras.groupRenamedToast'), 'success');
       // Keep the collapse state under the new name.
       if (collapsedGroups.has(oldName)) {
-        const next = new Set([...collapsedGroups].map(g => (g === oldName ? newName : g)));
-        collapsedGroups = next;
-        persistCollapsedGroups();
+        setCollapsedGroups(new Set([...collapsedGroups].map(g => (g === oldName ? newName : g))));
       }
       await Promise.all([loadGroups(), loadCameras()]);
     } catch (e) {
@@ -227,8 +223,7 @@
       await deleteCameraGroup(name);
       const next = new Set(collapsedGroups);
       next.delete(name);
-      collapsedGroups = next;
-      persistCollapsedGroups();
+      setCollapsedGroups(next);
       showToast(t('cameras.groupDeletedToast'), 'success');
       await Promise.all([loadGroups(), loadCameras()]);
     } catch (e) {
@@ -641,6 +636,21 @@
             <List size={16} />
           </button>
         </div>
+        {#if hasGroups}
+          <!-- Collapse/expand every group at once (user request 2026-11-30) -->
+          <div class="type-seg" role="group" aria-label={t('cameras.groupsCollapseAria')}>
+            <button type="button" class="type-seg-btn"
+              title={t('cameras.expandAllGroups')} aria-label={t('cameras.expandAllGroups')}
+              onclick={expandAllSections}>
+              <ChevronsUp size={16} />
+            </button>
+            <button type="button" class="type-seg-btn"
+              title={t('cameras.collapseAllGroups')} aria-label={t('cameras.collapseAllGroups')}
+              onclick={collapseAllSections}>
+              <ChevronsDown size={16} />
+            </button>
+          </div>
+        {/if}
         {#if discoverableProtocols.length > 0}
           <div class="relative">
             <button onclick={() => {
