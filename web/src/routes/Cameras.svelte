@@ -5,7 +5,7 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
@@ -819,7 +819,7 @@
               >
                 {#if hasGroups}
                   {#if renamingGroup === grp.name}
-                    <div class="mt-6 card border th-border rounded-lg px-3 py-2 flex items-center gap-2">
+                    <div class="mt-6 camera-group-header rounded-lg px-3 py-2 flex items-center gap-2">
                       <input
                         type="text"
                         class="input h-8 max-w-[260px] text-sm"
@@ -837,7 +837,7 @@
                     </div>
                   {:else}
                     <div
-                      class="mt-6 card border th-border rounded-lg px-3 py-2 flex items-center gap-2 select-none {reorderDragOver === grp.name ? 'camera-group-header--insert' : ''}"
+                      class="mt-6 camera-group-header rounded-lg px-3 py-2 flex items-center gap-2 select-none {reorderDragOver === grp.name ? 'camera-group-header--insert' : ''}"
                       ondragover={hasGroups ? (e) => onHeaderDragOver(e, grp.name) : undefined}
                       ondragleave={hasGroups ? (e) => onHeaderDragLeave(e, grp.name) : undefined}
                       ondrop={hasGroups ? (e) => onHeaderDrop(e, grp.name) : undefined}
@@ -854,10 +854,15 @@
                         {:else}
                           <ChevronDown size={16} class="th-text-secondary shrink-0" />
                         {/if}
-                        <span class="font-semibold th-text-primary truncate">
+                        {#if collapsed}
+                          <Folder size={16} class="camera-group-icon shrink-0" />
+                        {:else}
+                          <FolderOpen size={16} class="camera-group-icon shrink-0" />
+                        {/if}
+                        <span class="camera-group-title truncate">
                           {grp.name || t('cameras.groupUngrouped')}
                         </span>
-                        <span class="badge badge-neutral shrink-0">{grp.cameras.length}</span>
+                        <span class="camera-group-count shrink-0">{grp.cameras.length}</span>
                       </button>
                       {#if grp.name}
                         <button type="button" class="btn btn-ghost btn-sm shrink-0 p-1.5"
@@ -881,7 +886,7 @@
                       {t('cameras.groupDropHint')}
                     </div>
                   {:else if viewMode === 'list'}
-                    <div class="space-y-2 {hasGroups ? 'mt-3' : 'mt-6'}">
+                    <div class="space-y-2 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
                         <CameraListRow
                           {camera}
@@ -914,7 +919,7 @@
                       {/each}
                     </div>
                   {:else}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'mt-3' : 'mt-6'}">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
                         <CameraCard
                           {camera}
@@ -1096,6 +1101,37 @@
      over another header. */
   .camera-group-section {
     border-radius: 0.5rem;
+  }
+  /* Group vs. member hierarchy (user request 2026-11-30): the section header is
+     a primary-tinted bar with a folder icon; members sit inside an indented
+     rail so a glance separates "group" from "camera". */
+  .camera-group-header {
+    background: color-mix(in srgb, var(--color-primary, #7c3aed) 8%, var(--bg-elevated, #1a1a1a));
+    border: 1px solid color-mix(in srgb, var(--color-primary, #7c3aed) 24%, var(--border, #262626));
+    border-left: 3px solid var(--color-primary, #7c3aed);
+  }
+  .camera-group-icon {
+    color: var(--color-primary, #7c3aed);
+  }
+  .camera-group-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+  }
+  .camera-group-count {
+    min-width: 1.5rem;
+    text-align: center;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--color-primary, #7c3aed);
+    background: color-mix(in srgb, var(--color-primary, #7c3aed) 14%, transparent);
+  }
+  .camera-group-members {
+    margin-left: 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid color-mix(in srgb, var(--color-primary, #7c3aed) 22%, transparent);
   }
   .camera-group-section--drop {
     background-color: color-mix(in srgb, var(--color-primary, #7c3aed) 8%, transparent);
