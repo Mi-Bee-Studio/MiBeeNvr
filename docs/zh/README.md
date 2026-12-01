@@ -20,6 +20,7 @@
 | 页面 | 内容 |
 |---|---|
 | [部署总览](deployment.md) | systemd、反向代理、交叉编译，及全部平台指南入口 |
+| [HTTPS 部署](https.md) | 内置 TLS 与 Caddy / nginx 反代、自签证书与客户端信任、安全上下文解锁 |
 | [Linux 软件包](install-linux.md) | deb / rpm 原生包安装、升级、卸载 |
 | [Docker 安装](install-docker.md) | Compose 配置、卷挂载、升级 |
 | [NAS 安装](install-nas.md) | 按机型选择 NAS 安装路径 |

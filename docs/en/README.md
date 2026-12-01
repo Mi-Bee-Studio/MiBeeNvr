@@ -20,6 +20,7 @@
 | Page | What it covers |
 |---|---|
 | [Deployment Overview](deployment.md) | systemd, reverse proxy, cross-compile, and links to every platform guide |
+| [HTTPS Deployment](https.md) | Built-in TLS vs Caddy / nginx, self-signed certificates, client trust, secure-context unlocks |
 | [Linux Packages](install-linux.md) | Native deb / rpm install, upgrade, removal |
 | [Docker Install](install-docker.md) | Compose setup, volumes, upgrades |
 | [NAS Install](install-nas.md) | Choosing the NAS path for your model |

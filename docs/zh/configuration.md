@@ -147,6 +147,12 @@ version: "1.0"
 - **示例**: `":8080"` 或 `"192.168.1.100:9090"`
 - **环境变量覆盖**：`NVR_LISTEN_PORT` 环境变量在启动时覆盖端口部分（如 `NVR_LISTEN_PORT=8080`）。适用于无法编辑配置文件的 NAS host-networking 部署。也可通过 `install.sh --port <端口>` 或 Web UI 设置页设置。
 
+### `server.tls_listen` / `server.cert_file` / `server.key_file`
+- **类型**: string
+- **默认**: `tls_listen` 为空 —— 不启用 HTTPS 监听器（只有明文 HTTP）
+- **描述**: 额外的 HTTPS 监听器，与 `server.listen` 同时工作（明文端口保持开放，可随加随撤）。三项必须成组配置：`tls_listen`（如 `":9443"`）+ PEM 格式的证书 `cert_file`（正式证书用 `fullchain`，含中间证书）+ 私钥 `key_file`；只填 `tls_listen` 会在启动校验阶段报错退出。浏览器经 HTTPS 访问才构成**安全上下文**，才会启用 WebCodecs 硬解（4K / H.265 不再逐 GOP 静帧）、`getUserMedia`（双向对讲、门铃通话）与 Service Worker。证书**不热加载**，续期后需重启服务。若由反向代理终止 TLS，则无需开启。
+- **示例**: 自签证书生成、客户端信任与反代配置见 [HTTPS 部署](https.md)
+
 ### `server.device_id` / `server.device_name`
 - **类型**： string
 - **默认**： `device_id` 首次启动自动生成（UUIDv4，持久化）；`device_name` 默认取主机名
