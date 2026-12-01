@@ -280,3 +280,22 @@ export function savePerCameraAiSettings(settings: PerCameraAiState): void {
     console.error('Failed to save per-camera AI settings:', e);
   }
 }
+
+export interface AiRuntimeStatus {
+  installed: boolean
+  file: string
+  bytes: number
+  expected_bytes: number
+  version: string
+  source: string
+}
+
+/** Status of the on-demand ONNX Runtime wasm (#1220). */
+export function getAiRuntime(): Promise<AiRuntimeStatus> {
+  return apiRequest<AiRuntimeStatus>('/ai/runtime')
+}
+
+/** Fetch and verify the ONNX Runtime wasm into the data directory. */
+export function downloadAiRuntime(): Promise<AiRuntimeStatus> {
+  return apiRequest<AiRuntimeStatus>('/ai/runtime/download', { method: 'POST' })
+}

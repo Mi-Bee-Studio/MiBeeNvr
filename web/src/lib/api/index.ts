@@ -367,6 +367,8 @@ export {
   createAIZone,
   deleteAIZone,
   getAiStatus,
+  getAiRuntime,
+  downloadAiRuntime,
   updateAiConfig,
   listAiModels,
 } from './ai';
