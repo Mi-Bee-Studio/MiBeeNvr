@@ -29,6 +29,14 @@ const START_CODE = new Uint8Array([0x00, 0x00, 0x00, 0x01]);
  * unavailable (plain HTTP, non-localhost). The caller renders it via Canvas2D
  * putImageData instead of the WebGL2/WebGPU VideoFrame pipeline.
  */
+export interface WasmI420Frame {
+  /** Packed I420 planes: Y (w*h), U (w/2*h/2), V (w/2*h/2). */
+  i420: Uint8Array;
+  width: number;
+  height: number;
+  pts: number;
+}
+
 export interface WasmFrame {
   /** RGBA pixel data (width * height * 4 bytes). */
   rgba: Uint8Array;
@@ -49,6 +57,9 @@ export class WasmH265Decoder {
   // Reused across frames: a 1440p RGBA frame is ~14 MB and allocating one per
   // decoded frame was a measurable GC source in the worker (#1226).
   private _rgbaBuffer: Uint8ClampedArray | null = null;
+  // When true and VideoFrame is unavailable, emit packed I420 instead of RGBA
+  // so the main thread can render it with WebGL2 (#1226).
+  private _preferI420 = false;
 
   // ── Throughput & integrity degradation ──────────────────────────────
   // wasm H.265 on weak CPUs decodes high resolutions at a small fraction of
@@ -234,7 +245,12 @@ export class WasmH265Decoder {
    * @returns output frame, or null if the image was empty/malformed. The image
    *          is deleted either way (caller must not touch it after this call).
    */
-  private _emitFrame(image: Libde265Image, pts: number): VideoFrame | WasmFrame | null {
+  /** Ask for packed I420 frames on the plain-HTTP path (WebGL2 renderer). */
+  setPreferI420(v: boolean): void {
+    this._preferI420 = v;
+  }
+
+  private _emitFrame(image: Libde265Image, pts: number): VideoFrame | WasmFrame | WasmI420Frame | null {
     let produced: VideoFrame | WasmFrame | null = null;
     try {
       this._width = image.getWidth(0);
@@ -263,6 +279,18 @@ export class WasmH265Decoder {
             });
           } catch {
             produced = null; // fall back to the RGBA path below
+          }
+        }
+        if (!produced && typeof VideoFrame === 'undefined' && this._preferI420) {
+          try {
+            produced = {
+              i420: packI420(y.bytes, u.bytes, v.bytes, this._width, this._height, yStride, uStride, vStride),
+              width: this._width,
+              height: this._height,
+              pts,
+            };
+          } catch {
+            produced = null; // fall back to RGBA below
           }
         }
         if (!produced) {

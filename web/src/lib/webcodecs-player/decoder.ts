@@ -148,7 +148,10 @@ export class Decoder {
   private _lastCodecInfo: CodecInfo | null = null;
   private _frameCallback: ((frame: VideoFrame) => void) | null = null;
   private _wasmFrameCallback:
-    ((frame: { rgba: Uint8Array; width: number; height: number; pts: number }) => void) | null = null;
+    | ((frame: { rgba: Uint8Array; width: number; height: number; pts: number }) => void)
+    | ((frame: { i420: Uint8Array; width: number; height: number; pts: number }) => void)
+    | null = null;
+  private _preferI420 = false;
   private _errorCallback: ((error: Error) => void) | null = null;
   private _errorCount = 0;
   private static readonly MAX_RECOVERY_ATTEMPTS = 3;
@@ -330,8 +333,14 @@ export class Decoder {
    * caller renders these via Canvas2D putImageData instead of the WebGL2
    * VideoFrame pipeline.
    */
-  onWasmFrame(callback: (frame: { rgba: Uint8Array; width: number; height: number; pts: number }) => void): void {
+  onWasmFrame(callback: (frame: any) => void): void {
     this._wasmFrameCallback = callback;
+  }
+
+  /** Prefer packed I420 on the WASM path (plain HTTP + WebGL2 renderer). */
+  setPreferI420(v: boolean): void {
+    this._preferI420 = v;
+    this._wasmDecoder?.setPreferI420(v);
   }
 
   /** Number of decode requests currently in the WebCodecs pipeline. */
@@ -391,6 +400,7 @@ export class Decoder {
   /** Configure WASM H.265 fallback decoder. */
   private async _configureWasm(ci: CodecInfo): Promise<void> {
     this._wasmDecoder = new WasmH265Decoder();
+    this._wasmDecoder.setPreferI420(this._preferI420);
     await this._wasmDecoder.configure(ci);
     this._configured = true;
     this._lastCodecInfo = ci;

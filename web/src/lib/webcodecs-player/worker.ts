@@ -29,6 +29,8 @@ import { Decoder } from './decoder';
 let decoder: any = null;
 let pendingFrames: { frame: any }[] = [];
 let isMjpegMode = false;
+// Set by the main thread when it can render packed I420 with WebGL2.
+let preferYuv = false;
 
 // ─── Message handler ──────────────────────────────────────────────────────
 
@@ -50,6 +52,11 @@ self.onmessage = (event: MessageEvent) => {
 
     case 'close':
       handleClose();
+      break;
+
+    case 'render-mode':
+      preferYuv = !!msg.yuv;
+      decoder?.setPreferI420?.(preferYuv);
       break;
   }
 };
@@ -81,6 +88,7 @@ async function handleCodecInfo(data: {
 
   // Create new decoder
   decoder = new Decoder();
+  decoder.setPreferI420?.(preferYuv);
   if (!decoder) {
     self.postMessage({ type: 'error', error: 'Failed to create decoder' });
     return;
@@ -91,8 +99,14 @@ async function handleCodecInfo(data: {
   let isWasmMode = false;
 
   // WASM RGBA frame callback (HTTP, no VideoFrame) — forward raw pixels.
-  decoder.onWasmFrame((frame: { rgba: Uint8Array; width: number; height: number; pts: number }) => {
-    self.postMessage({ type: 'wasm-frame', data: frame });
+  decoder.onWasmFrame((frame: any) => {
+    // Packed I420 keeps the transfer at 1.5 B/px and lets the main thread
+    // convert on the GPU; RGBA remains the fallback (#1226).
+    if (frame && frame.i420) {
+      self.postMessage({ type: 'wasm-yuv', data: frame });
+    } else {
+      self.postMessage({ type: 'wasm-frame', data: frame });
+    }
   });
 
   decoder.onFrame((frame: any) => {
@@ -152,7 +166,7 @@ async function handleCodecInfo(data: {
       vps: data.vps,
     });
     isWasmMode = decoder.isWasm;
-    self.postMessage({ type: "codec-ready" });
+    self.postMessage({ type: 'codec-ready' });
   } catch (err: any) {
     self.postMessage({ type: 'error', error: err?.message || 'Codec configuration failed' });
   }
