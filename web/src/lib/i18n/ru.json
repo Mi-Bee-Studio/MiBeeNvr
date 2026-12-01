@@ -2382,4 +2382,11 @@
   "cameras.groupDeleteFailed": "Не удалось удалить группу, повторите попытку",
   "cameras.groupMoveFailed": "Не удалось переместить устройство в группу, повторите попытку",
   "cameras.groupReorderFailed": "Не удалось изменить порядок групп, повторите попытку"
+,
+  "resources.title": "Уровень ресурсов",
+  "resources.tier": "Активный уровень",
+  "resources.sqlite": "Кэш SQLite",
+  "resources.readPool": "Пул чтения",
+  "resources.mergeBuffer": "Буфер объединения",
+  "resources.unavailable": "Информация о ресурсах недоступна"
 }

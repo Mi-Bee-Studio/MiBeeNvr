@@ -2382,4 +2382,11 @@
   "cameras.groupDeleteFailed": "删除分组失败，请重试",
   "cameras.groupMoveFailed": "移动设备分组失败，请重试",
   "cameras.groupReorderFailed": "调整分组顺序失败，请重试"
+,
+  "resources.title": "资源档位",
+  "resources.tier": "当前档位",
+  "resources.sqlite": "SQLite 缓存",
+  "resources.readPool": "读连接池",
+  "resources.mergeBuffer": "合并缓冲",
+  "resources.unavailable": "资源信息暂不可用"
 }

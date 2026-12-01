@@ -2382,4 +2382,11 @@
   "cameras.groupDeleteFailed": "Failed to delete group, please retry",
   "cameras.groupMoveFailed": "Failed to move device to group, please retry",
   "cameras.groupReorderFailed": "Failed to reorder groups, please retry"
+,
+  "resources.title": "Resource tier",
+  "resources.tier": "Active tier",
+  "resources.sqlite": "SQLite cache",
+  "resources.readPool": "Read pool",
+  "resources.mergeBuffer": "Merge buffer",
+  "resources.unavailable": "Resource info unavailable"
 }

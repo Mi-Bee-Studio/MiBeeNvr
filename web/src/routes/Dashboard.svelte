@@ -696,6 +696,9 @@
     <!-- AI Status -->
     <AiStatusCard />
 
+    <!-- Resource tier (#1221) -->
+    <ResourceTierCard />
+
 
     <!-- Tabs -->
     <Tab {tabs} {activeTab} onchange={handleTabChange} />

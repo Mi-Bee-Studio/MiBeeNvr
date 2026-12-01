@@ -25,6 +25,9 @@ func validateConfigDetails(cfg *Config) error {
 	if cfg == nil {
 		return fmt.Errorf("config is nil")
 	}
+	if err := cfg.Resources.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.P2P.validate(); err != nil {
 		return err
 	}

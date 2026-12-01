@@ -15,6 +15,7 @@ export {
   logout,
   healthCheck,
   getSystemStats,
+  getSystemResources,
   getAuthHeader,
   forceRelogin,
   tryGatewaySession,
