@@ -329,6 +329,12 @@ func (h *Handler) Routes() http.Handler {
 	// Protected routes (behind authMW)
 	r.Group(func(r chi.Router) {
 		r.Use(h.authMW)
+		if mw := AuditMiddleware(); mw != nil {
+			r.Use(mw)
+		}
+		// Audit surface (#1223): admin-only by virtue of the authed group.
+		r.Get("/api/audit", h.handleListAudit)
+		r.Get("/api/audit/export.csv", h.handleAuditCSV)
 		recordingsapi.Register(r, recordingsDeps(h))
 		camerasapi.Register(r, camerasDeps(h))
 		streamsapi.Register(r, streamsDeps(h))

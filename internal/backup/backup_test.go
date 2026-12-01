@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,7 +146,7 @@ func TestStageThenApplyRestoresDatabase(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	dbPath := filepath.Join(dir, "mibee-nvr.db")
-	_, err = Stage(context.Background(), bytes.NewReader(buf.Bytes()), dir, dbPath, cfgPath, 44)
+	_, err = Stage(context.Background(), bytes.NewReader(buf.Bytes()), dir, dbPath, cfgPath, storage.CurrentSchemaVersion())
 	require.NoError(t, err)
 	applied, err := ApplyPending(dir, dbPath, cfgPath)
 	require.NoError(t, err)
@@ -174,10 +175,10 @@ func TestStageRejectsChecksumMismatch(t *testing.T) {
 	files := extractBundle(t, buf.Bytes())
 	rawDB, err := os.ReadFile(files["mibee-nvr.db"])
 	require.NoError(t, err)
-	bad := Manifest{Schema: Schema, DBSchemaVersion: "44", Files: map[string]FileInfo{
+	bad := Manifest{Schema: Schema, DBSchemaVersion: strconv.Itoa(storage.CurrentSchemaVersion()), Files: map[string]FileInfo{
 		"mibee-nvr.db": {Size: int64(len(rawDB)), SHA256: "deadbeef"},
 	}}
-	_, err = Stage(context.Background(), bytes.NewReader(bundleBytes(t, bad, nil, rawDB)), dir, filepath.Join(dir, "mibee-nvr.db"), filepath.Join(dir, "mibee-nvr.yaml"), 44)
+	_, err = Stage(context.Background(), bytes.NewReader(bundleBytes(t, bad, nil, rawDB)), dir, filepath.Join(dir, "mibee-nvr.db"), filepath.Join(dir, "mibee-nvr.yaml"), storage.CurrentSchemaVersion())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "checksum")
 }
@@ -195,7 +196,7 @@ func TestStageRejectsNewerSchema(t *testing.T) {
 	sum, err := hashFile(files["mibee-nvr.db"])
 	require.NoError(t, err)
 	bad := Manifest{Schema: Schema, DBSchemaVersion: "9999", Files: map[string]FileInfo{"mibee-nvr.db": sum}}
-	_, err = Stage(context.Background(), bytes.NewReader(bundleBytes(t, bad, nil, rawDB)), dir, filepath.Join(dir, "mibee-nvr.db"), "", 44)
+	_, err = Stage(context.Background(), bytes.NewReader(bundleBytes(t, bad, nil, rawDB)), dir, filepath.Join(dir, "mibee-nvr.db"), "", storage.CurrentSchemaVersion())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "newer")
 }
@@ -249,7 +250,7 @@ func TestStageSkipsRedactedConfig(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	dbPath := filepath.Join(dir, "mibee-nvr.db")
-	result, err := Stage(context.Background(), bytes.NewReader(buf.Bytes()), dir, dbPath, cfgPath, 44)
+	result, err := Stage(context.Background(), bytes.NewReader(buf.Bytes()), dir, dbPath, cfgPath, storage.CurrentSchemaVersion())
 	require.NoError(t, err)
 	assert.True(t, result.ConfigSkipped, "a redacted bundle must not install its config")
 	assert.NoFileExists(t, cfgPath+".restore-pending")

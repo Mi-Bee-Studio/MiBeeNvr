@@ -11,6 +11,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
@@ -49,6 +50,7 @@ func buildAppDeps(cfg *config.Config, configPath string) (*appDeps, func(), erro
 	}
 
 	cleanup := func() {
+		api.StopAuditLogger()
 		deps.startupBgCancel()
 		deps.db.Close()
 	}
