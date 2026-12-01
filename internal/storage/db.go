@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -316,6 +317,13 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 //
 // The schema_meta table tracks the schema version for future migrations.
 const currentSchemaVersion = "44"
+
+// CurrentSchemaVersion exposes the schema version as an int for callers that
+// must compare it against a backup manifest (#1216).
+func CurrentSchemaVersion() int {
+	v, _ := strconv.Atoi(currentSchemaVersion)
+	return v
+}
 
 func (d *DB) Init(ctx context.Context) error {
 	// ── Tables (full baseline — new installs get the final schema in one step) ──

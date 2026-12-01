@@ -20,6 +20,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/app"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/backup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/install"
 	authmw "github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
@@ -146,6 +147,18 @@ func main() {
 	// turn into a crash loop (#867: an fnOS container restart-looped twice
 	// on disk_threshold_percent=20 because #737/#738 shipped only the
 	// snapshot half of this recovery point).
+	// A staged restore (#1216) is installed before the config and database are
+	// opened, so the new files are what this process starts with.
+	{
+		dataDir := backup.ResolveDataDir(*configPath)
+		dbPath := filepath.Join(dataDir, "mibee-nvr.db")
+		if applied, applyErr := backup.ApplyPending(dataDir, dbPath, *configPath); applyErr != nil {
+			slog.Warn("failed to apply staged restore", "error", applyErr)
+		} else if applied {
+			slog.Warn("staged restore applied; starting with the restored configuration and database")
+		}
+	}
+
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
