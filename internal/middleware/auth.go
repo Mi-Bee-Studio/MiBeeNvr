@@ -248,7 +248,11 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// If already authenticated via API Key middleware, skip BasicAuth.
 			if IsAPIKeyAuthenticated(r.Context()) {
-				next.ServeHTTP(w, r)
+				// API keys (Vision, Home Assistant) predate roles and stay
+				// admin-equivalent, but they must still be identified: without
+				// this the audit trail records their writes as "anonymous".
+				name := APIKeyNameFromContext(r.Context())
+				next.ServeHTTP(w, stampIdentity(r, "api-key:"+name, "admin"))
 				return
 			}
 

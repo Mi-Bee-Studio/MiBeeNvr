@@ -91,3 +91,27 @@ func TestProviderFallsBackWhenUserListHasNoHashes(t *testing.T) {
 	_, ok := p.lookup("admin")
 	assert.True(t, ok)
 }
+
+func TestAPIKeyCallerIsAdminIdentity(t *testing.T) {
+	t.Parallel()
+	hash, err := HashPassword("pw")
+	require.NoError(t, err)
+	mw, _ := NewAuthMiddleware(AuthProvider{
+		GetUsername: func() string { return "admin" },
+		GetHash:     func() string { return hash },
+	}, "", AuthRateLimitConfig{})
+
+	var got Identity
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, _ = IdentityFrom(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodPatch, "/api/recordings/1/ai-status", nil)
+	req = req.WithContext(WithAPIKeyName(req.Context(), "vision"))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "api-key:vision", got.Username, "API-key callers are identified by key name")
+	assert.Equal(t, "admin", got.Role, "API keys keep admin-equivalent access")
+}
