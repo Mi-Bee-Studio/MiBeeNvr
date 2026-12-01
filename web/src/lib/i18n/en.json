@@ -2400,4 +2400,22 @@
   "tls.regenerate": "Regenerate certificate",
   "tls.download": "Download certificate",
   "tls.restartRequired": "Certificate written; restart to apply ({listen})"
+,
+  "cameras.batch.selected": "{n} selected",
+  "cameras.batch.selectOne": "Select this device",
+  "cameras.batch.actionEnable": "Start",
+  "cameras.batch.actionDisable": "Stop",
+  "cameras.batch.actionRecordingOn": "Enable recording",
+  "cameras.batch.actionRecordingOff": "Disable recording",
+  "cameras.batch.actionArchive": "Archive",
+  "cameras.batch.selectAll": "Select all filtered",
+  "cameras.batch.clear": "Clear",
+  "cameras.batch.run": "Run",
+  "cameras.batch.running": "Running…",
+  "cameras.batch.started": "Queued {n}",
+  "cameras.batch.progress": "Progress {done}/{total}",
+  "cameras.batch.done": "Done: {ok} ok, {failed} failed, {skipped} skipped",
+  "cameras.batch.rejected": "{n} rejected (not found)",
+  "cameras.batch.confirmTitle": "Confirm batch archive",
+  "cameras.batch.confirmArchive": "Archive {n} cameras (stop recording and remove them from the config). Recordings stay in the archive view."
 }

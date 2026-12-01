@@ -2400,4 +2400,22 @@
   "tls.regenerate": "Пересоздать сертификат",
   "tls.download": "Скачать сертификат",
   "tls.restartRequired": "Сертификат записан; перезапустите для применения ({listen})"
+,
+  "cameras.batch.selected": "Выбрано: {n}",
+  "cameras.batch.selectOne": "Выбрать устройство",
+  "cameras.batch.actionEnable": "Запустить",
+  "cameras.batch.actionDisable": "Остановить",
+  "cameras.batch.actionRecordingOn": "Включить запись",
+  "cameras.batch.actionRecordingOff": "Выключить запись",
+  "cameras.batch.actionArchive": "В архив",
+  "cameras.batch.selectAll": "Выбрать все отфильтрованные",
+  "cameras.batch.clear": "Сбросить",
+  "cameras.batch.run": "Выполнить",
+  "cameras.batch.running": "Выполняется…",
+  "cameras.batch.started": "В очереди: {n}",
+  "cameras.batch.progress": "Прогресс {done}/{total}",
+  "cameras.batch.done": "Готово: {ok} ок, {failed} ошибок, {skipped} пропущено",
+  "cameras.batch.rejected": "Отклонено: {n} (не найдено)",
+  "cameras.batch.confirmTitle": "Подтвердить архивирование",
+  "cameras.batch.confirmArchive": "Архивировать {n} камер (остановить запись и убрать из конфигурации). Записи остаются в архиве."
 }

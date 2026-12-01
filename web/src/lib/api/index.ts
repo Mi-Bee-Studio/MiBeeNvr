@@ -16,6 +16,8 @@ export {
   healthCheck,
   getSystemStats,
   getSystemResources,
+  batchCameras,
+  getCameraBatchJob,
   getTLSStatus,
   generateSelfSignedTLS,
   downloadTLSCert,

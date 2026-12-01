@@ -10,13 +10,18 @@ import (
 
 // camerasDeps adapts the Handler's fields to the camera-management domain.
 func camerasDeps(h *Handler) camerasapi.Deps {
+	// Handler tests build a nil config; the batch manager defaults to 2 then.
+	batchConcurrency := 0
+	if h.config != nil {
+		batchConcurrency = h.config.Server.BatchConcurrency
+	}
 	return camerasapi.Deps{
 		DB:                h.db,
 		Config:            h.config,
 		ConfigPath:        h.configPath,
 		Cam:               h.camMgr,
 		Store:             h.store,
-		BatchConcurrency:  h.config.Server.BatchConcurrency,
+		BatchConcurrency:  batchConcurrency,
 		MergeScheduler:    h.mergeScheduler,
 		WS:                h.wsMgr,
 		EventBus:          h.eventBus,

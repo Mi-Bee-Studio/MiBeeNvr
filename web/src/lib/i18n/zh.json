@@ -2400,4 +2400,22 @@
   "tls.regenerate": "重新生成证书",
   "tls.download": "下载证书",
   "tls.restartRequired": "证书已写入，重启后生效（{listen}）"
+,
+  "cameras.batch.selected": "已选 {n} 台",
+  "cameras.batch.selectOne": "选择此设备",
+  "cameras.batch.actionEnable": "启动",
+  "cameras.batch.actionDisable": "停止",
+  "cameras.batch.actionRecordingOn": "开启录制",
+  "cameras.batch.actionRecordingOff": "关闭录制",
+  "cameras.batch.actionArchive": "归档",
+  "cameras.batch.selectAll": "全选当前筛选",
+  "cameras.batch.clear": "清除选择",
+  "cameras.batch.run": "执行",
+  "cameras.batch.running": "执行中…",
+  "cameras.batch.started": "已提交 {n} 台",
+  "cameras.batch.progress": "进度 {done}/{total}",
+  "cameras.batch.done": "完成：成功 {ok}、失败 {failed}、跳过 {skipped}",
+  "cameras.batch.rejected": "{n} 台被拒绝（不存在）",
+  "cameras.batch.confirmTitle": "确认批量归档",
+  "cameras.batch.confirmArchive": "将归档 {n} 台相机（停止录制并从配置移除）。录像保留在归档视图。"
 }

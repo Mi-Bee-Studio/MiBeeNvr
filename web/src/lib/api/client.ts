@@ -666,6 +666,47 @@ export async function getSystemResources(signal?: AbortSignal): Promise<Resource
   return apiRequest<ResourceReport>('/system/resources', { signal });
 }
 
+// Camera batch operations (#1225): one asynchronous job per action, with
+// per-item results the UI polls until the job completes.
+export type CameraBatchStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped';
+
+export interface CameraBatchItem {
+  id: string;
+  status: CameraBatchStatus;
+  error?: string;
+}
+
+export interface CameraBatchJob {
+  job_id: string;
+  action: string;
+  total: number;
+  done: number;
+  complete: boolean;
+  items: CameraBatchItem[];
+}
+
+export interface CameraBatchSubmit {
+  job_id: string;
+  accepted: string[];
+  rejected: { id: string; reason: string }[];
+}
+
+export async function batchCameras(
+  action: string,
+  ids: string[],
+  params: Record<string, unknown> = {},
+): Promise<CameraBatchSubmit> {
+  return apiRequest<CameraBatchSubmit>('/cameras/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ids, params }),
+  });
+}
+
+export async function getCameraBatchJob(jobId: string): Promise<CameraBatchJob> {
+  return apiRequest<CameraBatchJob>(`/cameras/batch/${encodeURIComponent(jobId)}`);
+}
+
 // Self-signed TLS (#1215): HTTPS is what unlocks WebCodecs / Service Workers
 // on LAN-only deployments, so the settings page can mint and install a cert.
 export interface TLSCertInfo {
