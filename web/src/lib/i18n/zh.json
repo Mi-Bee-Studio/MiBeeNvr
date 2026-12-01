@@ -2389,4 +2389,15 @@
   "resources.readPool": "读连接池",
   "resources.mergeBuffer": "合并缓冲",
   "resources.unavailable": "资源信息暂不可用"
+,
+  "tls.title": "HTTPS（自签证书）",
+  "tls.hint": "HTTPS 是浏览器开放 WebCodecs、Service Worker 与 SharedArrayBuffer 的前提；局域网无域名时用 IP 证书即可。",
+  "tls.state": "状态",
+  "tls.enabled": "已启用",
+  "tls.disabled": "未启用",
+  "tls.expires": "有效期至",
+  "tls.generate": "生成并启用",
+  "tls.regenerate": "重新生成证书",
+  "tls.download": "下载证书",
+  "tls.restartRequired": "证书已写入，重启后生效（{listen}）"
 }

@@ -666,6 +666,45 @@ export async function getSystemResources(signal?: AbortSignal): Promise<Resource
   return apiRequest<ResourceReport>('/system/resources', { signal });
 }
 
+// Self-signed TLS (#1215): HTTPS is what unlocks WebCodecs / Service Workers
+// on LAN-only deployments, so the settings page can mint and install a cert.
+export interface TLSCertInfo {
+  cert_path: string;
+  key_path: string;
+  common_name: string;
+  sans: string[];
+  not_before: string;
+  not_after: string;
+  sha256_fingerprint: string;
+}
+
+export interface TLSStatus {
+  enabled: boolean;
+  listen: string;
+  cert_file: string;
+  key_file: string;
+  cert?: TLSCertInfo;
+}
+
+export async function getTLSStatus(): Promise<TLSStatus> {
+  return apiRequest<TLSStatus>('/settings/tls');
+}
+
+export async function generateSelfSignedTLS(opts: {
+  extra_hosts?: string[];
+  overwrite?: boolean;
+}): Promise<{ restart_required: boolean; listen: string; cert: TLSCertInfo }> {
+  return apiRequest('/settings/tls/selfsigned', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+}
+
+export async function downloadTLSCert(): Promise<Blob> {
+  return apiRequestBlob('/settings/tls/cert');
+}
+
 // Setup response
 export interface SetupResponse {
   status: string;

@@ -2389,4 +2389,15 @@
   "resources.readPool": "Read pool",
   "resources.mergeBuffer": "Merge buffer",
   "resources.unavailable": "Resource info unavailable"
+,
+  "tls.title": "HTTPS (self-signed)",
+  "tls.hint": "HTTPS is what unlocks WebCodecs, Service Workers and SharedArrayBuffer; on a LAN without a domain, an IP-based certificate is enough.",
+  "tls.state": "Status",
+  "tls.enabled": "enabled",
+  "tls.disabled": "disabled",
+  "tls.expires": "Valid until",
+  "tls.generate": "Generate and enable",
+  "tls.regenerate": "Regenerate certificate",
+  "tls.download": "Download certificate",
+  "tls.restartRequired": "Certificate written; restart to apply ({listen})"
 }

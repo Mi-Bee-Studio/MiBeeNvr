@@ -7,7 +7,7 @@ vi.mock('$lib/i18n', () => ({
 }));
 
 vi.mock('lucide-svelte', () => {
-  const icons = ['Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv', 'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe'];
+  const icons = ['Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv', 'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'ShieldCheck', 'Download', 'RefreshCw'];
   const mock: Record<string, () => HTMLElement> = {};
   for (const name of icons) {
     mock[name] = function MockIcon() {
@@ -36,6 +36,7 @@ vi.mock('$lib/../routes/settings/AIPanel.svelte', () => stubPanel('AIPanel'));
 vi.mock('$lib/../routes/settings/ProcessingPanel.svelte', () => stubPanel('ProcessingPanel'));
 vi.mock('$lib/../routes/settings/P2pPanel.svelte', () => stubPanel('P2pPanel'));
 vi.mock('$lib/../routes/settings/UpdatePanel.svelte', () => stubPanel('UpdatePanel'));
+vi.mock('$lib/../routes/settings/TLSPanel.svelte', () => stubPanel('TLSPanel'));
 
 describe('Settings sidebar categories', () => {
   afterEach(() => {
