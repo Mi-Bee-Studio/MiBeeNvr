@@ -162,6 +162,7 @@ func (m *mockPahoClient) SubscribeMultiple(filters map[string]byte, callback mqt
 }
 func (m *mockPahoClient) Unsubscribe(topics ...string) mqtt.Token             { return nil }
 func (m *mockPahoClient) AddRoute(topic string, callback mqtt.MessageHandler) {}
+func (m *mockPahoClient) DeleteRoute(topic string)                            {}
 func (m *mockPahoClient) OptionsReader() mqtt.ClientOptionsReader             { return mqtt.ClientOptionsReader{} }
 
 func TestPublish_NilClient(t *testing.T) {
