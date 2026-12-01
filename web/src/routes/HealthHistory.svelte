@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getHealthEvents, listCameras } from '$lib/api';
+  import { createPoll } from '$lib/poll';
   import type { HealthEvent, HealthEventsResponse, Camera } from '$lib/api';
   import { t } from '$lib/i18n';
   import { formatDate } from '$lib/format';
@@ -105,17 +106,14 @@
     }
   });
 
-  // Auto-refresh + initial load
-  let refreshTimer: ReturnType<typeof setInterval> | null = null;
-
+  // Auto-refresh + initial load (#1219): history changes slowly, so a 60s
+  // fallback is enough; it pauses with the tab and backs off on failures.
   $effect(() => {
     const _ = [cameraFilter, eventTypeFilter, page];
-    loadEvents();
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(loadEvents, 30000);
-    return () => {
-      if (refreshTimer) clearInterval(refreshTimer);
-    };
+    const poll = createPoll(loadEvents, { interval: 60_000, immediate: false });
+    poll.start();
+    void loadEvents();
+    return () => poll.stop();
   });
 
   onMount(() => {
