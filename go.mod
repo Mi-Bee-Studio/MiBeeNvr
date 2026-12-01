@@ -6,9 +6,9 @@ require (
 	github.com/Eyevinn/hi264 v0.12.3
 	github.com/abema/go-mp4 v1.7.4
 	github.com/aws/aws-sdk-go-v2 v1.49.0
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.6
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
-	github.com/aws/smithy-go v1.28.12
+	github.com/aws/smithy-go v1.28.13
 	github.com/bluenviron/gohlslib/v2 v2.4.8
 	github.com/bluenviron/gortmplib v1.0.6
 	github.com/bluenviron/gortsplib/v5 v5.7.0
