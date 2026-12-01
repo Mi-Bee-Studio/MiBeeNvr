@@ -40,8 +40,10 @@ for _ in $(seq 1 60); do
     break
   fi
   if ! kill -0 "$PID" 2>/dev/null; then
-    wait "$PID" 2>/dev/null
-    code=$?
+    # wait returns the child's exit status; under set -e a bare wait aborts the
+    # script here and swallows the very diagnostics we need.
+    code=0
+    wait "$PID" 2>/dev/null || code=$?
     echo "NVR exited during startup (exit=$code):"
     tail -200 "$DIR/nvr.log"
     exit 1
