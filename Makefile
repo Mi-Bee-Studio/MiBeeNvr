@@ -72,7 +72,7 @@ lint:
 	golangci-lint run
 
 lint-install:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 clean:
 	rm -rf $(BUILD_DIR) web/dist .build-tmp

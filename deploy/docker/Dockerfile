@@ -19,7 +19,7 @@ COPY web/ ./
 RUN npm run build
 
 # ---- Stage 2: Build Go binary (cross-compile, no QEMU) ----
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
 
 WORKDIR /build
 
