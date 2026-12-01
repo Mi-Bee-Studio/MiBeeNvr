@@ -328,10 +328,12 @@ func (h *Handler) Routes() http.Handler {
 
 	// Protected routes (behind authMW)
 	r.Group(func(r chi.Router) {
-		r.Use(h.authMW)
+		// Audit runs BEFORE auth so rejected writes (401/403) are recorded too;
+		// otherwise a brute-force or privilege probe leaves no trace (#1223).
 		if mw := AuditMiddleware(); mw != nil {
 			r.Use(mw)
 		}
+		r.Use(h.authMW)
 		// Audit surface (#1223): admin-only by virtue of the authed group.
 		r.Get("/api/audit", h.handleListAudit)
 		r.Get("/api/audit/export.csv", h.handleAuditCSV)
