@@ -16,6 +16,7 @@ import type { CodecId, CodecInfo } from './protocol';
 import { loadLibde265, getLibde265, isLibde265Loaded } from './libde265-loader';
 import type { MainModule, Decoder as Libde265Decoder, Image as Libde265Image } from '@yume-chan/libde265';
 import { yuv420ToRgba } from './yuv-rgba';
+import { packI420 } from './i420';
 
 // ─── Annex B start code ──────────────────────────────────────────────────────
 
@@ -244,33 +245,53 @@ export class WasmH265Decoder {
         const v = image.getImagePlane(2);
         // Plane strides: libde265 may pad rows beyond width; reading with
         // tight strides on padded planes skews or corrupts the image.
-        const need = this._width * this._height * 4;
-        if (!this._rgbaBuffer || this._rgbaBuffer.length !== need) {
-          this._rgbaBuffer = new Uint8ClampedArray(need);
-        }
-        const rgba = yuv420ToRgba(
-          y.bytes,
-          u.bytes,
-          v.bytes,
-          this._width,
-          this._height,
-          y.stride || this._width,
-          u.stride || this._width >> 1,
-          v.stride || this._width >> 1,
-          this._rgbaBuffer,
-        );
+        const yStride = y.stride || this._width;
+        const uStride = u.stride || this._width >> 1;
+        const vStride = v.stride || this._width >> 1;
+
+        // Preferred path (WebCodecs available): hand the browser a packed I420
+        // frame and let its compositor convert — no per-pixel colour maths and
+        // no 14 MB RGBA allocation per 2K frame (#1226).
         if (typeof VideoFrame !== 'undefined') {
-          // WebCodecs available (HTTPS/localhost): wrap in a synthetic VideoFrame
-          // for compatibility with the WebGL2/WebGPU rendering pipeline.
-          produced = new VideoFrame(rgba, {
-            codedWidth: this._width,
-            codedHeight: this._height,
-            timestamp: pts,
-            format: 'RGBA',
-          });
-        } else {
-          // WebCodecs unavailable (plain HTTP): raw RGBA for Canvas2D putImageData.
-          produced = { rgba, width: this._width, height: this._height, pts };
+          try {
+            const packed = packI420(y.bytes, u.bytes, v.bytes, this._width, this._height, yStride, uStride, vStride);
+            produced = new VideoFrame(packed, {
+              format: 'I420',
+              codedWidth: this._width,
+              codedHeight: this._height,
+              timestamp: pts,
+            });
+          } catch {
+            produced = null; // fall back to the RGBA path below
+          }
+        }
+        if (!produced) {
+          const need = this._width * this._height * 4;
+          if (!this._rgbaBuffer || this._rgbaBuffer.length !== need) {
+            this._rgbaBuffer = new Uint8ClampedArray(need);
+          }
+          const rgba = yuv420ToRgba(
+            y.bytes,
+            u.bytes,
+            v.bytes,
+            this._width,
+            this._height,
+            yStride,
+            uStride,
+            vStride,
+            this._rgbaBuffer,
+          );
+          if (typeof VideoFrame !== 'undefined') {
+            produced = new VideoFrame(rgba, {
+              codedWidth: this._width,
+              codedHeight: this._height,
+              timestamp: pts,
+              format: 'RGBA',
+            });
+          } else {
+            // WebCodecs unavailable (plain HTTP): raw RGBA for Canvas2D putImageData.
+            produced = { rgba, width: this._width, height: this._height, pts };
+          }
         }
       }
     } finally {
