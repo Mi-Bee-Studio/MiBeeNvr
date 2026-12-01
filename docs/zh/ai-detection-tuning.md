@@ -152,3 +152,23 @@ curl -u admin:密码 http://localhost:9090/api/ai/models
 - [已知问题：logit 爆炸导致满屏 person:100% 误报](known-issues/ai-logit-false-positives.md)
 - [已知问题：ONNX 模型加载 gzip-trailer](known-issues/ai-onnx-gzip-trailer.md)
 - 架构：AI 推理完全在浏览器端（`web/src/lib/ai-detection/`），后端仅存配置与模型文件
+
+## 浏览器推理运行时（按需下载）
+
+浏览器侧 AI 检测依赖 ONNX Runtime Web 的 WASM 后端。其中那个 **约 27 MB 的 .wasm** 从 v0.16 起不再打进 NVR 二进制，而是在需要时下载到数据目录：
+
+- 位置：「设置 → AI 检测」面板顶部的「浏览器推理运行时」状态行，点击 **下载运行时**。
+- 落盘：`<数据目录>/ort/ort-wasm-simd-threaded.jsep.wasm`（Docker 为 `/data/ort/`，裸机为数据库所在目录下的 `ort/`）。
+- 校验：下载后校验大小与 SHA-256，校验失败不会覆盖已安装的文件。
+- 版本固定：运行时版本随 NVR 发布固定；升级后若提示未安装，重新下载即可。
+
+**这样做的收益**：ARM64 二进制从约 75 MB 降到约 47 MB，静态前端资源从 31 MB 降到 3.4 MB；不用 AI 检测的安装完全不需要这 27 MB。
+
+### 离线 / 内网镜像
+
+NVR 所在网络无法访问公网时，有两种方式：
+
+1. **镜像**：设置环境变量 `NVR_ORT_BASE_URL` 指向内部镜像（目录布局与 jsDelivr 的 `onnxruntime-web@<版本>/dist` 一致），再点下载。
+2. **手工放置**：把 `ort-wasm-simd-threaded.jsep.wasm` 直接复制到 `<数据目录>/ort/`，刷新设置页即显示已安装。
+
+> 只有 .wasm 外置，45 KB 的 JS glue 仍随二进制发布，因此断网时页面本身不会因缺少脚本而报错，只会在启用 AI 时提示下载运行时。

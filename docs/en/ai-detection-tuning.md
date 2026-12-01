@@ -152,3 +152,23 @@ curl -u admin:PASSWORD http://localhost:9090/api/ai/models
 - [Known issue: logit explosion causing wall-to-wall person:100% false positives](known-issues/ai-logit-false-positives.md)
 - [Known issue: ONNX model loading gzip-trailer](known-issues/ai-onnx-gzip-trailer.md)
 - Architecture: AI inference is entirely browser-side (`web/src/lib/ai-detection/`); the backend only stores config and model files
+
+## Browser inference runtime (fetched on demand)
+
+Browser-side AI detection depends on ONNX Runtime Web's WASM backend. Since v0.16 the **~27 MB .wasm** is no longer embedded in the NVR binary; it is fetched into the data directory when needed:
+
+- Where: the **Browser inference runtime** row at the top of Settings → AI Detection, with a **Download runtime** button.
+- On disk: `<data-dir>/ort/ort-wasm-simd-threaded.jsep.wasm` (`/data/ort/` in Docker; the `ort/` directory next to the database on bare metal).
+- Verification: size and SHA-256 are checked after download; a failed check never replaces the installed file.
+- Pinned version: the runtime version is fixed per NVR release; after an upgrade, re-download if the panel reports it missing.
+
+**Why**: the ARM64 binary drops from ~75 MB to ~47 MB and the embedded frontend from 31 MB to 3.4 MB. Installs that never enable AI do not carry those 27 MB at all.
+
+### Offline / internal mirrors
+
+If the NVR cannot reach the public CDN:
+
+1. **Mirror**: set `NVR_ORT_BASE_URL` to an internal mirror laid out like jsDelivr's `onnxruntime-web@<version>/dist`, then use the download button.
+2. **Manual copy**: drop `ort-wasm-simd-threaded.jsep.wasm` into `<data-dir>/ort/`; the settings panel shows it as installed after a refresh.
+
+> Only the .wasm is external. The 45 KB JS glue still ships inside the binary, so pages never fail to load because of a missing script — AI simply reports that the runtime needs downloading.

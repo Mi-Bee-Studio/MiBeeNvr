@@ -453,6 +453,9 @@ func (h *Handler) registerAIRoutes(r chi.Router) {
 	r.Get("/api/ai/status", h.aiHandler.handleAIStatus)
 	r.Put("/api/ai/config", h.aiHandler.handleAIUpdateConfig)
 	r.Get("/api/ai/models", h.aiHandler.handleAIModels)
+	// On-demand ONNX Runtime wasm (#1220): status + verified fetch.
+	r.Get("/api/ai/runtime", h.handleAIRuntimeStatus)
+	r.Post("/api/ai/runtime/download", h.handleAIRuntimeDownload)
 	r.Get("/api/ai/zones", h.aiHandler.handleAIZones)
 	r.Post("/api/ai/zones", h.aiHandler.handleAICreateZone)
 	r.Put("/api/ai/zones/{id}", h.aiHandler.handleAIUpdateZone)

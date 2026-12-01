@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -135,6 +136,13 @@ func buildRouter(
 				w.Write(indexBytes)
 				return
 			}
+		} else if strings.HasPrefix(path, "/ort/") {
+			// Browser AI runtime (#1220): the 27 MiB wasm lives in the data
+			// directory; the embedded tree only carries the small .mjs glue.
+			if serveOrtAsset(w, r, filepath.Dir(resolveDBPath(cfg)), path) {
+				return
+			}
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else if strings.HasPrefix(path, "/assets/") {
 			// Vite produces content-hash filenames (e.g. Cameras-CjnyKwd-.js).
 			// Content changes → filename changes → safe to cache immutably.

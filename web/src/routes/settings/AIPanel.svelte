@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { getAiSettings, saveAiSettings, detectAiBackend, listCameras, getAiStatus, updateAiConfig, listAiModels } from '$lib/api';
+  import { getAiSettings, saveAiSettings, detectAiBackend, listCameras, getAiStatus, updateAiConfig, listAiModels, getAiRuntime, downloadAiRuntime } from '$lib/api';
+  import type { AiRuntimeStatus } from '$lib/api';
   import { getPerCameraAiSettings, savePerCameraAiSettings, getAIZones, createAIZone, deleteAIZone } from '$lib/api';
   import { getSettings, generateAPIKey, revokeAPIKey, getVisionStatus, updateVisionSettings } from '$lib/api';
   import type { VisionStatus, VisionInstanceConfig, VisionSettingsConfig } from '$lib/api';
@@ -15,6 +16,30 @@
   import { settingsForm } from '$lib/settings/settings-form.svelte';
   import SettingsCard from '$lib/components/SettingsCard.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
+
+  // Browser inference runtime (#1220): the 27 MiB wasm is not embedded.
+  let aiRuntime = $state<AiRuntimeStatus | null>(null);
+  let aiRuntimeBusy = $state(false);
+
+  async function loadAiRuntime() {
+    try {
+      aiRuntime = await getAiRuntime();
+    } catch {
+      aiRuntime = null;
+    }
+  }
+
+  async function installAiRuntime() {
+    aiRuntimeBusy = true;
+    try {
+      aiRuntime = await downloadAiRuntime();
+      showToast(t('settings.ai.runtimeDownloaded'), 'success');
+    } catch (e) {
+      showToast(t('settings.ai.runtimeFailed'), 'error');
+    } finally {
+      aiRuntimeBusy = false;
+    }
+  }
 
   // AI Detection state
   let aiEnabled = $state(false);
@@ -438,6 +463,7 @@
   }
 
   onMount(() => {
+    void loadAiRuntime();
     Promise.all([
       loadAiSettings(),
       loadMiBeeVisionKeys(),
@@ -490,6 +516,29 @@
       ? { text: t('settings.featureToggles.enabled'), color: 'success' as const }
       : { text: t('settings.featureToggles.disabled'), color: 'warning' as const }}
   >
+    <!-- On-demand ONNX Runtime wasm (#1220) -->
+    <div class="flex flex-wrap items-center justify-between gap-3 p-3 mb-4 rounded-lg th-bg-secondary">
+      <div class="text-sm">
+        <span class="th-text-primary font-medium">{t('settings.ai.runtimeTitle')}</span>
+        <span class="th-text-secondary ms-2">
+          {#if aiRuntime?.installed}
+            {t('settings.ai.runtimeInstalled', { mb: (aiRuntime.bytes / 1048576).toFixed(1) })}
+          {:else}
+            {t('settings.ai.runtimeMissing', { mb: ((aiRuntime?.expected_bytes ?? 28312028) / 1048576).toFixed(0) })}
+          {/if}
+        </span>
+      </div>
+      {#if !aiRuntime?.installed}
+        <button
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          onclick={installAiRuntime}
+          disabled={aiRuntimeBusy}
+        >
+          {aiRuntimeBusy ? t('settings.ai.runtimeDownloading') : t('settings.ai.runtimeDownload')}
+        </button>
+      {/if}
+    </div>
+
     <div class="flex items-center justify-between mb-4">
       <span class="text-sm th-text-secondary">{t('settings.ai.enabled')}</span>
       <Toggle checked={aiEnabled} onChange={(v) => { aiEnabled = v; }} label={t('settings.ai.title')} />
