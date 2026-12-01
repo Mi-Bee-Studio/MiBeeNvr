@@ -1,6 +1,6 @@
 module github.com/Mi-Bee-Studio/MiBeeNvr
 
-go 1.26.2
+go 1.27.0
 
 require (
 	github.com/Eyevinn/hi264 v0.12.0
