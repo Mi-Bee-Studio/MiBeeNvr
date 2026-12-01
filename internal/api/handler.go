@@ -334,6 +334,7 @@ func (h *Handler) Routes() http.Handler {
 			r.Use(mw)
 		}
 		r.Use(h.authMW)
+		r.Use(middleware.RBACMiddleware())
 		// Audit surface (#1223): admin-only by virtue of the authed group.
 		r.Get("/api/audit", h.handleListAudit)
 		r.Get("/api/audit/export.csv", h.handleAuditCSV)
@@ -512,8 +513,12 @@ func validateURL(rawURL string) bool {
 
 // noopAuthMW is a middleware that passes all requests through (no auth).
 func noopAuthMW() func(http.Handler) http.Handler {
+	// Tests run without real credentials; give them the admin identity the
+	// production middleware would attach, so RBAC exercises the same path.
 	return func(next http.Handler) http.Handler {
-		return next
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(middleware.WithIdentity(r.Context(), "admin", "admin")))
+		})
 	}
 }
 

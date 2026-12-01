@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 )
 
@@ -60,6 +61,12 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				username = u
 			}
 			hash := h.config.Auth.PasswordHash
+			for _, u := range h.config.Auth.EffectiveUsers() {
+				if u.Username == username && u.PasswordHash != "" {
+					hash = u.PasswordHash
+					break
+				}
+			}
 			token, expiresAt := middleware.SignSessionToken(username, hash, time.Now())
 			writeJSON(w, http.StatusOK, map[string]string{
 				"status":     "ok",
@@ -104,6 +111,14 @@ func (h *Handler) handleGatewaySession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := h.config.Auth.PasswordHash
+	adminName := h.config.Auth.Username
+	for _, u := range h.config.Auth.EffectiveUsers() {
+		if u.Role == config.RoleAdmin && u.PasswordHash != "" {
+			hash = u.PasswordHash
+			adminName = u.Username
+			break
+		}
+	}
 	if hash == "" {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("WWW-Authenticate", `Basic realm="MiBee NVR"`)
@@ -111,7 +126,7 @@ func (h *Handler) handleGatewaySession(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"error":"setup required","code":"SETUP_REQUIRED"}`))
 		return
 	}
-	token, expiresAt := middleware.SignSessionToken(h.config.Auth.Username, hash, time.Now())
+	token, expiresAt := middleware.SignSessionToken(adminName, hash, time.Now())
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":       "ok",
 		"token":        token,

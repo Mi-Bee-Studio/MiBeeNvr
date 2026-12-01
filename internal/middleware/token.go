@@ -257,3 +257,26 @@ func streamCookieEligible(r *http.Request) bool {
 	_, ok := mediaExtensions[path.Ext(r.URL.Path)]
 	return ok
 }
+
+// SessionTokenSubject decodes the (unsigned) payload to recover the username,
+// so the verifier can pick the right per-user key before checking the MAC.
+// The signature is always verified afterwards; this is not authentication.
+func SessionTokenSubject(token string) (string, bool) {
+	if !strings.HasPrefix(token, SessionTokenPrefix) {
+		return "", false
+	}
+	body := token[len(SessionTokenPrefix):]
+	dot := strings.IndexByte(body, '.')
+	if dot <= 0 {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(body[:dot])
+	if err != nil {
+		return "", false
+	}
+	var claims tokenClaims
+	if err := json.Unmarshal(raw, &claims); err != nil || claims.Sub == "" {
+		return "", false
+	}
+	return claims.Sub, true
+}
