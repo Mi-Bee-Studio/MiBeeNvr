@@ -77,6 +77,7 @@
 | [诊断包](diagnostics.md) | 一键生成脱敏支持包，默认可安全公开 |
 | [备份与恢复](backup-restore.md) | 配置 + 录像索引的一致性导出与跨机恢复 |
 | [操作审计](audit.md) | 写操作审计、过滤查询与 CSV 导出 |
+| [每周可观测报告](observability-loop.md) | 指标周报生成、阈值与 issue 闭环 |
 | [用户与角色](users-roles.md) | 多用户、admin/operator/viewer 权限矩阵 |
 | [Home Assistant](home-assistant.md) | HA 相机/REST/传感器集成 |
 | [WebDAV / FTP](webdav-ftp.md) | WebDAV 与 FTP 文件访问——对比与快速上手 |
