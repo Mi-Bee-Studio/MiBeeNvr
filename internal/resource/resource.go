@@ -22,6 +22,10 @@ import (
 	"strings"
 )
 
+// EnvTier is the environment variable that forces a tier for testing, CI and
+// operators who want the conservative profile on a big box.
+const EnvTier = "NVR_RESOURCE_TIER"
+
 // Tier is the coarse device class the budget table is keyed on.
 type Tier string
 
@@ -177,4 +181,10 @@ func Classify(p Probe) Tier {
 	default:
 		return TierLarge
 	}
+}
+
+// TierFromEnv reads NVR_RESOURCE_TIER. An empty or unknown value returns
+// ("", false) so callers keep the automatic classification.
+func TierFromEnv() (Tier, bool) {
+	return TierFromString(os.Getenv(EnvTier))
 }

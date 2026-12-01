@@ -109,7 +109,7 @@ func baseBudget(t Tier) Budget {
 		return Budget{
 			Tier:             t,
 			SQLiteCacheMB:    8,
-			ReadPool:         2,
+			ReadPool:         4, // the dashboard fires 4 concurrent reads; fewer blocks
 			MergeBufferBytes: 1 * MiB,
 			GOPBufferBytes:   16 * MiB,
 			HLSMaxStreams:    2,
@@ -137,7 +137,7 @@ func baseBudget(t Tier) Budget {
 		return Budget{
 			Tier:             TierNormal,
 			SQLiteCacheMB:    32,
-			ReadPool:         4,
+			ReadPool:         5,
 			MergeBufferBytes: 4 * MiB,
 			GOPBufferBytes:   32 * MiB,
 			HLSMaxStreams:    6,

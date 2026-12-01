@@ -484,6 +484,7 @@ The Raspberry Pi 3B has 905MB RAM. For stable operation:
 - **Memory limit**: Uncomment `MemoryMax=512M` in `deploy/mibee-nvr.service` to prevent OOM kills.
 - **Storage**: Use an external USB disk (ext4) for recordings. The SD card will wear out quickly with continuous writes.
 - **Cameras**: Limit to 2-3 concurrent H.264/H.265 streams depending on resolution and bitrate.
+- **Automatic tier (new)**: at startup the NVR classifies the host by the smaller of physical RAM and the cgroup ceiling — tiny (≤1 GiB), small (≤2 GiB), normal (≤8 GiB), large — and sizes the SQLite per-connection page cache and read pool accordingly (tiny: 8 MB × 4 connections; normal: 32 MB × 5). Startup logs a `resource budget applied to storage` line. To force the conservative profile (e.g. validating on a small VM), set `NVR_RESOURCE_TIER=tiny` (`Environment=` under systemd, `-e NVR_RESOURCE_TIER=tiny` with Docker).
 
 ## NAS / Large-Memory Optimization (tmpfs buffer)
 

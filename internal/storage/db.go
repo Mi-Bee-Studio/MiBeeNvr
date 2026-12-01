@@ -137,11 +137,33 @@ func (d *DB) Path() string {
 	return d.path
 }
 
+// Options tunes the connection pools at open time. The zero value keeps the
+// historical defaults (20 MiB page cache per connection, 5 read connections),
+// so tests and callers that do not care keep working unchanged.
+type Options struct {
+	// SQLiteCacheMB is the per-connection page cache in MiB. 0 = 20 MiB.
+	SQLiteCacheMB int
+	// ReadPoolSize is the read-only pool size. 0 = defaultReadPoolSize.
+	ReadPoolSize int
+}
+
+// New opens the database with the default pool settings.
 func New(dbPath string) (*DB, error) {
+	return NewWithOptions(dbPath, Options{})
+}
+
+// NewWithOptions opens the database with explicit pool budgets. The resource
+// governor passes the tier plan here so the page cache is sized for the host
+// instead of every install paying for 100 MB of cache (#1221).
+func NewWithOptions(dbPath string, opts Options) (*DB, error) {
+	cacheKB := 20000 // 20 MiB, the historical hardcoded value
+	if opts.SQLiteCacheMB > 0 {
+		cacheKB = opts.SQLiteCacheMB * 1024
+	}
 	// Use DSN-level _pragma so EVERY connection from the pool has these settings,
 	// not just the one that ran the ExecContext PRAGMA call.
 	// This is critical for busy_timeout to work across goroutines.
-	dsn := dbPath + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(15000)&_pragma=cache_size(-20000)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)"
+	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(15000)&_pragma=cache_size(-%d)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)", dbPath, cacheKB)
 
 	// First, check SQLite version to determine if we can use analysis_limit
 	// modernc.org/sqlite bundles SQLite M-bM-^@M-^T version depends on Go module version
@@ -175,7 +197,7 @@ func New(dbPath string) (*DB, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0)
-	logger.Info("Connection pool configured", "max_open_conns", 1, "max_idle_conns", 1, "conn_max_lifetime", 0)
+	logger.Info("Connection pool configured", "max_open_conns", 1, "max_idle_conns", 1, "conn_max_lifetime", 0, "cache_kb", cacheKB)
 	d := &DB{path: dbPath, db: db, countCache: make(map[string]*countCacheEntry)}
 	// Open a separate read-only pool so heavy SELECTs (ListRecordings, GetRecordingTrends,
 	// CountRecordingsWithFilter) do not block the single write connection (InsertRecording,
@@ -186,11 +208,15 @@ func New(dbPath string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	readDB.SetMaxOpenConns(defaultReadPoolSize)
-	readDB.SetMaxIdleConns(defaultReadPoolSize)
+	readPool := defaultReadPoolSize
+	if opts.ReadPoolSize > 0 {
+		readPool = opts.ReadPoolSize
+	}
+	readDB.SetMaxOpenConns(readPool)
+	readDB.SetMaxIdleConns(readPool)
 	readDB.SetConnMaxLifetime(0)
 	d.readDB = readDB
-	logger.Info("Read pool configured", "max_open_conns", defaultReadPoolSize)
+	logger.Info("Read pool configured", "max_open_conns", readPool)
 	return d, nil
 }
 

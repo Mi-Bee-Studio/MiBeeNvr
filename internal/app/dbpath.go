@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/resource"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
 
@@ -123,13 +124,32 @@ func openDatabase(cfg *config.Config, configPath string) (*storage.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
-	db, err := storage.New(dbPath)
+	plan := resource.Plan(resource.ReadProbe(), resource.Overrides{Tier: forcedTier()})
+	db, err := storage.NewWithOptions(dbPath, storage.Options{
+		SQLiteCacheMB: plan.SQLiteCacheMB,
+		ReadPoolSize:  plan.ReadPool,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("db open: %w", err)
 	}
+	slog.Info("resource budget applied to storage",
+		"tier", plan.Tier,
+		"sqlite_cache_mb", plan.SQLiteCacheMB,
+		"read_pool", plan.ReadPool,
+		"forced", forcedTier() != "")
 	if err := db.Init(context.Background()); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("db init: %w", err)
 	}
 	return db, nil
+}
+
+// forcedTier returns the operator/CI tier override, or "" for automatic
+// classification. NVR_RESOURCE_TIER is the single knob shared by the storage
+// wiring today and the rest of the governor as it lands.
+func forcedTier() resource.Tier {
+	if t, ok := resource.TierFromEnv(); ok {
+		return t
+	}
+	return ""
 }
