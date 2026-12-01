@@ -313,3 +313,29 @@ func TestTierFromEnv(t *testing.T) {
 	_, ok = TierFromEnv()
 	assert.False(t, ok)
 }
+
+// TestTinyInvariants is the machine-checked version of the tiny cap table
+// (#1230). Raising any of these defaults breaks the low-end promise and must
+// be a deliberate, reviewed change — not a side effect of tuning a bigger box.
+func TestTinyInvariants(t *testing.T) {
+	t.Parallel()
+	b := Plan(Probe{MemTotal: 1 * GiB}, Overrides{Tier: TierTiny})
+	assert.Equal(t, TierTiny, b.Tier)
+	assert.LessOrEqual(t, b.GOMEMLIMIT, 512*MiB, "heap cap")
+	assert.LessOrEqual(t, b.SQLiteCacheMB, 8, "sqlite page cache per connection")
+	assert.LessOrEqual(t, b.ReadPool, 4, "read pool")
+	assert.LessOrEqual(t, b.MergeBufferBytes, 1*MiB, "merge buffer")
+	assert.LessOrEqual(t, b.GOPBufferBytes, 16*MiB, "gop buffer")
+	assert.LessOrEqual(t, b.HLSMaxStreams, 2, "hls concurrency")
+	assert.Zero(t, b.IOBudgetBytesPerSec, "background io budget is opt-in")
+}
+
+// TestOverrideCannotRaiseTheTier is the escape hatch contract: a manual tier
+// may lower budgets but the tiny caps still bound what the plan can produce
+// for a small host, so "just force large" is not a way around the guardrail.
+func TestOverrideCannotRaiseTheHeap(t *testing.T) {
+	t.Parallel()
+	small := Plan(Probe{MemTotal: 1 * GiB}, Overrides{})
+	forced := Plan(Probe{MemTotal: 1 * GiB}, Overrides{Tier: TierLarge})
+	assert.Equal(t, small.GOMEMLIMIT, forced.GOMEMLIMIT)
+}

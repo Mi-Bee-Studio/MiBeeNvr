@@ -52,6 +52,31 @@ jobs:
           name: coverage-${{ matrix.shard }}
           path: coverage-${{ matrix.shard }}.out
 
+  # Tiny-tier guardrail (#1230): the low-end profile must keep working under
+  # every change. Runs the budget-sensitive packages with the tier forced to
+  # tiny; TestTinyInvariants in internal/resource fails if any default is
+  # raised past the documented tiny caps. Promoted to a required check once
+  # it has been green on main for two weeks.
+  tier-tiny:
+    runs-on: ubuntu-latest
+    env:
+      NVR_RESOURCE_TIER: tiny
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - name: Budget-sensitive tests under the tiny tier
+        run: |
+          go test -timeout 10m -count=1 \
+            ./internal/resource/... \
+            ./internal/config/... \
+            ./internal/storage/... \
+            ./internal/app/...
+
   coverage:
     needs: test
     runs-on: ubuntu-latest
