@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/authctx"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,4 +76,24 @@ func TestMiddlewareActorFromBasicAuth(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "family", entries[0].Actor)
+}
+
+func TestMiddlewareReadsRoleFromAuthHolder(t *testing.T) {
+	db := testDB(t)
+	l := New(db, time.Hour)
+	// Stand-in for the auth middleware: fills the holder the audit middleware
+	// created, so the entry carries the real role (#1223).
+	h := l.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if holder := authctx.HolderFrom(r.Context()); holder != nil {
+			holder.Username, holder.Role = "family", "viewer"
+		}
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/cameras/x/start", nil))
+	l.Stop()
+
+	entries, err := db.ListAuditEntries(context.Background(), storage.AuditFilter{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "family", entries[0].Actor)
+	assert.Equal(t, "viewer", entries[0].Role)
 }

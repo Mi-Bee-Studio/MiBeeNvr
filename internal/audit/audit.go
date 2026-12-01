@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/authctx"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
 
@@ -153,7 +154,8 @@ func (l *Logger) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		rec := &statusRecorder{ResponseWriter: w}
-		next.ServeHTTP(rec, r)
+		holder := &authctx.Holder{}
+		next.ServeHTTP(rec, r.WithContext(authctx.WithHolder(r.Context(), holder)))
 		status := rec.status
 		if status == 0 {
 			status = http.StatusOK
@@ -163,6 +165,13 @@ func (l *Logger) Middleware(next http.Handler) http.Handler {
 			actor = u
 		} else if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			actor = "session"
+		}
+		role := "anonymous"
+		if holder.Username != "" {
+			actor = holder.Username
+		}
+		if holder.Role != "" {
+			role = holder.Role
 		}
 		result := "success"
 		switch {
@@ -178,7 +187,7 @@ func (l *Logger) Middleware(next http.Handler) http.Handler {
 		l.Record(storage.AuditEntry{
 			TS:     time.Now().UTC(),
 			Actor:  actor,
-			Role:   "admin",
+			Role:   role,
 			Action: r.Method,
 			Target: r.URL.Path,
 			Result: result,

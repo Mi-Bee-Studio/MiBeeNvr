@@ -326,6 +326,14 @@ func buildCoreDeps(deps *appDeps) error {
 	authMW, effectiveHash := authmw.NewAuthMiddleware(authmw.AuthProvider{
 		GetUsername: func() string { return cfg.Auth.Username },
 		GetHash:     func() string { return cfg.Auth.PasswordHash },
+		GetUsers: func() []authmw.AuthUser {
+			users := cfg.Auth.EffectiveUsers()
+			out := make([]authmw.AuthUser, 0, len(users))
+			for _, u := range users {
+				out = append(out, authmw.AuthUser{Username: u.Username, Hash: u.PasswordHash, Role: config.NormalizeRole(u.Role)})
+			}
+			return out
+		},
 		LocalBypass: func() bool { return cfg.Auth.LocalBypass != nil && *cfg.Auth.LocalBypass },
 		VerifyViewer: func(token string) (*viewer.Session, bool) {
 			return viewerStore.Verify(token, time.Now())

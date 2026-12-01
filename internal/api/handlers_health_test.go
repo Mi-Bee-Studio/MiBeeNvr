@@ -354,7 +354,9 @@ func newTestAuthMiddleware(username, password string) (func(http.Handler) http.H
 				json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
 				return
 			}
-			next.ServeHTTP(w, r)
+			// Stamp the identity the real auth middleware attaches (#1223), so
+			// RBAC sees this caller as an administrator rather than nobody.
+			next.ServeHTTP(w, r.WithContext(middleware.WithIdentity(r.Context(), u, "admin")))
 		})
 	}
 	return authMW, func() {}
