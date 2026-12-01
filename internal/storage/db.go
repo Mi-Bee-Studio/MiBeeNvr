@@ -316,7 +316,7 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // CREATE covers fresh installs.
 //
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "44"
+const currentSchemaVersion = "45"
 
 // CurrentSchemaVersion exposes the schema version as an int for callers that
 // must compare it against a backup manifest (#1216).
@@ -408,6 +408,13 @@ func (d *DB) Init(ctx context.Context) error {
 	if _, err := d.db.ExecContext(ctx, credProbeSQL); err != nil {
 		return fmt.Errorf("create camera_cred_probe: %w", err)
 	}
+	// v45 (#1223): append-only audit trail for mutating requests.
+	auditSQL := "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL, role TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, ip TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')"
+	if _, err := d.db.ExecContext(ctx, auditSQL); err != nil {
+		return fmt.Errorf("create audit_log: %w", err)
+	}
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)")
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_actor_ts ON audit_log(actor, ts)")
 	featSQL := `CREATE TABLE IF NOT EXISTS feature_flags (
 		key TEXT PRIMARY KEY,
 		value BOOLEAN NOT NULL DEFAULT FALSE,

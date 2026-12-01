@@ -20,6 +20,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ai"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/audit"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
@@ -48,6 +49,8 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 
 	// ---- Build HTTP router ----
 	cloudProxy := api.NewLocalXiaomiAuth(cfg)
+	auditLog := audit.New(db, audit.DefaultRetention)
+	api.SetAuditLogger(auditLog)
 	handler := api.NewHandler(db, store, authMW, cfg, camMgr, hlsMgr, configPath, deps.mergeMgr, cloudProxy, deps.mergeScheduler, deps.gb28181DevMgr, deps.gb28181SessionMgr, deps.timeSyncSvc)
 
 	// First-boot setup code (#879): printed to the terminal/log so the person

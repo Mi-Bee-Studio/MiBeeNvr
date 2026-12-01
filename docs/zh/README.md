@@ -76,6 +76,7 @@
 | [告警通知](notifications.md) | 告警 Webhook 转发（mibee-alert/1 报文与接收端要点） |
 | [诊断包](diagnostics.md) | 一键生成脱敏支持包，默认可安全公开 |
 | [备份与恢复](backup-restore.md) | 配置 + 录像索引的一致性导出与跨机恢复 |
+| [操作审计](audit.md) | 写操作审计、过滤查询与 CSV 导出 |
 | [Home Assistant](home-assistant.md) | HA 相机/REST/传感器集成 |
 | [WebDAV / FTP](webdav-ftp.md) | WebDAV 与 FTP 文件访问——对比与快速上手 |
 | [WebDAV 集成](webdav-integration.md) | 内置 WebDAV 服务器详解 |
