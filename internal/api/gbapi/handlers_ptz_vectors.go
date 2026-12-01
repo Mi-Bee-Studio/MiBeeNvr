@@ -110,6 +110,9 @@ func (s *server) gb28181ChannelID(cameraID string) string {
 }
 
 func (s *server) sendGB28181PTZ(w http.ResponseWriter, channelID, direction string, speed byte) {
+	if s.rejectUnsupportedPTZ(w, channelID, direction) {
+		return
+	}
 	if err := s.deps.PTZ.SendPTZ(channelID, direction, speed); err != nil {
 		switch {
 		case errors.Is(err, platform.ErrChannelNotFound):

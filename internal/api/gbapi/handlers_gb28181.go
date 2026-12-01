@@ -319,6 +319,39 @@ type ptzChannelRequest struct {
 	Speed     byte   `json:"speed"`     // optional 0-255; 0 uses the device default
 }
 
+// channelPTZType resolves the catalog PTZ capability of a channel. The
+// library stopped rejecting commands for PTZType 0/1 in v0.16.x, so the API
+// contract (404 "PTZ not supported") is enforced here (#1239).
+func (s *server) channelPTZType(channelID string) (int, bool) {
+	if s.deps.DeviceMgr == nil {
+		return 0, false
+	}
+	for _, d := range s.deps.DeviceMgr.AllDevices() {
+		if ch, ok := s.deps.DeviceMgr.FindChannel(d.ID, channelID); ok {
+			return ch.PTZType, true
+		}
+	}
+	return 0, false
+}
+
+// rejectUnsupportedPTZ writes 404 when the catalog says the channel cannot do
+// PTZ at all, or cannot zoom. Returns true when the request was rejected.
+func (s *server) rejectUnsupportedPTZ(w http.ResponseWriter, channelID, direction string) bool {
+	ptzType, found := s.channelPTZType(channelID)
+	if !found {
+		return false
+	}
+	if ptzType == 0 {
+		WriteError(w, http.StatusNotFound, "PTZ not supported")
+		return true
+	}
+	if ptzType < 2 && (direction == platform.DirZoomIn || direction == platform.DirZoomOut) {
+		WriteError(w, http.StatusNotFound, "PTZ not supported")
+		return true
+	}
+	return false
+}
+
 // handlePTZChannel sends a GB/T 28181 DeviceControl PTZ command to a channel.
 func (s *server) handlePTZChannel(w http.ResponseWriter, r *http.Request) {
 	channelID := chi.URLParam(r, "id")
@@ -343,6 +376,10 @@ func (s *server) handlePTZChannel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("GB28181 channel PTZ requested", "channel_id", channelID, "direction", req.Direction)
+
+	if s.rejectUnsupportedPTZ(w, channelID, req.Direction) {
+		return
+	}
 
 	if err := s.deps.PTZ.SendPTZ(channelID, req.Direction, req.Speed); err != nil {
 		switch {
