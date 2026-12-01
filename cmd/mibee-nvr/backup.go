@@ -61,6 +61,7 @@ func cmdBackup() {
 	}
 	fmt.Printf("backup written to %s (db schema %s, %d files, secrets=%v)\n",
 		out, manifest.DBSchemaVersion, len(manifest.Files), includeSecrets)
+	os.Exit(0)
 }
 
 // cmdRestore stages a bundle and installs it immediately. The service must be
@@ -118,4 +119,5 @@ func cmdRestore() {
 		fmt.Println("note: bundle config was redacted; the live config was kept")
 	}
 	fmt.Printf("restored bundle from %s (created %s); applied=%v\n", from, result.Manifest.CreatedAt, applied)
+	os.Exit(0)
 }
