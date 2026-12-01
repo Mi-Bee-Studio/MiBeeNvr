@@ -9,6 +9,12 @@
 # belongs to the soak job (#1222), where flakiness has somewhere to live.
 set -euo pipefail
 
+# CI builds the Go binary without the SPA (no npm build in this job), and the
+# server deliberately refuses to start with an empty embedded UI. This smoke
+# exercises the HTTP API and memory footprint, not the web assets, so opt into
+# the documented headless mode.
+export NVR_ALLOW_EMPTY_UI="${NVR_ALLOW_EMPTY_UI:-1}"
+
 BIN="${BIN:-/tmp/mibee-nvr}"
 PORT="${SMOKE_PORT:-19090}"
 LIMIT_KB="${SMOKE_RSS_LIMIT_KB:-204800}" # 200 MiB
