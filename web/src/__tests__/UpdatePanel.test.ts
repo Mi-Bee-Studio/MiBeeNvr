@@ -21,6 +21,7 @@ vi.mock('lucide-svelte', () => {
     'History',
     'Loader2',
     'AlertTriangle',
+    'FileDown',
   ];
   const mock: Record<string, () => HTMLElement> = {};
   for (const name of icons) mock[name] = () => document.createElement('span');

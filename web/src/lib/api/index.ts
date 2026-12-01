@@ -444,3 +444,5 @@ export type {
   P2pAssociationEntry,
   P2pAssociationState,
 } from './p2p';
+
+export * from './diagnostics'
