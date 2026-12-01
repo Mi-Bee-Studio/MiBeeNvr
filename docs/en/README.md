@@ -75,6 +75,7 @@
 | [Webhook Integration](webhook-integration.md) | HMAC-signed trigger endpoint |
 | [Alert Notifications](notifications.md) | Alert webhook forwarding (mibee-alert/1 envelope and receiver tips) |
 | [Diagnostics Bundle](diagnostics.md) | One-click redacted support bundle, safe to publish by default |
+| [Backup & Restore](backup-restore.md) | Consistent config + recording-index export and cross-machine restore |
 | [Home Assistant](home-assistant.md) | HA camera/rest/sensor integration |
 | [WebDAV / FTP](webdav-ftp.md) | File access over WebDAV and FTP — comparison and quick setup |
 | [WebDAV Integration](webdav-integration.md) | The built-in WebDAV server in depth |

@@ -368,6 +368,10 @@ func (h *Handler) Routes() http.Handler {
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)
+		// Config + metadata backup/restore (#1216). Export is consistent via
+		// VACUUM INTO; restore stages files and requires a restart.
+		r.Get("/api/backup", h.handleBackupExport)
+		r.Post("/api/backup/restore", h.handleBackupRestore)
 		// Support bundle: counts/versions/redacted summary, safe to attach to a
 		// public issue by design (#1224).
 		r.Get("/api/diagnostics/bundle", h.handleDiagnosticsBundle)

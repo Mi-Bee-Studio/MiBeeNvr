@@ -312,6 +312,10 @@ func dispatchSubcommand(args []string) {
 		cmdHashPassword()
 	case "encrypt-config":
 		cmdEncryptConfigFn()
+	case "backup":
+		cmdBackup()
+	case "restore":
+		cmdRestore()
 	case "download-model":
 		cmdDownloadModelFn()
 	case "merge-cameras":
