@@ -12,6 +12,11 @@
 // before main runs) always wins — callers must check it first. A YAML
 // override beats the automatic heuristic. The heuristic prefers the cgroup
 // memory limit (~80%) and otherwise uses min(45% of physical RAM, 1GiB).
+//
+// The heuristic itself now lives in internal/resource (ComputeHeapLimit) so
+// the tier budget plan and this package can never disagree about how much
+// heap a host is allowed; this package keeps the /proc and cgroup readers and
+// the applied-value bookkeeping for observability.
 package memlimit
 
 import (
@@ -19,12 +24,14 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/resource"
 )
 
 // minLimitBytes is the floor for any computed limit — below this the Go
 // runtime itself (stacks, heaps of goroutine-local buffers, the metadata of
 // a dozen recorders) would thrash the GC and threaten recording realtime.
-const minLimitBytes = 64 << 20
+const minLimitBytes = resource.MinHeapLimit
 
 // Path seams for tests.
 var (
@@ -53,20 +60,6 @@ type AutoParams struct {
 	CgroupPercent int
 }
 
-// defaultAutoParams fills the documented defaults for any zero field.
-func defaultAutoParams(p AutoParams) AutoParams {
-	if p.PhysicalPercent <= 0 {
-		p.PhysicalPercent = 45
-	}
-	if p.CapBytes <= 0 {
-		p.CapBytes = 1 << 30
-	}
-	if p.CgroupPercent <= 0 {
-		p.CgroupPercent = 80
-	}
-	return p
-}
-
 // ComputeLimit picks the GOMEMLIMIT value from the host situation:
 //
 //   - override > 0 wins (explicit operator intent);
@@ -78,28 +71,11 @@ func defaultAutoParams(p AutoParams) AutoParams {
 // through as a huge number on misconfigured hosts) is ignored by the
 // cgroup-vs-physical min.
 func ComputeLimit(physical, cgroup, override int64, p AutoParams) int64 {
-	if override > 0 {
-		return max(override, minLimitBytes)
-	}
-	p = defaultAutoParams(p)
-	var candidates []int64
-	if cgroup > 0 {
-		candidates = append(candidates, cgroup*int64(p.CgroupPercent)/100)
-	}
-	if physical > 0 {
-		candidates = append(candidates, min(physical*int64(p.PhysicalPercent)/100, p.CapBytes))
-	}
-	if len(candidates) == 0 {
-		return 0
-	}
-	limit := candidates[0]
-	for _, c := range candidates[1:] {
-		limit = min(limit, c)
-	}
-	if limit < minLimitBytes {
-		return minLimitBytes
-	}
-	return limit
+	return resource.ComputeHeapLimit(physical, cgroup, override, resource.HeapParams{
+		PhysicalPercent: p.PhysicalPercent,
+		CapBytes:        p.CapBytes,
+		CgroupPercent:   p.CgroupPercent,
+	})
 }
 
 // CgroupLimit reads the container/cgroup memory ceiling: cgroup v2
