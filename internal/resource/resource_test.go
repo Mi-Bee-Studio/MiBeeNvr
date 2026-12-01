@@ -130,7 +130,7 @@ func TestPlanPerTier(t *testing.T) {
 			probe: Probe{MemTotal: 16 * GiB},
 			want: Budget{
 				Tier:                TierLarge,
-				GOMEMLIMIT:          2 * GiB,
+				GOMEMLIMIT:          1 * GiB, // heap stays a minority tenant on every tier
 				SQLiteCacheMB:       64,
 				ReadPool:            6,
 				MergeBufferBytes:    16 * MiB,
@@ -160,7 +160,7 @@ func TestPlanUnknownMemoryLeavesHeapDefault(t *testing.T) {
 func TestPlanHeapFloor(t *testing.T) {
 	t.Parallel()
 	b := Plan(Probe{MemTotal: 100 * MiB}, Overrides{})
-	assert.Equal(t, minHeap, b.GOMEMLIMIT, "heap must never drop below the runtime floor")
+	assert.Equal(t, MinHeapLimit, b.GOMEMLIMIT, "heap must never drop below the runtime floor")
 }
 
 func TestPlanOverrides(t *testing.T) {
@@ -200,7 +200,9 @@ func TestPlanCgroupWins(t *testing.T) {
 	t.Parallel()
 	b := Plan(Probe{MemTotal: 32 * GiB, CgroupLimit: 1 * GiB}, Overrides{})
 	assert.Equal(t, TierTiny, b.Tier)
-	assert.Equal(t, 1*GiB*45/100, b.GOMEMLIMIT)
+	// cgroup tier is 80% of the ceiling (429.5 MiB), tighter than 45% of the
+	// 32 GiB physical host capped at 1 GiB.
+	assert.Equal(t, 1*GiB*80/100, b.GOMEMLIMIT)
 }
 
 // TestPlanSQLiteCacheStaysMinority encodes the guardrail from #1230: the total
@@ -261,4 +263,38 @@ func TestReadLimitFileUnlimitedSentinels(t *testing.T) {
 	v1unlimited := filepath.Join(dir, "unlimited")
 	require.NoError(t, os.WriteFile(v1unlimited, []byte("9223372036854771712\n"), 0o600))
 	assert.Zero(t, readLimitFile(v1unlimited, true), "v1 unlimited sentinel must read as absent")
+}
+
+// TestComputeHeapLimitParity pins the heuristic to the values the previous
+// memlimit implementation produced, so wiring memlimit to this package is a
+// pure refactor rather than a silent budget change.
+func TestComputeHeapLimitParity(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		mem      int64
+		cgroup   int64
+		override int64
+		params   HeapParams
+		want     int64
+	}{
+		{"override wins", 4 * GiB, 2 * GiB, 512 * MiB, HeapParams{}, 512 * MiB},
+		{"512 MiB board", 512 * MiB, 0, 0, HeapParams{}, 512 * MiB * 45 / 100},
+		{"1 GiB board", 1 * GiB, 0, 0, HeapParams{}, 1 * GiB * 45 / 100},
+		{"4 GiB board capped", 4 * GiB, 0, 0, HeapParams{}, 1 * GiB},
+		{"16 GiB server capped", 16 * GiB, 0, 0, HeapParams{}, 1 * GiB},
+		{"unknown leaves default", 0, 0, 0, HeapParams{}, 0},
+		{"cgroup 80 percent", 8 * GiB, 512 * MiB, 0, HeapParams{}, 512 * MiB * 8 / 10},
+		{"cgroup looser than physical", 1 * GiB, 8 * GiB, 0, HeapParams{}, 1 * GiB * 45 / 100},
+		{"small cgroup stays above floor", 4 * GiB, 128 * MiB, 0, HeapParams{}, 128 * MiB * 8 / 10},
+		{"tiny cgroup hits floor", 4 * GiB, 64 * MiB, 0, HeapParams{}, MinHeapLimit},
+		{"custom params physical", 4 * GiB, 0, 0, HeapParams{PhysicalPercent: 30, CapBytes: 256 * MiB, CgroupPercent: 60}, 256 * MiB},
+		{"custom params cgroup", 4 * GiB, 384 * MiB, 0, HeapParams{PhysicalPercent: 30, CapBytes: 256 * MiB, CgroupPercent: 60}, 384 * MiB * 6 / 10},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ComputeHeapLimit(tc.mem, tc.cgroup, tc.override, tc.params))
+		})
+	}
 }

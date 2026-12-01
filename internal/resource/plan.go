@@ -6,10 +6,76 @@ const (
 	GiB int64 = 1 << 30
 )
 
+// MinHeapLimit is the floor below which the Go runtime itself (stacks,
+// goroutine-local buffers, a dozen recorder metadata structures) would thrash.
+const MinHeapLimit int64 = 64 * MiB
+
+// HeapParams carries the operator-tunable knobs of the automatic GOMEMLIMIT
+// heuristic. Zero fields mean the documented defaults (45 / 1 GiB / 80).
+type HeapParams struct {
+	// PhysicalPercent is the share of physical RAM the heap may target.
+	PhysicalPercent int
+	// CapBytes caps the physical tier on big hosts.
+	CapBytes int64
+	// CgroupPercent is the share taken from a cgroup memory ceiling.
+	CgroupPercent int
+}
+
+func (p HeapParams) withDefaults() HeapParams {
+	if p.PhysicalPercent <= 0 {
+		p.PhysicalPercent = 45
+	}
+	if p.CapBytes <= 0 {
+		p.CapBytes = 1 << 30
+	}
+	if p.CgroupPercent <= 0 {
+		p.CgroupPercent = 80
+	}
+	return p
+}
+
+// ComputeHeapLimit is the single implementation of the GOMEMLIMIT heuristic
+// (#756). It deliberately stays tier-independent: the heap must remain a
+// minority tenant on every device class so the page cache keeps recording I/O
+// cheap. Tier-specific heaps would trade that away for a larger GC headroom
+// no NVR workload has asked for.
+//
+//   - override > 0 wins (explicit operator intent);
+//   - otherwise the tightest of CgroupPercent% of the cgroup limit and
+//     min(PhysicalPercent% of RAM, CapBytes);
+//   - 0 when nothing is known (caller leaves the Go default untouched).
+//
+// A cgroup "limit" far above physical RAM (the v1 unlimited sentinel leaking
+// through on misconfigured hosts) is ignored by the min().
+func ComputeHeapLimit(memTotal, cgroupLimit, override int64, p HeapParams) int64 {
+	if override > 0 {
+		return max(override, MinHeapLimit)
+	}
+	p = p.withDefaults()
+	var candidates []int64
+	if cgroupLimit > 0 {
+		candidates = append(candidates, cgroupLimit*int64(p.CgroupPercent)/100)
+	}
+	if memTotal > 0 {
+		candidates = append(candidates, min(memTotal*int64(p.PhysicalPercent)/100, p.CapBytes))
+	}
+	if len(candidates) == 0 {
+		return 0
+	}
+	limit := candidates[0]
+	for _, c := range candidates[1:] {
+		limit = min(limit, c)
+	}
+	if limit < MinHeapLimit {
+		return MinHeapLimit
+	}
+	return limit
+}
+
 // Overrides lets an operator pin any single value. Zero means "use the plan".
-// Tier forces a whole row (NVR_RESOURCE_TIER / resources.tier); the memory
-// derived values are still computed from the real host, so forcing "large" on
-// a 1 GiB box raises concurrency but never invents RAM.
+// Tier forces a whole row (NVR_RESOURCE_TIER / resources.tier); the heap is
+// still computed from the real host, so forcing "large" on a 1 GiB box raises
+// concurrency but never invents RAM.
 type Overrides struct {
 	Tier                Tier
 	GOMEMLIMIT          int64
@@ -35,25 +101,8 @@ type Budget struct {
 	IOBudgetBytesPerSec int64
 }
 
-// heapCap is the ceiling for the Go heap per tier. It intentionally stops
-// well short of total RAM: the page cache is what makes recording I/O cheap,
-// so the heap must stay a minority tenant.
-func heapCap(t Tier) int64 {
-	switch t {
-	case TierTiny:
-		return 512 * MiB
-	case TierSmall, TierNormal:
-		return 1 * GiB
-	default:
-		return 2 * GiB
-	}
-}
-
-// minHeap matches internal/memlimit: below this the runtime itself thrashes.
-const minHeap int64 = 64 * MiB
-
-// baseBudget is the static part of the table. Memory-derived fields
-// (GOMEMLIMIT) and overrides are applied by Plan.
+// baseBudget is the static part of the table; memory-derived fields and
+// overrides are applied by Plan.
 func baseBudget(t Tier) Budget {
 	switch t {
 	case TierTiny:
@@ -96,21 +145,6 @@ func baseBudget(t Tier) Budget {
 	}
 }
 
-// heapFor applies the 45% rule then clamps into [minHeap, heapCap(tier)].
-func heapFor(mem int64, t Tier) int64 {
-	if mem <= 0 {
-		return 0
-	}
-	v := mem * 45 / 100
-	if v > heapCap(t) {
-		v = heapCap(t)
-	}
-	if v < minHeap {
-		v = minHeap
-	}
-	return v
-}
-
 // Plan resolves the budget for one probe. It is pure: same inputs, same
 // output, no I/O. Callers apply the result once at startup (and may re-plan
 // on a manual tier change) — never per request.
@@ -120,7 +154,7 @@ func Plan(p Probe, o Overrides) Budget {
 		t = Classify(p)
 	}
 	b := baseBudget(t)
-	b.GOMEMLIMIT = heapFor(EffectiveMemory(p), t)
+	b.GOMEMLIMIT = ComputeHeapLimit(p.MemTotal, p.CgroupLimit, 0, HeapParams{})
 
 	if o.GOMEMLIMIT > 0 {
 		b.GOMEMLIMIT = o.GOMEMLIMIT
