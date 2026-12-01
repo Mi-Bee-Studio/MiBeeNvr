@@ -368,6 +368,9 @@ func (h *Handler) Routes() http.Handler {
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)
+		// Support bundle: counts/versions/redacted summary, safe to attach to a
+		// public issue by design (#1224).
+		r.Get("/api/diagnostics/bundle", h.handleDiagnosticsBundle)
 		r.Get("/api/health/cameras", h.handleHealthCameras)
 		// Event SSE — full-bus topics (motion/AI events, file paths) are not
 		// for unauthenticated listeners; browsers pass ?token=, integrations

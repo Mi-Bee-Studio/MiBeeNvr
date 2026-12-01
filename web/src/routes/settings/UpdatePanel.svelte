@@ -8,6 +8,7 @@
     getUpdateHistory,
     getSettings,
     updateSettings,
+    downloadDiagnosticsBundle,
   } from '$lib/api';
   import type { UpdateStatus, UpdateApplyStatus, UpdateHistoryEntry } from '$lib/api';
   import { t } from '$lib/i18n';
@@ -23,12 +24,32 @@
     Download,
     History,
     Loader2,
+    FileDown,
   } from 'lucide-svelte';
 
   let status = $state<UpdateStatus | null>(null);
   let loading = $state(true);
   let checking = $state(false);
   let error = $state('');
+  let diagBusy = $state(false);
+
+  async function downloadDiagnostics() {
+    diagBusy = true;
+    try {
+      const blob = await downloadDiagnosticsBundle();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mibee-nvr-diag-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.zip';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(t('about.diagnosticsDownloaded'), 'success');
+    } catch {
+      showToast(t('about.diagnosticsFailed'), 'error');
+    } finally {
+      diagBusy = false;
+    }
+  }
 
   // Upgrade execution (#648). The apply state survives the mid-upgrade process
   // restart — it is polled from the backend's lifecycle files, never held here.
@@ -406,6 +427,23 @@
         </div>
       </div>
     {/if}
+
+    <!-- Support bundle (#1224): redacted, safe to publish -->
+    <div class="flex flex-wrap items-center gap-3 pt-3 border-t th-border">
+      <button
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium th-bg-secondary th-text-primary hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+        onclick={downloadDiagnostics}
+        disabled={diagBusy}
+      >
+        {#if diagBusy}
+          <Loader2 size={16} class="animate-spin" />
+        {:else}
+          <FileDown size={16} />
+        {/if}
+        {t('about.downloadDiagnostics')}
+      </button>
+      <span class="text-xs th-text-secondary">{t('about.downloadDiagnosticsHint')}</span>
+    </div>
 
     <!-- Check button -->
     <div class="flex justify-end">
