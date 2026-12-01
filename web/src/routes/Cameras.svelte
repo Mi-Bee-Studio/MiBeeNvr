@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listCameras, deleteCamera, startCamera, stopCamera, updateCamera, xiaomiDevices, listProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, getHealthStatus, getTranscodingStatus, getTranscodingSettings, getTranscodingCheck, getCameraRecordingStats, rediscoverCamera, activateCamera, appendAuthToken, ApiRequestError, API_BASE, listCameraGroups, createCameraGroup, renameCameraGroup, deleteCameraGroup, setCameraGroupsOrder } from '$lib/api';
-  import type { Camera, XiaomiDevice, ProtocolInfo, CameraHealth, HealthStatusResponse } from '$lib/api';
+  import { listCameras, deleteCamera, startCamera, stopCamera, updateCamera, xiaomiDevices, listProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, getHealthStatus, getTranscodingStatus, getTranscodingSettings, getTranscodingCheck, getCameraRecordingStats, rediscoverCamera, activateCamera, appendAuthToken, ApiRequestError, API_BASE, listCameraGroups, createCameraGroup, renameCameraGroup, deleteCameraGroup, setCameraGroupsOrder, batchCameras, getCameraBatchJob } from '$lib/api';
+  import type { Camera, XiaomiDevice, ProtocolInfo, CameraHealth, HealthStatusResponse, CameraBatchJob } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
@@ -100,6 +100,14 @@
   let deleteGroupConfirm = $state<string | null>(null);
   // Drag & drop: which section a device is currently dragged over ('' = ungrouped).
   let dragOverGroup = $state<string | null>(null);
+  // Batch selection (#1225): per-card checkboxes + toolbar; execution is a
+  // server-side job polled here so a slow camera never blocks the UI.
+  let selectedIds = $state<Set<string>>(new Set());
+  let batchAction = $state('recording_off');
+  let batchConfirm = $state(false);
+  let batchRunning = $state(false);
+  let batchProgress = $state('');
+  const selectedCount = $derived(selectedIds.size);
 
   function setCollapsedGroups(next: Set<string>): void {
     collapsedGroups = next;
@@ -368,6 +376,63 @@
     } finally {
       archiveConfirmStatsLoading = false;
     }
+  }
+
+  function toggleSelected(id: string): void {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds = next;
+  }
+
+  function clearSelection(): void {
+    selectedIds = new Set();
+    batchProgress = '';
+  }
+
+  function selectAllVisible(): void {
+    selectedIds = new Set(groupedSections.flatMap((g) => g.cameras.map((c) => c.id)));
+  }
+
+  async function executeBatch(): Promise<void> {
+    if (batchRunning || selectedIds.size === 0) return;
+    batchRunning = true;
+    batchProgress = '';
+    try {
+      const res = await batchCameras(batchAction, [...selectedIds]);
+      batchProgress = t('cameras.batch.started', { n: res.accepted.length });
+      if (res.rejected.length > 0) {
+        showToast(t('cameras.batch.rejected', { n: res.rejected.length }), 'warning');
+      }
+      if (res.accepted.length > 0) {
+        let job: CameraBatchJob | null = null;
+        const deadline = Date.now() + 120_000;
+        while (Date.now() < deadline) {
+          job = await getCameraBatchJob(res.job_id);
+          batchProgress = t('cameras.batch.progress', { done: job.done, total: job.total });
+          if (job.complete) break;
+          await new Promise((r) => setTimeout(r, 800));
+        }
+        const failed = job?.items.filter((i) => i.status === 'failed').length ?? 0;
+        const skipped = job?.items.filter((i) => i.status === 'skipped').length ?? 0;
+        const ok = (job?.total ?? 0) - failed - skipped;
+        showToast(t('cameras.batch.done', { ok, failed, skipped }), failed > 0 ? 'warning' : 'success');
+      }
+      clearSelection();
+      await loadCameras();
+    } catch (e) {
+      showToast(String(e), 'error');
+    } finally {
+      batchRunning = false;
+    }
+  }
+
+  function confirmBatch(): void {
+    if (batchAction === 'archive') {
+      batchConfirm = true;
+      return;
+    }
+    void executeBatch();
   }
 
   async function loadCameras() {
@@ -697,6 +762,30 @@
     <!-- Tab Bar -->
     <Tab tabs={tabItems} {activeTab} onchange={(id) => activeTab = id} />
 
+    <!-- Batch toolbar (#1225) -->
+    {#if selectedCount > 0}
+      <div class="card border th-border p-3 mt-4 flex flex-wrap items-center gap-2">
+        <span class="text-sm font-medium">{t('cameras.batch.selected', { n: selectedCount })}</span>
+        <select class="input input-sm" bind:value={batchAction} disabled={batchRunning}>
+          <option value="enable">{t('cameras.batch.actionEnable')}</option>
+          <option value="disable">{t('cameras.batch.actionDisable')}</option>
+          <option value="recording_on">{t('cameras.batch.actionRecordingOn')}</option>
+          <option value="recording_off">{t('cameras.batch.actionRecordingOff')}</option>
+          <option value="archive">{t('cameras.batch.actionArchive')}</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick={selectAllVisible} disabled={batchRunning}>
+          {t('cameras.batch.selectAll')}
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick={clearSelection} disabled={batchRunning}>
+          {t('cameras.batch.clear')}
+        </button>
+        <button class="btn btn-primary btn-sm" onclick={confirmBatch} disabled={batchRunning}>
+          {batchRunning ? t('cameras.batch.running') : t('cameras.batch.run')}
+        </button>
+        {#if batchProgress}<span class="text-xs th-text-muted">{batchProgress}</span>{/if}
+      </div>
+    {/if}
+
     <!-- Error -->
     {#if error}
       <div class="card border th-border-danger p-8 text-center mt-6">
@@ -940,6 +1029,15 @@
                   {:else}
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
+                        <div class="relative">
+                          <label class="absolute top-2 left-2 z-20 cursor-pointer rounded bg-black/30 p-1">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(camera.id)}
+                              onchange={() => toggleSelected(camera.id)}
+                              aria-label={t('cameras.batch.selectOne')}
+                            />
+                          </label>
                         <CameraCard
                           {camera}
                           {protocolsMap}
@@ -954,6 +1052,7 @@
                           onactivate={handleActivateCamera}
                           onsaveName={handleSaveName}
                         />
+                        </div>
                         <!-- Inline Edit Form for this camera -->
                         {#if editingCamera && editingCamera.id === camera.id}
                           <div class="col-span-1 sm:col-span-2 lg:col-span-3 animate-slide-down">

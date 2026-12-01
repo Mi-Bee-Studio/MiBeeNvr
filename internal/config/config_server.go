@@ -24,6 +24,9 @@ type ServerConfig struct {
 	// works (browsers will warn). See deploy/AGENTS.md.
 	CertFile string `yaml:"cert_file"`
 	KeyFile  string `yaml:"key_file"`
+	// BatchConcurrency caps simultaneous camera batch operations (#1225).
+	// Default 2: relaunching many recorders at once is a real load spike.
+	BatchConcurrency int `yaml:"batch_concurrency"`
 	// DeviceID is a stable per-install identity (UUIDv4). Generated on first
 	// load and persisted so it survives restarts and IP changes (#330).
 	// Exposed via GET /api/health for LAN clients that anchor on an ID
