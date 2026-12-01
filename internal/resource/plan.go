@@ -91,14 +91,14 @@ type Overrides struct {
 // consumer, and consumers must not apply values of zero (0 = "leave the
 // subsystem default alone").
 type Budget struct {
-	Tier                Tier
-	GOMEMLIMIT          int64
-	SQLiteCacheMB       int
-	ReadPool            int
-	MergeBufferBytes    int64
-	GOPBufferBytes      int64
-	HLSMaxStreams       int
-	IOBudgetBytesPerSec int64
+	Tier                Tier  `json:"tier"`
+	GOMEMLIMIT          int64 `json:"gomemlimit"`
+	SQLiteCacheMB       int   `json:"sqlite_cache_mb"`
+	ReadPool            int   `json:"read_pool"`
+	MergeBufferBytes    int64 `json:"merge_buffer_bytes"`
+	GOPBufferBytes      int64 `json:"gop_buffer_bytes"`
+	HLSMaxStreams       int   `json:"hls_max_streams"`
+	IOBudgetBytesPerSec int64 `json:"io_budget_bytes_per_sec"`
 }
 
 // baseBudget is the static part of the table; memory-derived fields and

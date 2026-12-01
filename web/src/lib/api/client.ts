@@ -634,6 +634,38 @@ export async function getSystemStats(signal?: AbortSignal): Promise<SystemStats>
   return apiRequest<SystemStats>('/stats/system', { signal });
 }
 
+// Resource budget snapshot (#1221/#1230): the tier this host resolved to, why,
+// and the numbers storage/merge/HLS received at startup.
+export interface ResourceBudget {
+  tier: string;
+  gomemlimit: number;
+  sqlite_cache_mb: number;
+  read_pool: number;
+  merge_buffer_bytes: number;
+  gop_buffer_bytes: number;
+  hls_max_streams: number;
+  io_budget_bytes_per_sec: number;
+}
+
+export interface ResourceProbe {
+  mem_total: number;
+  mem_available: number;
+  swap_total: number;
+  cgroup_limit: number;
+  cpus: number;
+}
+
+export interface ResourceReport {
+  tier: string;
+  source: string;
+  budget: ResourceBudget;
+  probe: ResourceProbe;
+}
+
+export async function getSystemResources(signal?: AbortSignal): Promise<ResourceReport> {
+  return apiRequest<ResourceReport>('/system/resources', { signal });
+}
+
 // Setup response
 export interface SetupResponse {
   status: string;

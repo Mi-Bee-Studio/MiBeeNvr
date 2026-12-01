@@ -278,7 +278,12 @@ cleanup:
 # tighter — so the Go heap leaves room for the page cache recording I/O
 # depends on. The native GOMEMLIMIT env var always wins over everything.
 # Defaults need no configuration; every knob is operator-tunable.
-#memory:
+## Resource tier override (#1221/#1230): empty = auto-detect from the host.
+# tiny | small | normal | large; NVR_RESOURCE_TIER wins over this value.
+resources:
+  tier: ""
+
+memory:
 #  # soft_limit_bytes: 0          # Explicit GOMEMLIMIT override (0 = auto heuristic; min 64MiB)
 #  # disable_auto_limit: false    # Restore the Go runtime default (no GOMEMLIMIT)
 #  # auto_physical_percent: 45    # Share of physical RAM for the heap tier (default 45)

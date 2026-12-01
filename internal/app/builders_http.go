@@ -11,6 +11,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/gb28181"
 	authmw "github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onboarding"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/resource"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/snapshot"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/upload"
@@ -51,6 +53,11 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	cloudProxy := api.NewLocalXiaomiAuth(cfg)
 	auditLog := audit.New(db, audit.DefaultRetention)
 	api.SetAuditLogger(auditLog)
+	// Resource budget snapshot (#1221/#1230): computed once from the live
+	// probe plus env/config overrides and exposed read-only.
+	api.SetResourceReport(func() resource.Report {
+		return resource.BuildReport(resource.ReadProbe(), os.Getenv(resource.EnvTier), cfg.Resources.Tier)
+	})
 	handler := api.NewHandler(db, store, authMW, cfg, camMgr, hlsMgr, configPath, deps.mergeMgr, cloudProxy, deps.mergeScheduler, deps.gb28181DevMgr, deps.gb28181SessionMgr, deps.timeSyncSvc)
 
 	// First-boot setup code (#879): printed to the terminal/log so the person

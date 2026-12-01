@@ -64,15 +64,15 @@ func TierFromString(s string) (Tier, bool) {
 // which every consumer must treat conservatively.
 type Probe struct {
 	// MemTotal is physical RAM in bytes (/proc/meminfo MemTotal).
-	MemTotal int64
+	MemTotal int64 `json:"mem_total"`
 	// MemAvailable is the kernel's best estimate of allocatable memory.
-	MemAvailable int64
+	MemAvailable int64 `json:"mem_available"`
 	// SwapTotal is configured swap in bytes (0 = no swap).
-	SwapTotal int64
+	SwapTotal int64 `json:"swap_total"`
 	// CgroupLimit is the container/cgroup memory ceiling in bytes (0 = none).
-	CgroupLimit int64
+	CgroupLimit int64 `json:"cgroup_limit"`
 	// CPUCores is the number of usable CPUs.
-	CPUCores int
+	CPUCores int `json:"cpus"`
 }
 
 // Path seams for tests.
