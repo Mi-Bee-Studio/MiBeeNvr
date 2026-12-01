@@ -84,7 +84,10 @@ jobs:
       # inside 200 MiB. Catches gross footprint regressions that unit tests
       # cannot see (per-camera buffers at boot, cache budgets ignoring the tier).
       - name: Idle RSS under the tiny tier
-        run: bash tests/tier-smoke.sh
+        run: |
+          pwd
+          ls -l tests/tier-smoke.sh
+          bash -x tests/tier-smoke.sh
 
   coverage:
     needs: test
