@@ -20,6 +20,9 @@ func applyConfigDefaults(cfg *Config) {
 		cfg.Timezone = "Local"
 	}
 	// Server
+	if cfg.Server.BatchConcurrency <= 0 {
+		cfg.Server.BatchConcurrency = 2
+	}
 	if strings.TrimSpace(cfg.Server.Listen) == "" {
 		cfg.Server.Listen = DefaultListenAddr
 	}

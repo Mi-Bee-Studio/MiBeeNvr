@@ -15,6 +15,8 @@ func camerasDeps(h *Handler) camerasapi.Deps {
 		Config:            h.config,
 		ConfigPath:        h.configPath,
 		Cam:               h.camMgr,
+		Store:             h.store,
+		BatchConcurrency:  h.config.Server.BatchConcurrency,
 		MergeScheduler:    h.mergeScheduler,
 		WS:                h.wsMgr,
 		EventBus:          h.eventBus,
