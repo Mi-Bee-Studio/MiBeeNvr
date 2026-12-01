@@ -7,6 +7,7 @@
   import { friendlyError } from '$lib/errors';
   import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
+  import { createPoll } from '$lib/poll';
   import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
@@ -579,8 +580,11 @@
       }
     } catch (e) { /* Transcoding may not be available */ }
 
-    const healthInterval = window.setInterval(() => loadHealth(), 30000);
-    return () => clearInterval(healthInterval);
+    // #1219: one scheduler for visibility/backoff; the list itself is also
+    // refreshed by the camera.* SSE subscription below, so this is a fallback.
+    const healthPoll = createPoll(loadHealth, { interval: 120_000, immediate: false });
+    healthPoll.start();
+    return () => healthPoll.stop();
   });
 
   // Live auto-discover notifications: when the backend's auto-discover service
@@ -593,6 +597,9 @@
     let reconnectTimer: ReturnType<typeof setTimeout>;
     function connect() {
       es = new EventSource(appendAuthToken(`${API_BASE}/events?filter=camera.`));
+      // Status changes arrive on the bus; update the row without waiting for
+      // the fallback poll (#1219).
+      es.addEventListener('camera.status', () => { void loadCameras(); });
       es.addEventListener('camera.added', (e: MessageEvent) => {
         try {
           const d = JSON.parse(e.data) as { name?: string; activation_state?: string };
