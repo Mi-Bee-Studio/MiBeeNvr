@@ -17,6 +17,8 @@ export {
   getSystemStats,
   getSystemResources,
   batchCameras,
+  getSetupGuide,
+  completeSetup,
   getCameraBatchJob,
   getTLSStatus,
   generateSelfSignedTLS,

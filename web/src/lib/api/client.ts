@@ -703,6 +703,25 @@ export async function batchCameras(
   });
 }
 
+// First-run wizard (#1231): host tier, fleet size, storage headroom and the
+// recommended defaults, plus a completion flag that survives logins.
+export interface SetupGuide {
+  completed: boolean;
+  environment: { tier: string; source: string; mem_total: number; heap_limit: number; cpus: number };
+  cameras: { count: number; sample_encoding: string };
+  storage: { root: string; free_bytes: number; total_bytes: number };
+  security: { https_enabled: boolean };
+  recommendation: { protocol: string; recording: boolean; reason: string };
+}
+
+export async function getSetupGuide(): Promise<SetupGuide> {
+  return apiRequest<SetupGuide>('/setup/guide');
+}
+
+export async function completeSetup(): Promise<{ completed: boolean }> {
+  return apiRequest('/setup/complete', { method: 'POST' });
+}
+
 export async function getCameraBatchJob(jobId: string): Promise<CameraBatchJob> {
   return apiRequest<CameraBatchJob>(`/cameras/batch/${encodeURIComponent(jobId)}`);
 }
