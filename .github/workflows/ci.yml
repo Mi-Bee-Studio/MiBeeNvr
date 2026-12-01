@@ -86,6 +86,15 @@ jobs:
       - name: Idle RSS under the tiny tier
         run: bash tests/tier-smoke.sh
 
+      - name: Build binary
+        run: go build -o /tmp/mibee-nvr ./cmd/mibee-nvr
+
+      # Boots the real binary with the tiny profile and asserts idle RSS stays
+      # inside 200 MiB. Catches gross footprint regressions that unit tests
+      # cannot see (per-camera buffers at boot, cache budgets ignoring the tier).
+      - name: Idle RSS under the tiny tier
+        run: bash tests/tier-smoke.sh
+
   coverage:
     needs: test
     runs-on: ubuntu-latest
