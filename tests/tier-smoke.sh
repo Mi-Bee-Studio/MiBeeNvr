@@ -40,15 +40,17 @@ for _ in $(seq 1 60); do
     break
   fi
   if ! kill -0 "$PID" 2>/dev/null; then
-    echo "NVR exited during startup:"
-    tail -40 "$DIR/nvr.log"
+    wait "$PID" 2>/dev/null
+    code=$?
+    echo "NVR exited during startup (exit=$code):"
+    tail -200 "$DIR/nvr.log"
     exit 1
   fi
   sleep 0.5
 done
 if [ -z "$ready" ]; then
   echo "NVR did not answer /api/health within 30s:"
-  tail -40 "$DIR/nvr.log"
+  tail -200 "$DIR/nvr.log"
   exit 1
 fi
 
