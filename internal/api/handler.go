@@ -346,6 +346,9 @@ func (h *Handler) Routes() http.Handler {
 		// their domains extract (handlers_license/_p2p/_update/_settings_rtsp).
 		r.Get("/api/version", h.handleVersion)
 		r.Get("/api/system/resources", h.handleSystemResources)
+		r.Get("/api/settings/tls", h.handleGetTLS)
+		r.Post("/api/settings/tls/selfsigned", h.handleGenerateSelfSignedTLS)
+		r.Get("/api/settings/tls/cert", h.handleDownloadTLS)
 		r.Get("/api/license", h.handleGetLicense)
 		r.Put("/api/license", h.handleInstallLicense)
 		r.Get("/api/settings/rtsp-output", h.handleGetRtspOutputSettings)

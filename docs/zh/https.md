@@ -35,6 +35,10 @@ Web 界面在 `http://<IP>:9090` 下能完整使用（录像、回放、HLS / FL
 
 浏览器早已忽略 `CN`，只看 `subjectAltName`（SAN）。**必须把访问用的 IP 和主机名都写进 SAN**，否则换一种访问方式就报 `ERR_CERT_COMMON_NAME_INVALID`。
 
+**v0.15 起可一键完成**：设置 → 常规 →「HTTPS（自签证书）」→「生成并启用」。系统自动收集本机所有网卡 IP、`localhost`、`127.0.0.1`、`::1` 写入 SAN，签发 ECDSA P-256、有效期 825 天的证书到数据目录 `tls/`，并把 `server.tls_listen` 设为 `:9443`；重启后生效。点「下载证书」得到 `mibee-nvr-ca.crt`，按 §9 安装为受信任根证书。证书已存在时不会静默覆盖，需显式点「重新生成证书」。
+
+下面的 openssl 步骤适用于旧版本或需要自定义 CN/SAN 的场景。
+
 ```bash
 sudo install -d -m 700 /var/lib/mibee-nvr/tls
 cd /var/lib/mibee-nvr/tls

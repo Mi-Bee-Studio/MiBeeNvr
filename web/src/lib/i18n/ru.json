@@ -2389,4 +2389,15 @@
   "resources.readPool": "Пул чтения",
   "resources.mergeBuffer": "Буфер объединения",
   "resources.unavailable": "Информация о ресурсах недоступна"
+,
+  "tls.title": "HTTPS (самоподписанный)",
+  "tls.hint": "HTTPS открывает WebCodecs, Service Worker и SharedArrayBuffer; в локальной сети без домена достаточно сертификата по IP.",
+  "tls.state": "Состояние",
+  "tls.enabled": "включён",
+  "tls.disabled": "выключен",
+  "tls.expires": "Действует до",
+  "tls.generate": "Создать и включить",
+  "tls.regenerate": "Пересоздать сертификат",
+  "tls.download": "Скачать сертификат",
+  "tls.restartRequired": "Сертификат записан; перезапустите для применения ({listen})"
 }
