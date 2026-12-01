@@ -78,6 +78,7 @@
 | [Backup & Restore](backup-restore.md) | Consistent config + recording-index export and cross-machine restore |
 | [Audit Log](audit.md) | Mutating-request audit trail with filters and CSV export |
 | [Weekly observability report](observability-loop.md) | Weekly metrics report, thresholds and the issue loop |
+| [Algorithm baseline](algorithm-baseline.md) | Benchmark snapshots, regression gate and quarterly candidates |
 | [Users & Roles](users-roles.md) | Multi-user accounts and the admin/operator/viewer matrix |
 | [Home Assistant](home-assistant.md) | HA camera/rest/sensor integration |
 | [WebDAV / FTP](webdav-ftp.md) | File access over WebDAV and FTP — comparison and quick setup |
