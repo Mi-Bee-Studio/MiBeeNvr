@@ -14,14 +14,14 @@ require (
 	github.com/bluenviron/gortsplib/v5 v5.7.0
 	github.com/bluenviron/mediacommon/v2 v2.10.0
 	github.com/datarhei/gosrt v0.13.0
-	github.com/eclipse/paho.mqtt.golang v1.5.1
-	github.com/emmansun/gmsm v0.45.1
-	github.com/fclairamb/ftpserverlib v0.32.4
+	github.com/eclipse/paho.mqtt.golang v1.5.2
+	github.com/emmansun/gmsm v0.45.4
+	github.com/fclairamb/ftpserverlib v0.34.0
 	github.com/ghettovoice/gosip v0.0.0-20260919124345-798b72cc95a2
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/klauspost/compress v1.20.3
+	github.com/klauspost/compress v1.20.5
 	github.com/mickeyzzc/gb28181-go v0.15.3
 	github.com/mickeyzzc/onvif-go/v2 v2.7.6
 	github.com/pion/dtls/v3 v3.1.16
@@ -42,9 +42,9 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.uber.org/goleak v1.3.0
-	golang.org/x/crypto v0.58.0
-	golang.org/x/mod v0.42.0
-	golang.org/x/net v0.62.0
+	golang.org/x/crypto v0.59.0
+	golang.org/x/mod v0.43.0
+	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -106,8 +106,8 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/term v0.47.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
