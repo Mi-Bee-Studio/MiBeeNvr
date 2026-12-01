@@ -45,6 +45,9 @@ export class WasmH265Decoder {
   private _initialized = false;
   private _width = 0;
   private _height = 0;
+  // Reused across frames: a 1440p RGBA frame is ~14 MB and allocating one per
+  // decoded frame was a measurable GC source in the worker (#1226).
+  private _rgbaBuffer: Uint8ClampedArray | null = null;
 
   // ── Throughput & integrity degradation ──────────────────────────────
   // wasm H.265 on weak CPUs decodes high resolutions at a small fraction of
@@ -118,9 +121,7 @@ export class WasmH265Decoder {
     if (this._lastPts > 0 && pts > this._lastPts) {
       const interval = (pts - this._lastPts) / 90;
       if (interval > 1 && interval < 10000) {
-        this._frameIntervalMs = this._frameIntervalMs
-          ? this._frameIntervalMs * 0.9 + interval * 0.1
-          : interval;
+        this._frameIntervalMs = this._frameIntervalMs ? this._frameIntervalMs * 0.9 + interval * 0.1 : interval;
       }
     }
     this._lastPts = pts;
@@ -135,7 +136,6 @@ export class WasmH265Decoder {
   }
 
   private _decodePushed(nalus: Uint8Array[], pts: number): VideoFrame | WasmFrame | null {
-
     // Push each NAL unit. pushNal() expects ONE NAL WITHOUT a start code — the
     // decoder treats the whole buffer as a single NAL payload (whereas pushData()
     // expects a raw bytestream WITH start codes and splits NALs itself). The WS
@@ -244,9 +244,20 @@ export class WasmH265Decoder {
         const v = image.getImagePlane(2);
         // Plane strides: libde265 may pad rows beyond width; reading with
         // tight strides on padded planes skews or corrupts the image.
+        const need = this._width * this._height * 4;
+        if (!this._rgbaBuffer || this._rgbaBuffer.length !== need) {
+          this._rgbaBuffer = new Uint8ClampedArray(need);
+        }
         const rgba = yuv420ToRgba(
-          y.bytes, u.bytes, v.bytes, this._width, this._height,
-          y.stride || this._width, u.stride || (this._width >> 1), v.stride || (this._width >> 1),
+          y.bytes,
+          u.bytes,
+          v.bytes,
+          this._width,
+          this._height,
+          y.stride || this._width,
+          u.stride || this._width >> 1,
+          v.stride || this._width >> 1,
+          this._rgbaBuffer,
         );
         if (typeof VideoFrame !== 'undefined') {
           // WebCodecs available (HTTPS/localhost): wrap in a synthetic VideoFrame
