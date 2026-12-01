@@ -24,7 +24,8 @@
     listRecordings,
     getCamera,
   } from '$lib/api';
-  import { AlertTriangle, RefreshCw, Clapperboard, Hourglass, Download, Trash2, ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import ClipShareDialog from '$lib/components/ClipShareDialog.svelte';
+  import { AlertTriangle, RefreshCw, Clapperboard, Hourglass, Download, Trash2, ChevronLeft, ChevronRight, Scissors } from 'lucide-svelte';
   import { parseServerDate, formatFileSize } from '$lib/format';
   import { parseTimelineMap, wallToFileSec } from '$lib/timeline-map';
   import ThermalHistoryChart from '$lib/components/ThermalHistoryChart.svelte';
@@ -46,6 +47,7 @@
   let error = $state('');
   let loadErrorType = $state<'generic' | 'not_found'>('generic');
   let deleteConfirm = $state(false);
+  let showClipShare = $state(false);
   let isTransitioning = $state(false);
   // Guards against out-of-order in-place loads: only the latest loadRecording
   // call may write `recording` / clear the transitioning overlay.
@@ -627,7 +629,12 @@
         {#if currentViewDay}
           <div class="flex items-center justify-between gap-2 flex-wrap">
             {#if dayMerge && recording}
-              <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
+              {#if recording}
+              <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (showClipShare = true)}>
+                <Scissors size={14} /> {t('clip.button')}
+              </button>
+            {/if}
+            <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
                 <button
                   type="button"
                   class="btn btn-sm {!tlMode ? 'btn-primary' : 'btn-ghost'} flex items-center gap-1"

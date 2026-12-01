@@ -2439,4 +2439,17 @@
   "setup.wizard.skip": "Skip",
   "setup.wizard.next": "Next",
   "setup.wizard.finish": "Start using it"
+,
+  "clip.button": "Clip & share",
+  "clip.title": "Create a share link",
+  "clip.start": "Start",
+  "clip.end": "End",
+  "clip.hint": "Pure-Go remux, no re-encoding; the start snaps back to the nearest keyframe.",
+  "clip.generate": "Create clip",
+  "clip.working": "Rendering…",
+  "clip.result": "{dur}s · {size} MB",
+  "clip.expiry": "The link stays valid for 24 hours and needs no login.",
+  "clip.ready": "Clip ready — copy the link",
+  "clip.failed": "Clip rendering failed",
+  "clip.badRange": "End must be after start"
 }

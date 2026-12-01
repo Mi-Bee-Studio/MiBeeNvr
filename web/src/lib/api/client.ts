@@ -722,6 +722,47 @@ export async function completeSetup(): Promise<{ completed: boolean }> {
   return apiRequest('/setup/complete', { method: 'POST' });
 }
 
+// Share clips (#1218): cut a segment (pure-Go remux) and mint an expiring link.
+export interface ClipInfo {
+  id: string;
+  recording_id: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  start_ms: number;
+  end_ms: number;
+  actual_start_ms: number;
+  duration_ms: number;
+  size_bytes: number;
+  error?: string;
+}
+
+export async function createClip(
+  recordingId: string,
+  startMs: number,
+  endMs: number,
+): Promise<{ clip_id: string; status: string }> {
+  return apiRequest('/clips', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recording_id: recordingId, start_ms: startMs, end_ms: endMs }),
+  });
+}
+
+export async function getClip(clipId: string): Promise<ClipInfo> {
+  return apiRequest<ClipInfo>(`/clips/${encodeURIComponent(clipId)}`);
+}
+
+export async function shareClip(
+  clipId: string,
+  ttlSeconds: number,
+  maxDownloads: number,
+): Promise<{ token: string; url: string; expires_at: string }> {
+  return apiRequest(`/clips/${encodeURIComponent(clipId)}/share`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ttl_seconds: ttlSeconds, max_downloads: maxDownloads }),
+  });
+}
+
 export async function getCameraBatchJob(jobId: string): Promise<CameraBatchJob> {
   return apiRequest<CameraBatchJob>(`/cameras/batch/${encodeURIComponent(jobId)}`);
 }
