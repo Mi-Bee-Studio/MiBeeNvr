@@ -484,6 +484,7 @@ server {
 - **内存限制**：在 `deploy/mibee-nvr.service` 中取消注释 `MemoryMax=512M`，防止 OOM。
 - **存储**：使用外接 USB 硬盘（ext4）存储录像。SD 卡在持续写入场景下会快速磨损。
 - **摄像头数量**：建议同时录制不超过 2-3 路 H.264/H.265 流，具体取决于分辨率和码率。
+- **自动档位（新增）**：启动时会按「物理内存与 cgroup 上限取小」自动选择 tiny（≤1 GiB）/ small（≤2 GiB）/ normal（≤8 GiB）/ large 四档，并据此设置 SQLite 每连接页缓存与读连接池（tiny 8 MB × 4 连接，normal 32 MB × 5）。日志中会有 `resource budget applied to storage` 一行。需要强制保守档位（例如小内存虚拟机做验证）时设置环境变量 `NVR_RESOURCE_TIER=tiny`（systemd 用 `Environment=`，Docker 用 `-e NVR_RESOURCE_TIER=tiny`）。
 
 ## NAS / 大内存设备优化（tmpfs 缓冲）
 

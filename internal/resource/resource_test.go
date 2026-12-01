@@ -93,7 +93,7 @@ func TestPlanPerTier(t *testing.T) {
 				Tier:             TierTiny,
 				GOMEMLIMIT:       1 * GiB * 45 / 100,
 				SQLiteCacheMB:    8,
-				ReadPool:         2,
+				ReadPool:         4,
 				MergeBufferBytes: 1 * MiB,
 				GOPBufferBytes:   16 * MiB,
 				HLSMaxStreams:    2,
@@ -119,7 +119,7 @@ func TestPlanPerTier(t *testing.T) {
 				Tier:             TierNormal,
 				GOMEMLIMIT:       1 * GiB, // 45% would be 1.8 GiB, cap is 1 GiB
 				SQLiteCacheMB:    32,
-				ReadPool:         4,
+				ReadPool:         5,
 				MergeBufferBytes: 4 * MiB,
 				GOPBufferBytes:   32 * MiB,
 				HLSMaxStreams:    6,
@@ -297,4 +297,19 @@ func TestComputeHeapLimitParity(t *testing.T) {
 			assert.Equal(t, tc.want, ComputeHeapLimit(tc.mem, tc.cgroup, tc.override, tc.params))
 		})
 	}
+}
+
+func TestTierFromEnv(t *testing.T) {
+	t.Setenv(EnvTier, "tiny")
+	tier, ok := TierFromEnv()
+	assert.True(t, ok)
+	assert.Equal(t, TierTiny, tier)
+
+	t.Setenv(EnvTier, "nonsense")
+	_, ok = TierFromEnv()
+	assert.False(t, ok, "unknown values must fall back to auto")
+
+	t.Setenv(EnvTier, "")
+	_, ok = TierFromEnv()
+	assert.False(t, ok)
 }
