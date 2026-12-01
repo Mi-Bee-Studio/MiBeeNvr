@@ -474,6 +474,8 @@ server {
 }
 ```
 
+> Full guide (built-in TLS, self-signed certificates and client trust, the mandatory WebSocket / SSE / upload parameters, the port and protocol matrix, troubleshooting): see [HTTPS Deployment](https.md).
+
 ## Low-Memory Device Notes (e.g. RPi 3B)
 
 The Raspberry Pi 3B has 905MB RAM. For stable operation:
