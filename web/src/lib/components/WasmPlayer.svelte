@@ -292,6 +292,32 @@ let webgpuRenderer: WebGPURenderer | null = null;
   // Dedicated offscreen 2D canvas for WASM frame rendering (see renderWasmFrame).
   let wasm2dCanvas: HTMLCanvasElement | null = null;
 
+  // Frames are coalesced to one per display refresh (#1226): when the decoder
+  // bursts (backlog drain, seek) only the newest frame is worth drawing, and a
+  // 1440p putImageData+drawImage is expensive enough to fall behind.
+  let pendingWasmFrame: { rgba: Uint8Array; width: number; height: number } | null = null;
+  let wasmRaf = 0;
+
+  function queueWasmFrame(frame: { rgba: Uint8Array; width: number; height: number }) {
+    pendingWasmFrame = frame;
+    if (!wasmRaf) {
+      wasmRaf = requestAnimationFrame(() => {
+        wasmRaf = 0;
+        const next = pendingWasmFrame;
+        pendingWasmFrame = null;
+        if (next) renderWasmFrame(next);
+      });
+    }
+  }
+
+  function cancelWasmFrame() {
+    if (wasmRaf) {
+      cancelAnimationFrame(wasmRaf);
+      wasmRaf = 0;
+    }
+    pendingWasmFrame = null;
+  }
+
 function handleWebGpuLost() {
   if (!webgpuRenderer) return;
   webgpuRenderer.destroy();
@@ -344,7 +370,7 @@ function handleWebGpuLost() {
         } else if (msg.type === 'wasm-frame' && msg.data) {
           // HTTP H.265 path: raw RGBA from libde265 WASM (no VideoFrame).
           cm?.resetDecodeStallCount();
-          renderWasmFrame(msg.data);
+          queueWasmFrame(msg.data);
           if (streamState !== 'playing') {
             updateState('playing');
           }
@@ -789,7 +815,7 @@ function handleWebGpuLost() {
 
   // ─── Cleanup ───────────────────────────────────────────────────────────
 
-onDestroy(() => {
+onDestroy(cancelWasmFrame); onDestroy(() => {
     destroyed = true;
     if (freezeClearTimer) { clearTimeout(freezeClearTimer); freezeClearTimer = null; }
     if (decodeErrorTimer) { clearTimeout(decodeErrorTimer); decodeErrorTimer = null; }
