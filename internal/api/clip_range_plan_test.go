@@ -25,7 +25,7 @@ func TestPlanRecordingSpansSkipsNonOverlappingRows(t *testing.T) {
 
 	recs := make([]model.Recording, 0, 200)
 	old := start.Add(-20 * time.Hour)
-	for i := 0; i < 199; i++ {
+	for i := range 199 {
 		recs = append(recs, model.Recording{
 			ID:        "old",
 			FilePath:  "/old.mp4",
