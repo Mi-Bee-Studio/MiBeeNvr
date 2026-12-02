@@ -433,6 +433,7 @@
   }
 
   let pollWasSuspended = false;
+  let refreshInterval = 0;
   $effect(() => {
     const suspended = isRouteSuspended('dashboard');
     if (suspended) {
