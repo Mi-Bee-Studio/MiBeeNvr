@@ -185,8 +185,8 @@ func CutSegments(ctx context.Context, outPath string, parts []Part) (Result, err
 		// longer wall window than the mdat covers); clamp the requested end to
 		// the file's own duration instead of failing the whole clip (#1277 M5).
 		partEnd := p.End
-		if info.TotalDuration > 0 && partEnd > info.TotalDuration {
-			partEnd = info.TotalDuration
+		if total := fileDuration(info); total > 0 && partEnd > total {
+			partEnd = total
 		}
 		trimmed, actual, kept, err := trimSegment(info, p.Start, partEnd, alignStart)
 		if err != nil {
@@ -222,12 +222,7 @@ func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart b
 	if info.Timescale == 0 || len(info.Samples) == 0 {
 		return nil, 0, 0, errors.New("source has no video samples")
 	}
-	total := info.TotalDuration
-	if total <= 0 {
-		for _, s := range info.Samples {
-			total += sampleDur(s.Duration, info.Timescale)
-		}
-	}
+	total := fileDuration(info)
 	if end > total+time.Second {
 		return nil, 0, 0, fmt.Errorf("end %s exceeds recording duration %s", end, total)
 	}
@@ -283,4 +278,19 @@ func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart b
 		trimmed.AudioSampleCount = len(keptAudio)
 	}
 	return &trimmed, actualStart, keptDur, nil
+}
+
+// fileDuration prefers the sample-table sum when mdhd lies: merged/fragmented
+// MP4s in the wild carry a stub movie duration (seen 22ms for ~700s) while the
+// samples are intact (#1290 M5). Taking the larger of the two is safe because
+// every writer computes real durations from the samples.
+func fileDuration(info *merge.SegmentInfo) time.Duration {
+	var sampleTotal time.Duration
+	for _, s := range info.Samples {
+		sampleTotal += sampleDur(s.Duration, info.Timescale)
+	}
+	if sampleTotal > info.TotalDuration {
+		return sampleTotal
+	}
+	return info.TotalDuration
 }

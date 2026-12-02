@@ -319,11 +319,31 @@
     return Math.max(0, Math.min(100, ((ms - windowStartMs) / span) * 100));
   }
 
+  // Clip selection must land on actual recordings: map the pointer onto the
+  // segment under it and derive the wall time from that recording, so a click
+  // in a gap cannot produce a range that matches nothing (#1290 M5).
+  function clipMsAt(clientX: number, clientY: number): number | null {
+    // Resolve the segment element under the pointer directly: its dataset
+    // carries the true recording span, so gaps can never yield a selection.
+    const el = document.elementFromPoint(clientX, clientY)?.closest('.timeline-segment') as HTMLElement | null;
+    if (!el) return null;
+    const startMs = Number(el.dataset.startMs);
+    const endMs = Number(el.dataset.endMs);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+    const rect = el.getBoundingClientRect();
+    const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) : 0;
+    return Math.round(startMs + ratio * (endMs - startMs));
+  }
+
   function handleMouseDown(e: MouseEvent) {
     if (clipSelectMode) {
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      selectAnchorMs = clickXtoMs(e.clientX, rect);
-      onclipselect?.(selectAnchorMs, selectAnchorMs);
+      const ms = clipMsAt(e.clientX, e.clientY);
+      if (ms == null) {
+        selectAnchorMs = null;
+        return;
+      }
+      selectAnchorMs = ms;
+      onclipselect?.(ms, ms);
       return;
     }
     dragging = true;
@@ -332,9 +352,8 @@
   function handleWindowMouseMove(e: MouseEvent) {
     if (clipSelectMode) {
       if (selectAnchorMs == null) return;
-      const bar = document.getElementById('timeline-bar-track');
-      if (!bar) return;
-      const ms = clickXtoMs(e.clientX, bar.getBoundingClientRect());
+      const ms = clipMsAt(e.clientX, e.clientY);
+      if (ms == null) return;
       onclipselect?.(Math.min(selectAnchorMs, ms), Math.max(selectAnchorMs, ms));
       return;
     }
@@ -492,6 +511,9 @@
           {#each regularSegments as seg (seg.rec.id)}
             <div
               class="timeline-segment"
+              data-rec-id={seg.rec.id}
+              data-start-ms={seg.startSec}
+              data-end-ms={seg.endSec}
               style="left: {msToPct(seg.startSec)}%; width: {Math.max(0.5, msToPct(seg.endSec) - msToPct(seg.startSec))}%; background: {segmentFill(seg.rec)};"
               title="{formatDate(seg.rec.started_at)} · {seg.rec.format} · {formatLength((seg.endSec - seg.startSec) / 1000)}{segmentScoreLabel(seg.rec)}"
             ></div>
