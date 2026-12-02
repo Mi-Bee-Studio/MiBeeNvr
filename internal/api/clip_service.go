@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/clip"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/merge"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
@@ -224,7 +225,19 @@ func (s *ClipService) CreateRange(ctx context.Context, cameraID string, start, e
 	}
 	spans := make([]recordingSpan, 0, len(recs))
 	for _, rec := range recs {
-		spans = append(spans, recordingSpan{ID: rec.ID, Path: rec.FilePath, Start: rec.StartedAt, Duration: time.Duration(rec.Duration * float64(time.Second))})
+		// DB duration is the wall-clock window; for GB/live sessions it can be
+		// longer than the mdat actually holds. Plan against the file's own
+		// duration so offsets never exceed the samples (#1277 M5).
+		dur := time.Duration(rec.Duration * float64(time.Second))
+		if rec.FilePath != "" {
+			if probed, err := merge.ParseSegmentDurationOnly(rec.FilePath); err == nil && probed > 0 {
+				dur = time.Duration(probed * float64(time.Second))
+			}
+		}
+		if dur <= 0 {
+			continue
+		}
+		spans = append(spans, recordingSpan{ID: rec.ID, Path: rec.FilePath, Start: rec.StartedAt, Duration: dur})
 	}
 	parts, firstID, err := buildClipParts(spans, start, end)
 	if err != nil {
