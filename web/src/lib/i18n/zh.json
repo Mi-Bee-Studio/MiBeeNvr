@@ -2463,4 +2463,9 @@
   "health.panel.unavailable": "系统健康信息暂不可用"
 ,
   "clip.dragHint": "在时间轴上拖动选择区间（数字输入可精确微调）"
+,
+  "clip.wallRange": "按回放时间轴选区生成：{from} → {to}",
+  "clip.selectRange": "框选片段",
+  "clip.useSelection": "用选中区间生成",
+  "clip.exitSelect": "退出框选"
 }

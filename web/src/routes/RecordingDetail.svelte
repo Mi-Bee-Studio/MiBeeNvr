@@ -48,6 +48,24 @@
   let loadErrorType = $state<'generic' | 'not_found'>('generic');
   let deleteConfirm = $state(false);
   let showClipShare = $state(false);
+  // Playback-timeline clip selection (#1290): drag a wall-clock range in the
+  // day timeline, then create the clip through the range API.
+  let clipSelectMode = $state(false);
+  let clipWallSelection = $state<{ startMs: number; endMs: number } | null>(null);
+  let clipWallRange = $state<{ cameraId: string; startISO: string; endISO: string } | null>(null);
+  function handleClipSelect(startMs: number, endMs: number): void {
+    clipWallSelection = { startMs, endMs };
+  }
+  function openClipFromSelection(): void {
+    if (!recording || !clipWallSelection) return;
+    clipWallRange = {
+      cameraId: recording.camera_id,
+      startISO: new Date(clipWallSelection.startMs).toISOString(),
+      endISO: new Date(clipWallSelection.endMs).toISOString(),
+    };
+    clipSelectMode = false;
+    showClipShare = true;
+  }
   let isTransitioning = $state(false);
   // Guards against out-of-order in-place loads: only the latest loadRecording
   // call may write `recording` / clear the transitioning overlay.
@@ -633,6 +651,14 @@
               <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (showClipShare = true)}>
                 <Scissors size={14} /> {t('clip.button')}
               </button>
+              <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (clipSelectMode = !clipSelectMode)}>
+                <Scissors size={14} /> {clipSelectMode ? t('clip.exitSelect') : t('clip.selectRange')}
+              </button>
+              {#if clipWallSelection}
+                <button class="btn btn-sm btn-primary flex items-center gap-1" onclick={openClipFromSelection}>
+                  <Scissors size={14} /> {t('clip.useSelection')}
+                </button>
+              {/if}
             {/if}
             <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
                 <button
@@ -702,6 +728,9 @@
                 ontimelineseek={handleTimelineSeek}
                 ongotonext={navigateToNext}
                 oncrosssegment={handleCrossSegment}
+                {clipSelectMode}
+                {clipWallSelection}
+                onclipselect={handleClipSelect}
               />
             </div>
           {/if}
@@ -823,6 +852,7 @@
       <ClipShareDialog
         recordingId={recording.id}
         durationSec={recording.duration ?? 0}
+        wallRange={clipWallRange}
         open={showClipShare}
         onclose={() => (showClipShare = false)}
       />

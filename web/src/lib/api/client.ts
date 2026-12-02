@@ -770,6 +770,18 @@ export async function createClip(
   });
 }
 
+export async function createClipRange(
+  cameraId: string,
+  startAt: string,
+  endAt: string,
+): Promise<{ clip_id: string; status: string }> {
+  return apiRequest('/clips', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ camera_id: cameraId, start_at: startAt, end_at: endAt }),
+  });
+}
+
 export async function getClip(clipId: string): Promise<ClipInfo> {
   return apiRequest<ClipInfo>(`/clips/${encodeURIComponent(clipId)}`);
 }

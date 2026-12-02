@@ -29,4 +29,6 @@ Otherwise: record the verdict, do not adopt.
 - backend: pure-Go H.265 decode, `copy_file_range`/reflink on the merge path, SQLite alternatives (turso);
 - engineering: new Go stdlib/GC/scheduler gains.
 
+Cadence: 2026-Q4 is done; **2027-Q1 (the second quarter) is tracked in #1288**, target `tests/bench/reports/2027-Q1.md` before 2027-03-31 with a re-check of the M5/R4S baseline representativeness.
+
 Each quarter produces a report under `tests/bench/reports/YYYY-QN.md` (candidates, method, numbers, verdict; first one: `tests/bench/reports/2026-Q4.md`); an "adopt" verdict must attach the before/after `make bench-compare` output.
