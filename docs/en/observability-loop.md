@@ -48,3 +48,9 @@ cd tests/obs && python -m unittest -v test_weekly_report
 
 Covers label parsing, histogram p95, top-5 ordering, threshold triggers, empty input and the no-findings message.
 
+
+## System health panel and front-end RUM (v0.15+)
+
+- The dashboard's "System health" card shows tier, RSS/goroutines, disk free, camera state distribution and playback sample counts from `GET /api/system/health-panel` (read-only, cheap queries).
+- Front-end RUM is on by default with 10% sampling and reports event kind/protocol/duration only (first frame, stall, protocol fallback, decode degrade, long task) — **never** camera names, IPs or frames. It can be disabled in the same card (persisted in localStorage).
+- Events go to `POST /api/rum` (batches of ≤50) and surface in the health card; a best-effort flush runs on page hide.

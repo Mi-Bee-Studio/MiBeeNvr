@@ -662,6 +662,29 @@ export interface ResourceReport {
   probe: ResourceProbe;
 }
 
+// System health panel (#1233): tier/budget, process, disk, camera states and
+// the anonymous RUM counters.
+export interface SystemHealthPanel {
+  tier: string;
+  source: string;
+  budget: ResourceBudget;
+  mem_total: number;
+  mem_available: number;
+  rss_bytes: number;
+  goroutines: number;
+  disk_free_bytes: number;
+  disk_total_bytes: number;
+  storage_root: string;
+  cameras_total: number;
+  cameras_by_status: Record<string, number>;
+  rum_total: number;
+  rum_by_type: Record<string, number>;
+}
+
+export async function getSystemHealthPanel(signal?: AbortSignal): Promise<SystemHealthPanel> {
+  return apiRequest<SystemHealthPanel>('/system/health-panel', { signal });
+}
+
 export async function getSystemResources(signal?: AbortSignal): Promise<ResourceReport> {
   return apiRequest<ResourceReport>('/system/resources', { signal });
 }

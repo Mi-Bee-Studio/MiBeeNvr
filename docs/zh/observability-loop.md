@@ -48,3 +48,9 @@ cd tests/obs && python -m unittest -v test_weekly_report
 
 覆盖：标签解析、直方图 p95、Top 5 排序、阈值触发、空数据降级、无发现时的提示文案。
 
+
+## 系统健康面板与前端 RUM（v0.15+）
+
+- 「系统健康」卡片（仪表盘）显示：资源档位、RSS/goroutine、磁盘可用、相机状态分布、播放采样计数；数据来自 `GET /api/system/health-panel`（只读、轻查询）。
+- 前端 RUM 默认开启、10% 采样，仅上报事件类型/协议/耗时（首帧、卡顿、协议回退、解码降级、长任务），**不含**相机名、IP 或画面；可在同卡片内关闭（localStorage 记住）。
+- 上报端点 `POST /api/rum`（批量 ≤50），计数进入健康面板；页面隐藏时也会尽力冲刷。
