@@ -83,6 +83,9 @@ type BaseConfig struct {
 	// users running the NVR purely as a live/relay gateway, no SD-card writes).
 	// Defaults to true (nil => record); set to a pointer to false to opt out.
 	RecordEnabled *bool
+	// Gate overrides RecordEnabled when set: the camera manager flips it at
+	// runtime so toggling recording does not restart the recorder (#1225).
+	Gate *RecordGate
 
 	// Adaptive enables dynamic-timelapse write density (issue #435,
 	// recording_mode: adaptive). Non-nil arms the per-connection adaptive
@@ -695,7 +698,8 @@ func (b *baseRecorder) writeFrames(done chan struct{}) {
 		// nil => recording enabled (default); pointer to false => live-only.
 		// (Reached AFTER parameter-set capture above, so live preview still has
 		// the codec params it needs.)
-		if b.cfg.RecordEnabled != nil && !*b.cfg.RecordEnabled {
+		if (b.cfg.Gate != nil && !b.cfg.Gate.Enabled()) ||
+			(b.cfg.Gate == nil && b.cfg.RecordEnabled != nil && !*b.cfg.RecordEnabled) {
 			// Manual recording window (#660): an armed window overrides the
 			// live-only gate for its duration — segments are written, and the
 			// in-flight segment is closed when the window lapses.
@@ -886,3 +890,7 @@ func (b *baseRecorder) writeFlushedGOP(frames []gopFrame) {
 	// duration is computed against the last flushed frame's timestamp, and
 	// the segment-rollover check runs there with a fresh clock reading.
 }
+
+// SetRecordGate installs the runtime recording switch. Must be called before
+// Start (the camera manager wires it right after construction).
+func (b *baseRecorder) SetRecordGate(g *RecordGate) { b.cfg.Gate = g }

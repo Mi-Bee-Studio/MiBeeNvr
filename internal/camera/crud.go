@@ -691,7 +691,13 @@ func (cm *CameraManager) UpdateCamera(ctx context.Context, cameraID string, upda
 		// explicitly persisted left the old recorder writing segments to disk.
 		oldEffective := cm.cfg.RecordingGate(cam.RecordingEnabled)
 		if oldEffective != *updates.RecordingEnabled {
-			needsRestart = true
+			// Runtime gate (#1225): a live recorder can flip live-only/record
+			// per frame, avoiding a multi-second RTSP restart per camera.
+			if g := cm.lookupRecordGate(cam.ID); g != nil {
+				g.Set(*updates.RecordingEnabled)
+			} else {
+				needsRestart = true
+			}
 		}
 		cam.RecordingEnabled = updates.RecordingEnabled
 	}

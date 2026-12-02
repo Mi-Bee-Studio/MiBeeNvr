@@ -119,6 +119,8 @@ type XiaomiRecorderConfig struct {
 	// HLS) but no segments are written to disk. Matches baseRecorder.RecordEnabled
 	// semantics so recording_enabled=false takes effect on Xiaomi cameras.
 	RecordEnabled *bool
+	// recordGate overrides RecordEnabled at runtime (#1225), set before Start.
+	recordGate *recorder.RecordGate
 	// Adaptive enables dynamic-timelapse write density (issue #435; wired for
 	// Xiaomi cameras in issue #468 — previously recording_mode: adaptive was
 	// silently ignored by this recorder). Nil = plain continuous recording.

@@ -10,6 +10,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/recorder"
+
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/muxer"
 )
@@ -34,8 +36,14 @@ func (r *XiaomiRecorder) processNALU(nalu []byte, at time.Time) {
 // writes). Mirrors baseRecorder.RecordEnabled semantics: nil/true = record,
 // false = live-only.
 func (r *XiaomiRecorder) recordDisabled() bool {
+	if r.cfg.recordGate != nil {
+		return !r.cfg.recordGate.Enabled()
+	}
 	return r.cfg.RecordEnabled != nil && !*r.cfg.RecordEnabled
 }
+
+// SetRecordGate installs the runtime recording switch (#1225).
+func (r *XiaomiRecorder) SetRecordGate(g *recorder.RecordGate) { r.cfg.recordGate = g }
 
 // processH264NALU handles an H.264 NAL unit. at is the packet arrival time
 // (see the read loop's capture point).

@@ -770,25 +770,26 @@ func TestUpdateCamera_NotFound(t *testing.T) {
 // whose recording_enabled was never explicitly persisted (nil = default record)
 // would NOT restart when set to false, so the old recorder kept writing
 // segments to disk despite the user disabling recording.
-func TestUpdateCamera_ToggleRecordingEnabled_Restarts(t *testing.T) {
+// TestUpdateCamera_ToggleRecordingEnabled_UsesRuntimeGate pins the #1225
+// fast path: effective recording changes flip the recorder's runtime gate and
+// must NOT restart the recorder (a restart costs seconds and drops RTSP).
+func TestUpdateCamera_ToggleRecordingEnabled_UsesRuntimeGate(t *testing.T) {
 	tests := []struct {
-		name    string
-		oldVal  *bool // camera's recording_enabled before the update
-		newVal  bool  // value sent in the update
-		restart bool  // expect a recorder restart?
+		name   string
+		oldVal *bool // camera's recording_enabled before the update
+		newVal bool  // value sent in the update
 	}{
-		{"nil_to_false_restarts", nil, false, true},  // the bug: previously no restart
-		{"nil_to_true_no_restart", nil, true, false}, // true→true (effective)
-		{"true_to_false_restarts", ptrBool(true), false, true},
-		{"true_to_true_no_restart", ptrBool(true), true, false},
-		{"false_to_true_restarts", ptrBool(false), true, true},
-		{"false_to_false_no_restart", ptrBool(false), false, false},
+		{"nil_to_false_flips_gate", nil, false},
+		{"nil_to_true_noop", nil, true},
+		{"true_to_false_flips_gate", ptrBool(true), false},
+		{"true_to_true_noop", ptrBool(true), true},
+		{"false_to_true_flips_gate", ptrBool(false), true},
+		{"false_to_false_noop", ptrBool(false), false},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr, _, _, _ := newTestManager(t)
-			// Set the camera's initial recording_enabled before start.
 			for i, c := range mgr.cfg.Cameras {
 				if c.ID == "cam-h264" {
 					mgr.cfg.Cameras[i].RecordingEnabled = tc.oldVal
@@ -800,23 +801,17 @@ func TestUpdateCamera_ToggleRecordingEnabled_Restarts(t *testing.T) {
 			require.NoError(t, mgr.Start(ctx))
 			require.Equal(t, 4, mgr.RecorderCount())
 
-			// Snapshot the recorder identity before the update.
 			recBefore := mgr.snapshotRecorder("cam-h264")
-
 			_, err := mgr.UpdateCamera(ctx, "cam-h264", CameraUpdate{RecordingEnabled: &tc.newVal})
 			require.NoError(t, err)
 
 			recAfter := mgr.snapshotRecorder("cam-h264")
-			if tc.restart {
-				// A restart replaces the recorder instance.
-				if fmt.Sprintf("%p", recBefore) == fmt.Sprintf("%p", recAfter) {
-					t.Errorf("expected recorder to be restarted when recording_enabled changes effectively (same pointer %p)", recAfter)
-				}
-			} else {
-				if fmt.Sprintf("%p", recBefore) != fmt.Sprintf("%p", recAfter) {
-					t.Errorf("expected NO recorder restart when recording_enabled is effectively unchanged (before=%p after=%p)", recBefore, recAfter)
-				}
+			if fmt.Sprintf("%p", recBefore) != fmt.Sprintf("%p", recAfter) {
+				t.Fatalf("recording toggle must not restart the recorder (before=%p after=%p)", recBefore, recAfter)
 			}
+			gate := mgr.lookupRecordGate("cam-h264")
+			require.NotNil(t, gate, "running recorders must expose a runtime gate")
+			require.Equal(t, tc.newVal, gate.Enabled(), "gate must reflect the requested state")
 		})
 	}
 }
