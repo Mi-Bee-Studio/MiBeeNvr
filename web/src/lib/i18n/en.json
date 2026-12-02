@@ -2461,4 +2461,6 @@
   "health.panel.rumToggle": "Allow anonymous performance sampling",
   "health.panel.rumHint": "Reports event kind/protocol/duration only — no camera names, IPs or frames; 10% sampling, can be disabled anytime.",
   "health.panel.unavailable": "System health unavailable"
+,
+  "clip.dragHint": "Drag on the timeline to pick a range (the number inputs stay for precise tweaks)"
 }

@@ -3,6 +3,7 @@
   import { Scissors, Copy, Check, X } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
   import { createClip, getClip, shareClip, type ClipInfo } from '$lib/api';
+  import { enforceMinLength, percentOf, rangeFromDrag, timeAtRatio } from '$lib/clip-range';
 
   let { recordingId, durationSec, open, onclose }: {
     recordingId: string;
@@ -17,6 +18,41 @@
   let link = $state('');
   let busy = $state(false);
   let copied = $state(false);
+  let barEl = $state<HTMLDivElement | null>(null);
+  let dragAnchor: number | null = $state(null);
+
+  function ratioAt(e: PointerEvent): number {
+    if (!barEl) return 0;
+    const rect = barEl.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return (e.clientX - rect.left) / rect.width;
+  }
+
+  function onRangeDown(e: PointerEvent) {
+    if (!barEl || durationSec <= 0) return;
+    e.preventDefault();
+    barEl.setPointerCapture?.(e.pointerId);
+    dragAnchor = timeAtRatio(ratioAt(e), durationSec);
+    const r = rangeFromDrag(dragAnchor, dragAnchor, durationSec);
+    startSec = r.start;
+    endSec = r.end;
+  }
+
+  function onRangeMove(e: PointerEvent) {
+    if (dragAnchor == null || durationSec <= 0) return;
+    const r = rangeFromDrag(dragAnchor, timeAtRatio(ratioAt(e), durationSec), durationSec);
+    startSec = r.start;
+    endSec = r.end;
+  }
+
+  function onRangeUp(e: PointerEvent) {
+    if (dragAnchor == null) return;
+    dragAnchor = null;
+    const r = enforceMinLength({ start: startSec, end: endSec }, durationSec);
+    startSec = r.start;
+    endSec = r.end;
+    barEl?.releasePointerCapture?.(e.pointerId);
+  }
 
   async function generate() {
     const max = Math.floor(durationSec || 0);
@@ -74,6 +110,34 @@
           <input class="input" type="number" min="0" max={durationSec} bind:value={endSec} />
         </label>
       </div>
+      <!-- Timeline drag selection (#1278): drag to pick the range; the number
+           inputs stay as the precise/accessible fallback. -->
+      <div
+        bind:this={barEl}
+        data-clip-range
+        class="relative h-9 rounded-lg border th-border th-bg-secondary select-none"
+        style="touch-action: none; cursor: crosshair;"
+        role="slider"
+        aria-label={t('clip.dragHint')}
+        aria-valuemin={0}
+        aria-valuemax={Math.floor(durationSec)}
+        aria-valuenow={Math.round(startSec)}
+        tabindex="0"
+        onpointerdown={onRangeDown}
+        onpointermove={onRangeMove}
+        onpointerup={onRangeUp}
+        onpointercancel={onRangeUp}
+      >
+        <div
+          class="absolute inset-y-0 bg-accent/30"
+          style="left: {percentOf(startSec, durationSec)}%; width: {Math.max(0, percentOf(endSec, durationSec) - percentOf(startSec, durationSec))}%"
+        ></div>
+        <div class="absolute inset-y-0 w-0.5 bg-accent" style="left: {percentOf(startSec, durationSec)}%"></div>
+        <div class="absolute inset-y-0 w-0.5 bg-accent" style="left: {percentOf(endSec, durationSec)}%"></div>
+        <span class="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] th-text-muted">0s</span>
+        <span class="absolute right-1 top-1/2 -translate-y-1/2 text-[10px] th-text-muted">{Math.floor(durationSec)}s</span>
+      </div>
+      <p class="text-xs th-text-muted">{t('clip.dragHint')}</p>
       <p class="text-xs th-text-muted">{t('clip.hint')}</p>
       <div class="flex items-center gap-2">
         <button class="btn btn-primary btn-sm" onclick={generate} disabled={busy}>

@@ -264,6 +264,7 @@ func (s *ClipService) renderParts(row storage.ClipRow, parts []clip.Part) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	_ = s.db.UpdateClipResult(ctx, row.ID, "running", "", "", 0, 0, 0)
+	slog.Info("range clip rendering", "clip_id", row.ID, "camera_id", row.CameraID, "parts", len(parts))
 	res, err := clip.CutSegments(ctx, row.Path, parts)
 	if err != nil {
 		slog.Warn("range clip render failed", "clip_id", row.ID, "error", err)
