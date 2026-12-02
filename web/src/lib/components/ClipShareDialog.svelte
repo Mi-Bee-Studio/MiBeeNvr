@@ -31,7 +31,11 @@
   function onRangeDown(e: PointerEvent) {
     if (!barEl || durationSec <= 0) return;
     e.preventDefault();
-    barEl.setPointerCapture?.(e.pointerId);
+    try {
+      barEl.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer: dragging still works */
+    }
     dragAnchor = timeAtRatio(ratioAt(e), durationSec);
     const r = rangeFromDrag(dragAnchor, dragAnchor, durationSec);
     startSec = r.start;
@@ -51,7 +55,11 @@
     const r = enforceMinLength({ start: startSec, end: endSec }, durationSec);
     startSec = r.start;
     endSec = r.end;
-    barEl?.releasePointerCapture?.(e.pointerId);
+    try {
+      barEl?.releasePointerCapture?.(e.pointerId);
+    } catch {
+      /* pointer capture may already be gone */
+    }
   }
 
   async function generate() {
