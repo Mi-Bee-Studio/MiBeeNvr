@@ -2452,4 +2452,13 @@
   "clip.ready": "Clip ready — copy the link",
   "clip.failed": "Clip rendering failed",
   "clip.badRange": "End must be after start"
+,
+  "health.panel.title": "System health",
+  "health.panel.tier": "Resource tier",
+  "health.panel.disk": "Disk free",
+  "health.panel.cameras": "Cameras",
+  "health.panel.rum": "Playback samples",
+  "health.panel.rumToggle": "Allow anonymous performance sampling",
+  "health.panel.rumHint": "Reports event kind/protocol/duration only — no camera names, IPs or frames; 10% sampling, can be disabled anytime.",
+  "health.panel.unavailable": "System health unavailable"
 }

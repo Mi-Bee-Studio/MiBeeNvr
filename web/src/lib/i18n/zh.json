@@ -2452,4 +2452,13 @@
   "clip.ready": "片段已生成，链接已复制可用",
   "clip.failed": "片段生成失败",
   "clip.badRange": "结束时间必须大于开始时间"
+,
+  "health.panel.title": "系统健康",
+  "health.panel.tier": "资源档位",
+  "health.panel.disk": "磁盘可用",
+  "health.panel.cameras": "相机",
+  "health.panel.rum": "播放采样事件",
+  "health.panel.rumToggle": "允许匿名性能采样",
+  "health.panel.rumHint": "只上报事件类型/协议/耗时，不含相机名、IP 或画面；默认 10% 采样，可随时关闭。",
+  "health.panel.unavailable": "系统健康信息暂不可用"
 }

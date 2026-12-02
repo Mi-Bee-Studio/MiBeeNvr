@@ -189,6 +189,7 @@ type Handler struct {
 	viewerLogin    ViewerLoginFn
 	configPath     string
 	clipSvc        *ClipService
+	rum            *rumStats
 	// snapStore owns the shared JPEG-still TTL cache (snapshot / latest-frame /
 	// HLS stale-serve) — state lives in the streamsapi domain package, the
 	// capturer is wired here and forwarded into its Deps.
@@ -280,7 +281,7 @@ type Handler struct {
 func (h *Handler) SetClipService(s *ClipService) { h.clipSvc = s }
 
 func NewHandler(db *storage.DB, store *storage.Manager, authMW func(http.Handler) http.Handler, cfg *config.Config, camMgr *camera.CameraManager, hlsMgr *hls.Manager, configPath string, mergeMgr *merge.MergeManager, cloudProxy CloudAuthProxy, mergeScheduler *timelapse.MergeScheduler, gb28181DeviceMgr *platform.DeviceManager, gb28181SessionMgr *platform.SessionManager, timeSync TimeSyncOps) *Handler {
-	h := &Handler{db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
+	h := &Handler{rum: newRUMStats(), db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
 	h.snapStore = streamsapi.NewSnapshotStore()
 	// The device-record domain service shares the handler's post-injection
 	// wiring: media API, device registry, GB timezone (#1009).
@@ -350,6 +351,8 @@ func (h *Handler) Routes() http.Handler {
 		// their domains extract (handlers_license/_p2p/_update/_settings_rtsp).
 		r.Get("/api/version", h.handleVersion)
 		r.Get("/api/system/resources", h.handleSystemResources)
+		r.Get("/api/system/health-panel", h.handleSystemHealthPanel)
+		r.Post("/api/rum", h.handleRUM)
 		r.Post("/api/clips", h.handleCreateClip)
 		r.Get("/api/clips/{id}", h.handleGetClip)
 		r.Post("/api/clips/{id}/share", h.handleShareClip)

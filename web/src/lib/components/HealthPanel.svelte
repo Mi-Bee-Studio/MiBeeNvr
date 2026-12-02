@@ -1,0 +1,67 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { t } from '$lib/i18n';
+  import { Activity } from 'lucide-svelte';
+  import { getSystemHealthPanel, type SystemHealthPanel } from '$lib/api';
+  import { rumEnabled, setRumEnabled } from '$lib/rum';
+
+  let panel = $state<SystemHealthPanel | null>(null);
+  let enabled = $state(true);
+
+  onMount(async () => {
+    enabled = rumEnabled();
+    try {
+      panel = await getSystemHealthPanel();
+    } catch {
+      panel = null;
+    }
+  });
+
+  function gb(bytes: number): string {
+    return (bytes / (1024 * 1024 * 1024)).toFixed(1);
+  }
+
+  function toggleRum() {
+    enabled = !enabled;
+    setRumEnabled(enabled);
+  }
+</script>
+
+{#if panel}
+  <div class="card p-4 border th-border mb-6">
+    <h3 class="text-sm font-semibold th-text-primary flex items-center gap-2">
+      <Activity size={16} class="text-accent" />
+      {t('health.panel.title')}
+    </h3>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-sm">
+      <div>
+        <div class="th-text-muted text-xs">{t('health.panel.tier')}</div>
+        <div class="font-semibold">{panel.tier}</div>
+      </div>
+      <div>
+        <div class="th-text-muted text-xs">RSS / goroutines</div>
+        <div class="font-semibold">{Math.round(panel.rss_bytes / 1048576)} MB · {panel.goroutines}</div>
+      </div>
+      <div>
+        <div class="th-text-muted text-xs">{t('health.panel.disk')}</div>
+        <div class="font-semibold">{gb(panel.disk_free_bytes)} / {gb(panel.disk_total_bytes)} GB</div>
+      </div>
+      <div>
+        <div class="th-text-muted text-xs">{t('health.panel.cameras')}</div>
+        <div class="font-semibold">{panel.cameras_total} · {Object.entries(panel.cameras_by_status).map(([k, v]) => k + ' ' + v).join(' / ') || '—'}</div>
+      </div>
+    </div>
+    <div class="flex items-center justify-between mt-3 gap-3">
+      <div class="text-xs th-text-muted">
+        {t('health.panel.rum')}: {panel.rum_total}
+      </div>
+      <label class="flex items-center gap-2 text-xs cursor-pointer">
+        <input type="checkbox" checked={enabled} onchange={toggleRum} />
+        {t('health.panel.rumToggle')}
+      </label>
+    </div>
+    <p class="text-xs th-text-muted mt-1">{t('health.panel.rumHint')}</p>
+  </div>
+{:else}
+  <div class="card p-4 border th-border mb-6 text-sm th-text-muted">{t('health.panel.unavailable')}</div>
+{/if}

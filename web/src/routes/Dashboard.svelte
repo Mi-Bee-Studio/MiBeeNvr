@@ -698,6 +698,7 @@
 
     <!-- Resource tier (#1221) -->
     <ResourceTierCard />
+    <HealthPanel />
 
 
     <!-- Tabs -->

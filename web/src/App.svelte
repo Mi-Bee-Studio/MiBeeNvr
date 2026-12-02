@@ -24,6 +24,7 @@
   import Header from '$lib/components/Header.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
   import { KEEPALIVE_ROUTES, setActiveKeepAliveRoute } from '$lib/page-lifecycle.svelte';
+  import { initRum } from '$lib/rum';
 
   // Network status
   let isOffline = $state(false);
@@ -293,6 +294,7 @@ function parseRoute(hash: string) {
 
   // Listen for hash changes + network status
   onMount(() => {
+    initRum();
     updateRoute();
     checkSetupRequired();
     window.addEventListener('hashchange', updateRoute);

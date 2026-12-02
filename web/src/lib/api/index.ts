@@ -16,6 +16,7 @@ export {
   healthCheck,
   getSystemStats,
   getSystemResources,
+  getSystemHealthPanel,
   batchCameras,
   getSetupGuide,
   createClip,
