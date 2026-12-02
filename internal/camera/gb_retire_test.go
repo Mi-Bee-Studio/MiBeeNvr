@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mickeyzzc/gb28181-go/platform"
+	gbsip "github.com/mickeyzzc/gb28181-go/platform/sip"
 	"github.com/stretchr/testify/require"
 )
 
 // The SIP server asserts CameraRetirer from the wired enroller value; keep the
 // contract compile-checked so a signature drift cannot silently disable
 // catalog retirement.
-var _ platform.CameraRetirer = (*CameraManager)(nil)
+var _ gbsip.CameraRetirer = (*CameraManager)(nil)
 
 // #1292 / gb28181-go#177: a complete catalog no longer listing a channel must
 // archive the bound camera instead of leaving a dead entry that always 404s.
