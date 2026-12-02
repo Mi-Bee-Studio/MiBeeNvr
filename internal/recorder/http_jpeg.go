@@ -46,6 +46,8 @@ type HTTPJPEGConfig struct {
 	// RecordEnabled gates segment writes (nil => record; ptr-to-false => live-only).
 	// See BaseConfig.RecordEnabled for details.
 	RecordEnabled *bool
+	// Gate overrides RecordEnabled at runtime (#1225).
+	Gate *RecordGate
 }
 
 // HTTPJPEGRecorder captures JPEG frames from a continuous MJPEG stream over HTTP.
@@ -468,7 +470,8 @@ func (r *HTTPJPEGRecorder) connectAndStream(ctx context.Context) (error, bool) {
 
 		// Live-only mode: keep the latest-frame cache (so MJPEG live preview via
 		// /latest-frame polling works) but skip all segment I/O.
-		if r.cfg.RecordEnabled != nil && !*r.cfg.RecordEnabled {
+		if (r.cfg.Gate != nil && !r.cfg.Gate.Enabled()) ||
+			(r.cfg.Gate == nil && r.cfg.RecordEnabled != nil && !*r.cfg.RecordEnabled) {
 			// Manual recording window (#660): an armed window overrides the
 			// live-only gate for its duration.
 			if !r.manual.Active(time.Now()) {
@@ -789,3 +792,6 @@ func parseRetryAfter(v string) time.Duration {
 	}
 	return time.Duration(secs) * time.Second
 }
+
+// SetRecordGate installs the runtime recording switch (#1225).
+func (r *HTTPJPEGRecorder) SetRecordGate(g *RecordGate) { r.cfg.Gate = g }

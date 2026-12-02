@@ -76,6 +76,9 @@ type ONVIFRecorder struct {
 	// (*ONVIFRecorder).probeRTSPEncoding.
 	probeEncodingFn func() string
 
+	// gate is the runtime recording switch (#1225), propagated to the delegate.
+	gate *RecordGate
+
 	mu          sync.Mutex
 	status      model.RecorderStatus
 	delegate    model.Recorder
@@ -218,6 +221,11 @@ func (r *ONVIFRecorder) Start(ctx context.Context) error {
 	//    also stashes the resolved encoding on r.resolvedEncoding so the camera
 	//    manager can persist it via ResolvedEncoding() (issue #112).
 	delegate := r.newRecorder(rtspURL)
+	if r.gate != nil {
+		if setter, ok := delegate.(interface{ SetRecordGate(*RecordGate) }); ok {
+			setter.SetRecordGate(r.gate)
+		}
+	}
 
 	// 5. Start delegate (network dial — unlocked).
 	if err := delegate.Start(ctx); err != nil {
@@ -971,4 +979,18 @@ func formatRes(p onvif.DeviceProfile) string {
 		return ""
 	}
 	return fmt.Sprintf("%dx%d", p.Width, p.Height)
+}
+
+// SetRecordGate installs the runtime recording switch and propagates it to the
+// current delegate (new delegates receive it at construction, #1225).
+func (r *ONVIFRecorder) SetRecordGate(g *RecordGate) {
+	r.mu.Lock()
+	r.gate = g
+	delegate := r.delegate
+	r.mu.Unlock()
+	if delegate != nil {
+		if setter, ok := delegate.(interface{ SetRecordGate(*RecordGate) }); ok {
+			setter.SetRecordGate(g)
+		}
+	}
 }
