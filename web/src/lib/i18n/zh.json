@@ -2461,4 +2461,6 @@
   "health.panel.rumToggle": "允许匿名性能采样",
   "health.panel.rumHint": "只上报事件类型/协议/耗时，不含相机名、IP 或画面；默认 10% 采样，可随时关闭。",
   "health.panel.unavailable": "系统健康信息暂不可用"
+,
+  "clip.dragHint": "在时间轴上拖动选择区间（数字输入可精确微调）"
 }

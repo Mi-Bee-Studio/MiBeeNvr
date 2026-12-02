@@ -31,6 +31,7 @@ curl -u admin:password -X POST http://<nvr-host>:9090/api/clips/<clip_id>/share 
 
 ## Known limits
 
+- The dialog supports **timeline drag selection** (handles + highlight); numeric inputs remain for precision/accessibility;
 - Audio is trimmed by sample time; some G.711 cameras may show a sub-0.5 s seam;
 - Parameter sets (SPS/PPS) come from the source's first samples; an in-range parameter change is rejected by merge with an error;
 - Share links are **public surface**: default 24 h; set `ttl_seconds` and `max_downloads` for sensitive footage.
