@@ -64,3 +64,12 @@ func TestCutSegmentsClampsEndToFileDuration(t *testing.T) {
 	require.NoError(t, err)
 	assert.Less(t, res.Duration, 1100*time.Millisecond)
 }
+
+func TestFileDurationPrefersSampleSum(t *testing.T) {
+	dir := t.TempDir()
+	src := buildH265(t, dir, 30, 10)
+	info, err := merge.ParseSegment(src)
+	require.NoError(t, err)
+	info.TotalDuration = 20 * time.Millisecond // stub mdhd seen on M5
+	assert.Greater(t, fileDuration(info), 900*time.Millisecond)
+}

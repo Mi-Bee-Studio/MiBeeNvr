@@ -225,13 +225,19 @@ func (s *ClipService) CreateRange(ctx context.Context, cameraID string, start, e
 	}
 	spans := make([]recordingSpan, 0, len(recs))
 	for _, rec := range recs {
-		// DB duration is the wall-clock window; for GB/live sessions it can be
-		// longer than the mdat actually holds. Plan against the file's own
-		// duration so offsets never exceed the samples (#1277 M5).
+		// Use the larger of the DB wall-window and the file's probed duration:
+		// merged files occasionally report a stub mdhd (seen: 22ms for a 698s
+		// recording on M5), while GB/live rows report a longer window than the
+		// mdat. CutSegments clamps each part to the real sample duration, so
+		// planning with the larger bound keeps the requested range reachable.
 		dur := time.Duration(rec.Duration * float64(time.Second))
 		if rec.FilePath != "" {
-			if probed, err := merge.ParseSegmentDurationOnly(rec.FilePath); err == nil && probed > 0 {
-				dur = time.Duration(probed * float64(time.Second))
+			// ParseSegment (not DurationOnly): merged/fragmented MP4s can carry a
+			// stub mdhd duration while the sample table is intact.
+			if info, err := merge.ParseSegment(rec.FilePath); err == nil && info.TotalDuration > 0 {
+				if info.TotalDuration > dur {
+					dur = info.TotalDuration
+				}
 			}
 		}
 		if dur <= 0 {
