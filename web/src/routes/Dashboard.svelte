@@ -14,6 +14,8 @@
   import { getMiBeeVisionConnected } from '$lib/mibeevision-status';
   import AiStatusCard from '$lib/components/AiStatusCard.svelte';
   import P2pViewerCard from '$lib/components/P2pViewerCard.svelte';
+  import ResourceTierCard from '$lib/components/ResourceTierCard.svelte';
+  import HealthPanel from '$lib/components/HealthPanel.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
   import { createPoll } from '$lib/poll';
 
