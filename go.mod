@@ -22,7 +22,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/klauspost/compress v1.20.5
-	github.com/mickeyzzc/gb28181-go v0.16.1
+	github.com/mickeyzzc/gb28181-go v0.16.2-0.20261202153006-062585b1981d
 	github.com/mickeyzzc/onvif-go/v2 v2.7.6
 	github.com/pion/dtls/v3 v3.1.16
 	github.com/pion/ice/v4 v4.4.9
