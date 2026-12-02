@@ -55,3 +55,12 @@ func TestCutSegmentsRejectsMidFileLaterParts(t *testing.T) {
 	require.Error(t, err)
 	assert.NoFileExists(t, filepath.Join(dir, "x.mp4"))
 }
+
+func TestCutSegmentsClampsEndToFileDuration(t *testing.T) {
+	dir := t.TempDir()
+	a := buildH265(t, dir, 30, 10) // ~990ms on disk
+	out := filepath.Join(dir, "clamped.mp4")
+	res, err := CutSegments(context.Background(), out, []Part{{Path: a, Start: 0, End: time.Hour}})
+	require.NoError(t, err)
+	assert.Less(t, res.Duration, 1100*time.Millisecond)
+}
