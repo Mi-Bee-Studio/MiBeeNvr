@@ -173,6 +173,46 @@ type recordingSpan struct {
 	Duration time.Duration
 }
 
+// probeClipDuration is the sample-table probe used to enlarge a recording's
+// DB duration when the file holds more than the row claims. Var so tests can
+// observe which files are probed.
+var probeClipDuration = func(path string) (time.Duration, bool) {
+	info, err := merge.ParseSegment(path)
+	if err != nil || info == nil {
+		return 0, false
+	}
+	if d := info.EffectiveDuration(); d > 0 {
+		return d, true
+	}
+	return 0, false
+}
+
+// planRecordingSpans turns DB rows into clip spans. Rows whose DB window ends
+// before the requested start (5-minute slack for under-reported durations) are
+// skipped WITHOUT probing their sample tables: a 24h lookback on a 30s-segment
+// camera holds thousands of rows, and probing each made a 10s clip take ~24s
+// on M5 (#1290 verification).
+func planRecordingSpans(recs []model.Recording, start, end time.Time) []recordingSpan {
+	const slack = 5 * time.Minute
+	spans := make([]recordingSpan, 0, len(recs))
+	for _, rec := range recs {
+		dur := time.Duration(rec.Duration * float64(time.Second))
+		if dur <= 0 {
+			continue
+		}
+		if !rec.StartedAt.Before(end) || !rec.StartedAt.Add(dur+slack).After(start) {
+			continue
+		}
+		if rec.FilePath != "" {
+			if probed, ok := probeClipDuration(rec.FilePath); ok && probed > dur {
+				dur = probed
+			}
+		}
+		spans = append(spans, recordingSpan{ID: rec.ID, Path: rec.FilePath, Start: rec.StartedAt, Duration: dur})
+	}
+	return spans
+}
+
 // buildClipParts maps a wall-clock range onto per-recording slices. Only the
 // first overlapping recording may start mid-file (keyframe-aligned later);
 // subsequent parts start at 0 so the reference chain stays complete.
@@ -228,28 +268,12 @@ func (s *ClipService) CreateRange(ctx context.Context, cameraID string, start, e
 	if err != nil {
 		return nil, err
 	}
-	spans := make([]recordingSpan, 0, len(recs))
-	for _, rec := range recs {
-		// Use the larger of the DB wall-window and the file's probed duration:
-		// merged files occasionally report a stub mdhd (seen: 22ms for a 698s
-		// recording on M5), while GB/live rows report a longer window than the
-		// mdat. CutSegments clamps each part to the real sample duration, so
-		// planning with the larger bound keeps the requested range reachable.
-		dur := time.Duration(rec.Duration * float64(time.Second))
-		if rec.FilePath != "" {
-			// ParseSegment (not DurationOnly): merged/fragmented MP4s can carry a
-			// stub mdhd duration while the sample table is intact.
-			if info, err := merge.ParseSegment(rec.FilePath); err == nil && info.TotalDuration > 0 {
-				if info.TotalDuration > dur {
-					dur = info.TotalDuration
-				}
-			}
-		}
-		if dur <= 0 {
-			continue
-		}
-		spans = append(spans, recordingSpan{ID: rec.ID, Path: rec.FilePath, Start: rec.StartedAt, Duration: dur})
-	}
+	// Use the larger of the DB wall-window and the file's probed duration:
+	// merged files occasionally report a stub mdhd (seen: 22ms for a 698s
+	// recording on M5), while GB/live rows report a longer window than the
+	// mdat. CutSegments clamps each part to the real sample duration, so
+	// planning with the larger bound keeps the requested range reachable.
+	spans := planRecordingSpans(recs, start, end)
 	parts, firstID, err := buildClipParts(spans, start, end)
 	if err != nil {
 		return nil, err
@@ -282,5 +306,8 @@ func (s *ClipService) renderParts(row storage.ClipRow, parts []clip.Part) {
 		_ = s.db.UpdateClipResult(ctx, row.ID, "failed", "", err.Error(), 0, 0, 0)
 		return
 	}
-	_ = s.db.UpdateClipResult(ctx, row.ID, "done", res.Path, "", res.ActualStart.Milliseconds(), res.Duration.Milliseconds(), res.Size)
+	if uerr := s.db.UpdateClipResult(ctx, row.ID, "done", res.Path, "", res.ActualStart.Milliseconds(), res.Duration.Milliseconds(), res.Size); uerr != nil {
+		slog.Warn("range clip result update failed", "clip_id", row.ID, "error", uerr)
+	}
+	slog.Info("range clip done", "clip_id", row.ID, "duration_ms", res.Duration.Milliseconds(), "size", res.Size)
 }
