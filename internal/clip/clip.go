@@ -181,7 +181,14 @@ func CutSegments(ctx context.Context, outPath string, parts []Part) (Result, err
 		if !alignStart && p.Start != 0 {
 			return Result{}, fmt.Errorf("clip: part %d must start at 0 (mid-file starts break the reference chain)", i)
 		}
-		trimmed, actual, kept, err := trimSegment(info, p.Start, p.End, alignStart)
+		// DB durations can disagree with the file (live/GB sessions record a
+		// longer wall window than the mdat covers); clamp the requested end to
+		// the file's own duration instead of failing the whole clip (#1277 M5).
+		partEnd := p.End
+		if info.TotalDuration > 0 && partEnd > info.TotalDuration {
+			partEnd = info.TotalDuration
+		}
+		trimmed, actual, kept, err := trimSegment(info, p.Start, partEnd, alignStart)
 		if err != nil {
 			return Result{}, fmt.Errorf("part %d: %w", i, err)
 		}
