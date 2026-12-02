@@ -144,3 +144,136 @@ func dirOf(p string) string {
 	}
 	return "."
 }
+
+// Part is one source slice for a cross-recording clip: {Path, Start, End} in
+// file-relative durations. Only the first part may start mid-file.
+type Part struct {
+	Path  string
+	Start time.Duration
+	End   time.Duration
+}
+
+// CutSegments renders a clip spanning several recordings (#1277). The first
+// part is keyframe-aligned at Start; later parts must start at 0 (the service
+// passes whole middle/last segments) so decode references remain complete.
+// merge validates codec/SPS/PPS compatibility across parts and rejects
+// mismatches without leaving a half-written output.
+func CutSegments(ctx context.Context, outPath string, parts []Part) (Result, error) {
+	if len(parts) == 0 {
+		return Result{}, errors.New("clip: no source parts")
+	}
+	infos := make([]*merge.SegmentInfo, 0, len(parts))
+	var total time.Duration
+	var actualStart time.Duration
+	codec := ""
+	for i, p := range parts {
+		info, err := merge.ParseSegment(p.Path)
+		if err != nil {
+			return Result{}, fmt.Errorf("parse part %d: %w", i, err)
+		}
+		if info.Codec != "h264" && info.Codec != "h265" {
+			return Result{}, fmt.Errorf("clip: codec %q is not supported (H.264/H.265 only)", info.Codec)
+		}
+		if codec == "" {
+			codec = info.Codec
+		}
+		alignStart := i == 0
+		if !alignStart && p.Start != 0 {
+			return Result{}, fmt.Errorf("clip: part %d must start at 0 (mid-file starts break the reference chain)", i)
+		}
+		trimmed, actual, kept, err := trimSegment(info, p.Start, p.End, alignStart)
+		if err != nil {
+			return Result{}, fmt.Errorf("part %d: %w", i, err)
+		}
+		if i == 0 {
+			actualStart = actual
+		}
+		total += kept
+		infos = append(infos, trimmed)
+	}
+	if err := os.MkdirAll(dirOf(outPath), 0o755); err != nil {
+		return Result{}, err
+	}
+	if _, err := merge.MergeMP4Segments(ctx, infos, outPath); err != nil {
+		_ = os.Remove(outPath)
+		return Result{}, fmt.Errorf("render clip: %w", err)
+	}
+	st, err := os.Stat(outPath)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Path: outPath, Codec: codec, Duration: total, Size: st.Size(), ActualStart: actualStart, ExpandedHead: actualStart != parts[0].Start}, nil
+}
+
+// trimSegment slices one parsed recording to [start,end). alignStart snips the
+// head to the nearest IDR at or before start; otherwise the slice begins at
+// sample 0. Audio is trimmed to the same window.
+func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart bool) (*merge.SegmentInfo, time.Duration, time.Duration, error) {
+	if start < 0 || end <= start {
+		return nil, 0, 0, fmt.Errorf("invalid range: start=%s end=%s", start, end)
+	}
+	if info.Timescale == 0 || len(info.Samples) == 0 {
+		return nil, 0, 0, errors.New("source has no video samples")
+	}
+	total := info.TotalDuration
+	if total <= 0 {
+		for _, s := range info.Samples {
+			total += sampleDur(s.Duration, info.Timescale)
+		}
+	}
+	if end > total+time.Second {
+		return nil, 0, 0, fmt.Errorf("end %s exceeds recording duration %s", end, total)
+	}
+	if end > total {
+		end = total
+	}
+	idx := 0
+	var actualStart, cursor time.Duration
+	if alignStart {
+		idx = -1
+		for i, s := range info.Samples {
+			if s.IsKeyFrame && cursor <= start {
+				idx = i
+				actualStart = cursor
+			}
+			cursor += sampleDur(s.Duration, info.Timescale)
+		}
+		if idx < 0 {
+			return nil, 0, 0, ErrNoKeyframe
+		}
+	}
+	keptVideo := make([]merge.SampleEntry, 0, len(info.Samples)-idx)
+	cursor = actualStart
+	var keptDur time.Duration
+	for _, s := range info.Samples[idx:] {
+		if cursor >= end {
+			break
+		}
+		keptVideo = append(keptVideo, s)
+		d := sampleDur(s.Duration, info.Timescale)
+		keptDur += d
+		cursor += d
+	}
+	if len(keptVideo) == 0 {
+		return nil, 0, 0, errors.New("empty range after trimming")
+	}
+	trimmed := *info
+	trimmed.Samples = keptVideo
+	trimmed.SampleCount = len(keptVideo)
+	trimmed.TotalDuration = keptDur
+	if info.HasAudio && len(info.AudioSamples) > 0 && info.AudioTimescale > 0 {
+		audioEnd := actualStart + keptDur
+		keptAudio := make([]merge.SampleEntry, 0, len(info.AudioSamples))
+		var ac time.Duration
+		for _, s := range info.AudioSamples {
+			d := sampleDur(s.Duration, info.AudioTimescale)
+			if ac+d > actualStart && ac < audioEnd {
+				keptAudio = append(keptAudio, s)
+			}
+			ac += d
+		}
+		trimmed.AudioSamples = keptAudio
+		trimmed.AudioSampleCount = len(keptAudio)
+	}
+	return &trimmed, actualStart, keptDur, nil
+}

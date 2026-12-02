@@ -7,7 +7,7 @@ The playback page's "Clip & share" cuts a short MP4 and mints a **login-free** s
 - **Pure-Go remux** (reuses the merge/mediaprobe sample tables); no FFmpeg, no re-encoding;
 - H.264 / H.265 only; MJPEG/AVI is rejected with a clear message;
 - **Keyframe alignment**: a start that is not an IDR snaps back to the nearest one (`actual_start_ms` reports the real start) so players never show black;
-- Single-recording clips; cross-recording ranges are not supported yet and return a clear error;
+- **Cross-recording ranges** (wall clock) are supported: `{"camera_id":"…","start_at":"2026-12-02T10:00:03Z","end_at":"…"}` trims each overlapping recording and concatenates them; gaps are skipped, and one range is capped at 6 hours;
 - Files land in `<data>/clips/` and are pruned after 24 h; tokens are decoupled from files and can carry an expiry and a download cap.
 
 ## API
@@ -34,3 +34,12 @@ curl -u admin:password -X POST http://<nvr-host>:9090/api/clips/<clip_id>/share 
 - Audio is trimmed by sample time; some G.711 cameras may show a sub-0.5 s seam;
 - Parameter sets (SPS/PPS) come from the source's first samples; an in-range parameter change is rejected by merge with an error;
 - Share links are **public surface**: default 24 h; set `ttl_seconds` and `max_downloads` for sensitive footage.
+
+### Cross-recording (wall clock)
+
+```bash
+curl -u admin:password -X POST http://<nvr-host>:9090/api/clips -H 'Content-Type: application/json' \
+  -d '{"camera_id":"<cam>","start_at":"2026-12-02T10:00:03Z","end_at":"2026-12-02T10:00:43Z"}'
+```
+
+Same `{clip_id,status}` response; only the first part is keyframe-aligned, later parts are whole segments, and codec/parameter-set mismatches fail explicitly.

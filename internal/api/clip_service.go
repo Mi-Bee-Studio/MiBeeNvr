@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/clip"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
 
@@ -155,4 +156,106 @@ func randHex(n int) string {
 		return strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// recordingSpan is the minimal wall-clock view of one recording used to plan
+// a cross-recording clip (#1277).
+type recordingSpan struct {
+	ID       string
+	Path     string
+	Start    time.Time
+	Duration time.Duration
+}
+
+// buildClipParts maps a wall-clock range onto per-recording slices. Only the
+// first overlapping recording may start mid-file (keyframe-aligned later);
+// subsequent parts start at 0 so the reference chain stays complete.
+func buildClipParts(recs []recordingSpan, start, end time.Time) ([]clip.Part, string, error) {
+	parts := make([]clip.Part, 0, len(recs))
+	firstID := ""
+	for _, rec := range recs {
+		if rec.Path == "" || rec.Duration <= 0 {
+			continue
+		}
+		recEnd := rec.Start.Add(rec.Duration)
+		if !rec.Start.Before(end) || !recEnd.After(start) {
+			continue
+		}
+		offStart := time.Duration(0)
+		if start.After(rec.Start) {
+			offStart = start.Sub(rec.Start)
+		}
+		offEnd := rec.Duration
+		if end.Before(recEnd) {
+			offEnd = end.Sub(rec.Start)
+		}
+		if offEnd <= offStart {
+			continue
+		}
+		if firstID == "" {
+			firstID = rec.ID
+		} else {
+			offStart = 0 // later parts begin at the file's first sample
+		}
+		parts = append(parts, clip.Part{Path: rec.Path, Start: offStart, End: offEnd})
+	}
+	if len(parts) == 0 {
+		return nil, "", errors.New("no recordings overlap the requested range")
+	}
+	return parts, firstID, nil
+}
+
+// CreateRange queues a clip spanning one or more recordings by wall clock.
+func (s *ClipService) CreateRange(ctx context.Context, cameraID string, start, end time.Time) (*storage.ClipRow, error) {
+	if cameraID == "" {
+		return nil, errors.New("camera_id is required")
+	}
+	if !end.After(start) {
+		return nil, errors.New("end_at must be after start_at")
+	}
+	if end.Sub(start) > 6*time.Hour {
+		return nil, errors.New("range exceeds the 6h clip limit")
+	}
+	recs, err := s.db.ListRecordings(ctx, model.RecordingFilter{
+		CameraID: cameraID, StartTime: start.Add(-24 * time.Hour), EndTime: end.Add(time.Minute), Limit: 1000, SortOrder: "asc",
+	})
+	if err != nil {
+		return nil, err
+	}
+	spans := make([]recordingSpan, 0, len(recs))
+	for _, rec := range recs {
+		spans = append(spans, recordingSpan{ID: rec.ID, Path: rec.FilePath, Start: rec.StartedAt, Duration: time.Duration(rec.Duration * float64(time.Second))})
+	}
+	parts, firstID, err := buildClipParts(spans, start, end)
+	if err != nil {
+		return nil, err
+	}
+	row := storage.ClipRow{
+		ID:          "clip-" + randHex(8),
+		RecordingID: firstID,
+		CameraID:    cameraID,
+		Path:        filepath.Join(s.dir, "clip-"+randHex(8)+".mp4"),
+		Status:      "pending",
+		StartMS:     start.UnixMilli(),
+		EndMS:       end.UnixMilli(),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.db.InsertClip(ctx, row); err != nil {
+		return nil, err
+	}
+	go s.renderParts(row, parts)
+	return &row, nil
+}
+
+func (s *ClipService) renderParts(row storage.ClipRow, parts []clip.Part) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	_ = s.db.UpdateClipResult(ctx, row.ID, "running", "", "", 0, 0, 0)
+	res, err := clip.CutSegments(ctx, row.Path, parts)
+	if err != nil {
+		slog.Warn("range clip render failed", "clip_id", row.ID, "error", err)
+		_ = s.db.UpdateClipResult(ctx, row.ID, "failed", "", err.Error(), 0, 0, 0)
+		return
+	}
+	_ = s.db.UpdateClipResult(ctx, row.ID, "done", res.Path, "", res.ActualStart.Milliseconds(), res.Duration.Milliseconds(), res.Size)
 }

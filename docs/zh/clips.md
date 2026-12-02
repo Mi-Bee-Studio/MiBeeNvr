@@ -7,7 +7,7 @@
 - **纯 Go 重封装**（复用 merge/mediaprobe 的样本表），不调用 FFmpeg、不重新编码；
 - 支持 H.264 / H.265；MJPEG/AVI 会明确拒绝（提示分段导出）；
 - **关键帧对齐**：起点不在 IDR 时自动向前吸附到最近关键帧（响应里 `actual_start_ms` 体现真实起点），避免播放器黑屏；
-- 单个录像内切片；跨录像区间暂不支持（返回明确错误）；
+- 支持**跨录像区间**（按墙上时间）：`{"camera_id":"…","start_at":"2026-12-02T10:00:03Z","end_at":"…"}`，复用 VOD 分片计划逐段裁剪后拼接；段间空缺按实际录像跳过；单次范围上限 6 小时；
 - 输出落在 `<数据目录>/clips/`，默认 24 小时自动清理；token 与片段解耦，可设有效期与下载次数。
 
 ## API
@@ -36,3 +36,12 @@ curl -u admin:密码 -X POST http://<NVR>:9090/api/clips/<clip_id>/share \
 - 剪接点音频按样本时间对齐，个别 G.711 相机可能有 <0.5s 的接缝；
 - 视频参数集（SPS/PPS）变化时，clip 取源文件首段参数集；同段内参数集变化会被 merge 拒绝并返回错误；
 - 分享链接是**公开面**：默认只给 24h，敏感片段请设置 `ttl_seconds` 与 `max_downloads`。
+
+### 跨录像（按时间）
+
+```bash
+curl -u admin:密码 -X POST http://<NVR>:9090/api/clips -H 'Content-Type: application/json' \
+  -d '{"camera_id":"<cam>","start_at":"2026-12-02T10:00:03Z","end_at":"2026-12-02T10:00:43Z"}'
+```
+
+返回同样的 `{clip_id,status}`；只有首段从关键帧对齐开始，后续段整段拼接，编码/参数集不一致会明确报错。

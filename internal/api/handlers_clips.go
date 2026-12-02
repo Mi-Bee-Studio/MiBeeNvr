@@ -26,15 +26,38 @@ func (h *Handler) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		RecordingID string `json:"recording_id"`
+		CameraID    string `json:"camera_id"`
 		StartMS     int64  `json:"start_ms"`
 		EndMS       int64  `json:"end_ms"`
+		StartAt     string `json:"start_at"`
+		EndAt       string `json:"end_at"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	// Cross-recording range form (#1277): camera + RFC3339 wall clock.
 	if strings.TrimSpace(req.RecordingID) == "" {
-		WriteError(w, http.StatusBadRequest, "recording_id is required")
+		if strings.TrimSpace(req.CameraID) == "" || req.StartAt == "" || req.EndAt == "" {
+			WriteError(w, http.StatusBadRequest, "recording_id or (camera_id + start_at + end_at) is required")
+			return
+		}
+		start, err := time.Parse(time.RFC3339, req.StartAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "start_at must be RFC3339")
+			return
+		}
+		end, err := time.Parse(time.RFC3339, req.EndAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "end_at must be RFC3339")
+			return
+		}
+		row, err := h.clipSvc.CreateRange(r.Context(), req.CameraID, start, end)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"clip_id": row.ID, "status": row.Status})
 		return
 	}
 	if req.StartMS < 0 || req.EndMS <= req.StartMS {
