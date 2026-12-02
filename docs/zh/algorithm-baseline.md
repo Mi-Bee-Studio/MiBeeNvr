@@ -29,5 +29,7 @@ make bench-compare CURRENT=/tmp/current.json   # 与 normal 基线比较，默�
 - 后端：纯 Go H.265 解码、`copy_file_range`/reflink 在合并路径的收益、SQLite 替代（如 turso）；
 - 工程：新 Go 版本的标准库/GC/调度改进。
 
+季度节奏：2026-Q4 已完成；**2027-Q1（第二季度）在 #1288 跟踪**，目标在季度末（2027-03-31 前）产出 `tests/bench/reports/2027-Q1.md` 并复核 M5/R4S 基线代表性。
+
 每季度产出一份评估报告（`tests/bench/reports/YYYY-QN.md`，含候选、测量方法、数据、结论；首份见 `tests/bench/reports/2026-Q4.md`），
 判定「采纳」时必须附 `make bench-compare` 的前后对比。

@@ -2463,4 +2463,9 @@
   "health.panel.unavailable": "Данные о состоянии недоступны"
 ,
   "clip.dragHint": "Перетащите по шкале, чтобы выбрать диапазон (числа — для точной правки)"
+,
+  "clip.wallRange": "Из выбора на шкале: {from} → {to}",
+  "clip.selectRange": "Выбрать диапазон",
+  "clip.useSelection": "Создать из выбора",
+  "clip.exitSelect": "Выйти из выбора"
 }

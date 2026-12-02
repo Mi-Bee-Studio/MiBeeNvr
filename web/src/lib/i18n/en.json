@@ -2463,4 +2463,9 @@
   "health.panel.unavailable": "System health unavailable"
 ,
   "clip.dragHint": "Drag on the timeline to pick a range (the number inputs stay for precise tweaks)"
+,
+  "clip.wallRange": "From timeline selection: {from} → {to}",
+  "clip.selectRange": "Select range",
+  "clip.useSelection": "Create from selection",
+  "clip.exitSelect": "Exit selection"
 }

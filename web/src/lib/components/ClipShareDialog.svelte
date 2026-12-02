@@ -2,14 +2,16 @@
   import { t } from '$lib/i18n';
   import { Scissors, Copy, Check, X } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
-  import { createClip, getClip, shareClip, type ClipInfo } from '$lib/api';
+  import { createClip, createClipRange, getClip, shareClip, type ClipInfo } from '$lib/api';
   import { enforceMinLength, percentOf, rangeFromDrag, timeAtRatio } from '$lib/clip-range';
 
-  let { recordingId, durationSec, open, onclose }: {
+  let { recordingId, durationSec, open, onclose, wallRange = null }: {
     recordingId: string;
     durationSec: number;
     open: boolean;
     onclose: () => void;
+    /** Cross-recording selection from the playback timeline (#1290). */
+    wallRange?: { cameraId: string; startISO: string; endISO: string } | null;
   } = $props();
 
   let startSec = $state(0);
@@ -74,7 +76,9 @@
     link = '';
     copied = false;
     try {
-      const res = await createClip(recordingId, Math.round(start * 1000), Math.round(end * 1000));
+      const res = wallRange
+        ? await createClipRange(wallRange.cameraId, wallRange.startISO, wallRange.endISO)
+        : await createClip(recordingId, Math.round(start * 1000), Math.round(end * 1000));
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline) {
         clip = await getClip(res.clip_id);
@@ -108,6 +112,9 @@
         <h3 class="text-base font-semibold flex items-center gap-2"><Scissors size={16} class="text-accent" /> {t('clip.title')}</h3>
         <button class="btn btn-ghost btn-sm" onclick={onclose} aria-label={t('common.close')}><X size={16} /></button>
       </div>
+      {#if wallRange}
+        <p class="text-xs th-text-muted">{t('clip.wallRange', { from: wallRange.startISO, to: wallRange.endISO })}</p>
+      {:else}
       <div class="grid grid-cols-2 gap-3 text-sm">
         <label>
           <span class="th-text-muted text-xs">{t('clip.start')} (s)</span>
@@ -147,6 +154,7 @@
       </div>
       <p class="text-xs th-text-muted">{t('clip.dragHint')}</p>
       <p class="text-xs th-text-muted">{t('clip.hint')}</p>
+      {/if}
       <div class="flex items-center gap-2">
         <button class="btn btn-primary btn-sm" onclick={generate} disabled={busy}>
           {busy ? t('clip.working') : t('clip.generate')}

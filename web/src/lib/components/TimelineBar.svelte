@@ -26,6 +26,9 @@
     currentVideoTime = 0,
     onseek,
     showEvents = false,
+    clipSelectMode = false,
+    clipSelection = null,
+    onclipselect = undefined,
   }: {
     cameraId: string;
     date: string; // YYYY-MM-DD
@@ -33,6 +36,10 @@
     currentVideoTime?: number;
     onseek: (recordingId: string, offsetSeconds: number) => void;
     showEvents?: boolean;
+    /** Clip mode (#1290): drag selects a wall-clock range instead of seeking. */
+    clipSelectMode?: boolean;
+    clipSelection?: { startMs: number; endMs: number } | null;
+    onclipselect?: (startMs: number, endMs: number) => void;
   } = $props();
 
   // Each segment carries the lightweight RecordingTimelineSegment projection
@@ -304,11 +311,33 @@
 
   // Drag state
   let dragging = $state(false);
+  let selectAnchorMs = $state<number | null>(null);
+
+  function selectionPct(ms: number): number {
+    const span = windowEndMs - windowStartMs;
+    if (span <= 0) return 0;
+    return Math.max(0, Math.min(100, ((ms - windowStartMs) / span) * 100));
+  }
+
   function handleMouseDown(e: MouseEvent) {
+    if (clipSelectMode) {
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      selectAnchorMs = clickXtoMs(e.clientX, rect);
+      onclipselect?.(selectAnchorMs, selectAnchorMs);
+      return;
+    }
     dragging = true;
     handleClick(e);
   }
   function handleWindowMouseMove(e: MouseEvent) {
+    if (clipSelectMode) {
+      if (selectAnchorMs == null) return;
+      const bar = document.getElementById('timeline-bar-track');
+      if (!bar) return;
+      const ms = clickXtoMs(e.clientX, bar.getBoundingClientRect());
+      onclipselect?.(Math.min(selectAnchorMs, ms), Math.max(selectAnchorMs, ms));
+      return;
+    }
     if (!dragging) return;
     const bar = document.getElementById('timeline-bar-track') || document.getElementById('timeline-bar-track-tl');
     if (!bar) return;
@@ -321,8 +350,19 @@
     }
   }
   function handleWindowMouseUp() {
+    if (clipSelectMode) selectAnchorMs = null;
     dragging = false;
   }
+
+  $effect(() => {
+    if (!clipSelectMode) return;
+    window.addEventListener('mousemove', handleWindowMouseMove);
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+    };
+  });
 
   $effect(() => {
     if (!dragging) return;
@@ -442,6 +482,12 @@
           onmousemove={handleMouseMove}
           onmouseleave={handleMouseLeave}
         >
+          {#if clipSelection}
+            <div
+              class="absolute inset-y-0 bg-accent/30 pointer-events-none"
+              style="left: {selectionPct(clipSelection.startMs)}%; width: {Math.max(0, selectionPct(clipSelection.endMs) - selectionPct(clipSelection.startMs))}%"
+            ></div>
+          {/if}
           <!-- Recording segments -->
           {#each regularSegments as seg (seg.rec.id)}
             <div

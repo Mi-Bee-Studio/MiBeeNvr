@@ -20,6 +20,7 @@ export {
   batchCameras,
   getSetupGuide,
   createClip,
+  createClipRange,
   getClip,
   shareClip,
   completeSetup,
