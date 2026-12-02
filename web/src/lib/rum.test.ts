@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { recordFirstFrameOnce, recordRum, rumEnabled, rumQueueLength, setRumEnabled } from './rum';
+import { FirstFrameTracker, recordFirstFrameOnce, recordRum, rumEnabled, rumQueueLength, setRumEnabled } from './rum';
 
 describe('rum telemetry', () => {
   afterEach(() => {
@@ -43,5 +43,29 @@ describe('rum telemetry', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.01);
     recordRum('stall');
     expect(rumQueueLength()).toBe(before);
+  });
+});
+
+describe('first-frame tracker', () => {
+  it('measures once per attempt and resets on protocol switch', () => {
+    let now = 1000;
+    const tracker = new FirstFrameTracker(() => now);
+    tracker.begin('cam-a');
+    now += 250;
+    expect(tracker.observe('cam-a')).toBe(250);
+    expect(tracker.observe('cam-a')).toBeNull(); // repeated playing ignored
+    tracker.begin('cam-a'); // protocol switch starts a new attempt
+    now += 90;
+    expect(tracker.observe('cam-a')).toBe(90);
+  });
+
+  it('observes without begin from the first call', () => {
+    let now = 5000;
+    const tracker = new FirstFrameTracker(() => now);
+    now += 40;
+    expect(tracker.observe('cam-b')).toBe(0); // start lazily at the first observe
+    tracker.reset('cam-b');
+    now += 30;
+    expect(tracker.observe('cam-b')).toBe(0);
   });
 });

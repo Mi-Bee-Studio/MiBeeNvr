@@ -16,26 +16,36 @@ import (
 type rumStats struct {
 	mu     sync.Mutex
 	counts map[string]int64
+	sums   map[string]int64 // milliseconds, for events that carry value_ms
 	total  int64
 }
 
-func newRUMStats() *rumStats { return &rumStats{counts: map[string]int64{}} }
+func newRUMStats() *rumStats {
+	return &rumStats{counts: map[string]int64{}, sums: map[string]int64{}}
+}
 
-func (r *rumStats) add(kind string, n int) {
+func (r *rumStats) add(kind string, valueMS int) {
 	r.mu.Lock()
-	r.counts[kind] += int64(n)
-	r.total += int64(n)
+	r.counts[kind]++
+	r.sums[kind] += int64(valueMS)
+	r.total++
 	r.mu.Unlock()
 }
 
-func (r *rumStats) snapshot() (map[string]int64, int64) {
+func (r *rumStats) snapshot() (map[string]int64, int64, map[string]float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make(map[string]int64, len(r.counts))
 	for k, v := range r.counts {
 		out[k] = v
 	}
-	return out, r.total
+	avg := make(map[string]float64, len(r.sums))
+	for k, sum := range r.sums {
+		if sum > 0 && out[k] > 0 {
+			avg[k] = float64(sum) / float64(out[k])
+		}
+	}
+	return out, r.total, avg
 }
 
 var rumKinds = map[string]bool{
@@ -70,7 +80,7 @@ func (h *Handler) handleRUM(w http.ResponseWriter, r *http.Request) {
 		if ev.Protocol != "" {
 			kind += ":" + ev.Protocol
 		}
-		h.rum.add(kind, 1)
+		h.rum.add(kind, ev.ValueMS)
 		accepted++
 	}
 	writeJSON(w, http.StatusAccepted, map[string]int{"accepted": accepted})
@@ -105,7 +115,7 @@ func (h *Handler) handleSystemHealthPanel(w http.ResponseWriter, r *http.Request
 		totalCams = len(h.config.Cameras)
 	}
 
-	rum, rumTotal := h.rum.snapshot()
+	rum, rumTotal, rumAvg := h.rum.snapshot()
 	rumKeys := make([]string, 0, len(rum))
 	for k := range rum {
 		rumKeys = append(rumKeys, k)
@@ -118,6 +128,6 @@ func (h *Handler) handleSystemHealthPanel(w http.ResponseWriter, r *http.Request
 		"rss_bytes": ms.Sys, "goroutines": runtime.NumGoroutine(),
 		"disk_free_bytes": free, "disk_total_bytes": total, "storage_root": root,
 		"cameras_total": totalCams, "cameras_by_status": cameras,
-		"rum_total": rumTotal, "rum_by_type": rum,
+		"rum_total": rumTotal, "rum_by_type": rum, "rum_avg_ms": rumAvg,
 	})
 }
