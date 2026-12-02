@@ -5,6 +5,7 @@ package gbapi
 // direction+speed encoding. Split out of handlers_onvif.go.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,15 @@ const (
 	PTZSuppressWindowMove  = 30 * time.Second
 	PTZSuppressWindowShort = 8 * time.Second
 )
+
+// ptzContext detaches an ONVIF PTZ call from the browser request (#1256).
+// Rapid button presses abort the previous fetch; without WithoutCancel the
+// abort would cancel the in-flight SOAP call and surface as
+// "context canceled / HTTP 500" while the camera never moved. The timeout
+// still bounds a dead camera.
+func ptzContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+}
 
 // gbPTZFromVector maps an ONVIF-style continuous-move vector onto the GB/T
 // 28181 PTZ direction bits (one axis at a time, zoom > tilt > pan priority,
@@ -169,7 +179,9 @@ func (s *server) handlePTZMove(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return
 	}
-	ptz, err := s.deps.Cam.GetONVIFPTZController(r.Context(), cameraID)
+	ctx, cancel := ptzContext(r)
+	defer cancel()
+	ptz, err := s.deps.Cam.GetONVIFPTZController(ctx, cameraID)
 	if err != nil {
 		handleONVIFPTZError(w, cameraID, err)
 		return
@@ -177,11 +189,11 @@ func (s *server) handlePTZMove(w http.ResponseWriter, r *http.Request) {
 	vec := onvif.PTZVector{Pan: req.Pan, Tilt: req.Tilt, Zoom: req.Zoom}
 	switch req.Mode {
 	case "continuous":
-		err = ptz.ContinuousMove(r.Context(), vec)
+		err = ptz.ContinuousMove(ctx, vec)
 	case "absolute":
-		err = ptz.AbsoluteMove(r.Context(), vec)
+		err = ptz.AbsoluteMove(ctx, vec)
 	case "relative":
-		err = ptz.RelativeMove(r.Context(), vec)
+		err = ptz.RelativeMove(ctx, vec)
 	}
 	if err != nil {
 		logger.Error("PTZ command failed", "camera_id", cameraID, "error", err, "path", r.URL.Path)
@@ -214,12 +226,14 @@ func (s *server) handlePTZStop(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return
 	}
-	ptz, err := s.deps.Cam.GetONVIFPTZController(r.Context(), cameraID)
+	ctx, cancel := ptzContext(r)
+	defer cancel()
+	ptz, err := s.deps.Cam.GetONVIFPTZController(ctx, cameraID)
 	if err != nil {
 		handleONVIFPTZError(w, cameraID, err)
 		return
 	}
-	if err := ptz.Stop(r.Context(), true, true); err != nil {
+	if err := ptz.Stop(ctx, true, true); err != nil {
 		logger.Error("PTZ stop failed", "camera_id", cameraID, "error", err, "path", r.URL.Path)
 		WriteError(w, http.StatusInternalServerError, "PTZ stop failed")
 		return
@@ -336,12 +350,14 @@ func (s *server) handlePTZCreatePreset(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return
 	}
-	ptz, err := s.deps.Cam.GetONVIFPTZController(r.Context(), cameraID)
+	ctx, cancel := ptzContext(r)
+	defer cancel()
+	ptz, err := s.deps.Cam.GetONVIFPTZController(ctx, cameraID)
 	if err != nil {
 		handleONVIFPTZError(w, cameraID, err)
 		return
 	}
-	token, err := ptz.SetPreset(r.Context(), req.Name)
+	token, err := ptz.SetPreset(ctx, req.Name)
 	if err != nil {
 		logger.Error("create PTZ preset failed", "camera_id", cameraID, "error", err, "path", r.URL.Path)
 		WriteError(w, http.StatusInternalServerError, "create PTZ preset failed")
@@ -365,12 +381,14 @@ func (s *server) handlePTZGoToPreset(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return
 	}
-	ptz, err := s.deps.Cam.GetONVIFPTZController(r.Context(), cameraID)
+	ctx, cancel := ptzContext(r)
+	defer cancel()
+	ptz, err := s.deps.Cam.GetONVIFPTZController(ctx, cameraID)
 	if err != nil {
 		handleONVIFPTZError(w, cameraID, err)
 		return
 	}
-	if err := ptz.GoToPreset(r.Context(), token); err != nil {
+	if err := ptz.GoToPreset(ctx, token); err != nil {
 		logger.Error("go to PTZ preset failed", "camera_id", cameraID, "error", err, "path", r.URL.Path)
 		WriteError(w, http.StatusInternalServerError, "go to PTZ preset failed")
 		return
@@ -392,12 +410,14 @@ func (s *server) handlePTZDeletePreset(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return
 	}
-	ptz, err := s.deps.Cam.GetONVIFPTZController(r.Context(), cameraID)
+	ctx, cancel := ptzContext(r)
+	defer cancel()
+	ptz, err := s.deps.Cam.GetONVIFPTZController(ctx, cameraID)
 	if err != nil {
 		handleONVIFPTZError(w, cameraID, err)
 		return
 	}
-	if err := ptz.RemovePreset(r.Context(), token); err != nil {
+	if err := ptz.RemovePreset(ctx, token); err != nil {
 		logger.Error("delete PTZ preset failed", "camera_id", cameraID, "error", err, "path", r.URL.Path)
 		WriteError(w, http.StatusInternalServerError, "delete PTZ preset failed")
 		return
