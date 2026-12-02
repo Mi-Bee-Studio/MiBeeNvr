@@ -25,6 +25,7 @@ func (cm *CameraManager) createRecorder(cam config.CameraConfig, segDur time.Dur
 		return nil
 	}
 
+	cm.attachRecordGate(cam, rec)
 	// Initialize StreamHub for frame fan-out on all recorders
 	initStreamHub(rec, cam.ID, cm.metrics)
 	// Register the recorder's hub in the central registry so that push ingest

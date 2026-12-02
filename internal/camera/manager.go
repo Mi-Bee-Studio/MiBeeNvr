@@ -27,6 +27,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onvif"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/recorder"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/substream"
@@ -151,11 +152,14 @@ type CameraUpdate struct {
 }
 
 type CameraManager struct {
-	cfg        *config.Config
-	store      *storage.Manager
-	db         *storage.DB
-	configPath string
-	metrics    *metrics.Metrics
+	cfg *config.Config
+	// recordGates let the recorder flip live-only/recording without a restart (#1225).
+	recordGatesMu sync.Mutex
+	recordGates   map[string]*recorder.RecordGate
+	store         *storage.Manager
+	db            *storage.DB
+	configPath    string
+	metrics       *metrics.Metrics
 	// subStreams pulls camera sub-streams on demand (#513). Constructed here,
 	// torn down with the manager; per-camera teardown rides the camera
 	// lifecycle (StopCamera/RemoveCamera/UpdateCamera).
