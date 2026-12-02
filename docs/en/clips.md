@@ -7,7 +7,7 @@ The playback page's "Clip & share" cuts a short MP4 and mints a **login-free** s
 - **Pure-Go remux** (reuses the merge/mediaprobe sample tables); no FFmpeg, no re-encoding;
 - H.264 / H.265 only; MJPEG/AVI is rejected with a clear message;
 - **Keyframe alignment**: a start that is not an IDR snaps back to the nearest one (`actual_start_ms` reports the real start) so players never show black;
-- **Cross-recording ranges** (wall clock) are supported: `{"camera_id":"…","start_at":"2026-12-02T10:00:03Z","end_at":"…"}` trims each overlapping recording and concatenates them; gaps are skipped, and one range is capped at 6 hours;
+- **Cross-recording ranges** (wall clock) are supported: `{"camera_id":"…","start_at":"2026-12-02T10:00:03Z","end_at":"…"}` trims each overlapping recording and concatenates them; gaps are skipped, and one range is capped at 10 minutes;
 - Files land in `<data>/clips/` and are pruned after 24 h; tokens are decoupled from files and can carry an expiry and a download cap.
 
 ## API

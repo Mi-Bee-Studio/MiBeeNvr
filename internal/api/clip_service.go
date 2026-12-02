@@ -214,8 +214,8 @@ func (s *ClipService) CreateRange(ctx context.Context, cameraID string, start, e
 	if !end.After(start) {
 		return nil, errors.New("end_at must be after start_at")
 	}
-	if end.Sub(start) > 6*time.Hour {
-		return nil, errors.New("range exceeds the 6h clip limit")
+	if end.Sub(start) > 10*time.Minute {
+		return nil, errors.New("range exceeds the 10 minute clip limit")
 	}
 	recs, err := s.db.ListRecordings(ctx, model.RecordingFilter{
 		CameraID: cameraID, StartTime: start.Add(-24 * time.Hour), EndTime: end.Add(time.Minute), Limit: 1000, SortOrder: "asc",
