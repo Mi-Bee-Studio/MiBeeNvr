@@ -112,6 +112,21 @@ func FinalizeSegment(p SegmentFinalizeParams) {
 	if p.BeforeMuxerClose != nil {
 		p.BeforeMuxerClose()
 	}
+	// A one-frame segment's sample duration came from the first-frame clamp
+	// (1ms): no previous arrival exists to diff against. Replace it with the
+	// segment's wall span before the moov is written, so merged buckets and
+	// downloaded files keep a truthful timeline (#1297; seen as 22 samples at
+	// 1ms for 11 minutes of adaptive timelapse footage).
+	if p.FrameCount == 1 {
+		if span := finishStart.Sub(p.SegStart); span >= time.Second {
+			if patcher, ok := p.Muxer.(interface{ PatchLastVideoSampleDuration(time.Duration) error }); ok {
+				if err := patcher.PatchLastVideoSampleDuration(span); err != nil {
+					p.Log.Warn("failed to patch single-frame duration",
+						"camera_id", p.CameraID, "error", err)
+				}
+			}
+		}
+	}
 	if err := p.Muxer.Close(); err != nil {
 		p.Log.Error("failed to close muxer",
 			"camera_id", p.CameraID, "error", err)

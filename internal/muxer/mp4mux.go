@@ -245,6 +245,31 @@ func (m *MP4Muxer) WriteSample(trackID int, data []byte, pts time.Duration, dura
 	return m.appendSample(t, data, duration)
 }
 
+// PatchLastVideoSampleDuration rewrites the duration of the most recent video
+// sample. Recorders use it when a segment turns out to hold a single frame:
+// the live write path clamps the first frame's duration to 1ms (there is no
+// previous arrival to diff against), but the segment's wall span is the honest
+// duration — leaving 1ms made merged buckets declare a few milliseconds for
+// many minutes of sparse timelapse footage (#1297).
+func (m *MP4Muxer) PatchLastVideoSampleDuration(d time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ErrClosed
+	}
+	if d <= 0 {
+		return fmt.Errorf("duration must be positive")
+	}
+	for _, t := range m.tracks {
+		if t.isAudio || len(t.samples) == 0 {
+			continue
+		}
+		t.samples[len(t.samples)-1].duration = d
+		return nil
+	}
+	return fmt.Errorf("no video sample to patch")
+}
+
 // WriteAudioSample writes a raw AAC frame as a sample to the specified audio track.
 func (m *MP4Muxer) WriteAudioSample(trackID int, data []byte, pts time.Duration, duration time.Duration) error {
 	m.mu.Lock()
