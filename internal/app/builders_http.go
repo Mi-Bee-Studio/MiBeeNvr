@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -59,6 +60,19 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		return resource.BuildReport(resource.ReadProbe(), os.Getenv(resource.EnvTier), cfg.Resources.Tier)
 	})
 	handler := api.NewHandler(db, store, authMW, cfg, camMgr, hlsMgr, configPath, deps.mergeMgr, cloudProxy, deps.mergeScheduler, deps.gb28181DevMgr, deps.gb28181SessionMgr, deps.timeSyncSvc)
+	// Share clips (#1218): files live next to the database, 24h TTL.
+	clipDataDir := filepath.Dir(cfg.Storage.DBPath)
+	if cfg.Storage.DBPath == "" {
+		clipDataDir = filepath.Dir(configPath)
+	}
+	clipSvc := api.NewClipService(db, clipDataDir, 24*time.Hour)
+	handler.SetClipService(clipSvc)
+	go func() {
+		for {
+			time.Sleep(time.Hour)
+			clipSvc.Cleanup(context.Background(), time.Now())
+		}
+	}()
 
 	// First-boot setup code (#879): printed to the terminal/log so the person
 	// at the machine claims the admin account before any LAN peer can. Loopback

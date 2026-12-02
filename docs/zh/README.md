@@ -81,6 +81,7 @@
 | [算法基线与引入门槛](algorithm-baseline.md) | bench 基线快照、回归门与季度候选清单 |
 | [长稳与泄漏回归](soak.md) | soak 采样脚本、阈值与 M5 基线 |
 | [用户与角色](users-roles.md) | 多用户、admin/operator/viewer 权限矩阵 |
+| [片段剪辑与分享短链](clips.md) | 纯 Go 切片、关键帧对齐与免登录短链 |
 | [Home Assistant](home-assistant.md) | HA 相机/REST/传感器集成 |
 | [WebDAV / FTP](webdav-ftp.md) | WebDAV 与 FTP 文件访问——对比与快速上手 |
 | [WebDAV 集成](webdav-integration.md) | 内置 WebDAV 服务器详解 |

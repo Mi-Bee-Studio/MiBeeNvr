@@ -2439,4 +2439,17 @@
   "setup.wizard.skip": "跳过",
   "setup.wizard.next": "下一步",
   "setup.wizard.finish": "开始使用"
+,
+  "clip.button": "剪辑分享",
+  "clip.title": "生成片段分享链接",
+  "clip.start": "开始",
+  "clip.end": "结束",
+  "clip.hint": "纯 Go 重封装、不重新编码；起点会自动向前对齐到最近关键帧。",
+  "clip.generate": "生成片段",
+  "clip.working": "生成中…",
+  "clip.result": "{dur}s · {size} MB",
+  "clip.expiry": "链接 24 小时有效，可直接发给别人（无需登录）。",
+  "clip.ready": "片段已生成，链接已复制可用",
+  "clip.failed": "片段生成失败",
+  "clip.badRange": "结束时间必须大于开始时间"
 }

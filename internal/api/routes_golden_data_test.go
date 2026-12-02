@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (302 entries, 2026-12-02).
+// goldenRoutes returns the pinned route surface (307 entries, 2026-12-02).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -83,6 +83,8 @@ func goldenRoutes() []string {
 		"GET /api/cameras/{id}/trace",
 		"GET /api/cameras/{id}/xiaomi/device-info",
 		"GET /api/capabilities",
+		"GET /api/clips/download",
+		"GET /api/clips/{id}",
 		"GET /api/diagnostics/bundle",
 		"GET /api/doorbell/calls",
 		"GET /api/doorbell/calls/{callID}/snapshot",
@@ -181,6 +183,7 @@ func goldenRoutes() []string {
 		"GET /api/ws/camera/{id}/audio-upstream",
 		"GET /api/xiaomi/check-vendor",
 		"GET /api/xiaomi/devices",
+		"GET /c/{token}",
 		"GET /models/{filename}",
 		"HEAD /api/offload/objects/{id}",
 		"HEAD /api/recordings/{id}/audio.wav",
@@ -221,6 +224,8 @@ func goldenRoutes() []string {
 		"POST /api/cameras/{id}/xiaomi/ptz/stop",
 		"POST /api/cameras/{id}/xiaomi/two-way-audio/start",
 		"POST /api/cameras/{id}/xiaomi/two-way-audio/stop",
+		"POST /api/clips",
+		"POST /api/clips/{id}/share",
 		"POST /api/diagnostics/app",
 		"POST /api/doorbell/calls/{callID}/answer",
 		"POST /api/doorbell/calls/{callID}/bye",

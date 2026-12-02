@@ -316,7 +316,7 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // CREATE covers fresh installs.
 //
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "45"
+const currentSchemaVersion = "46"
 
 // CurrentSchemaVersion exposes the schema version as an int for callers that
 // must compare it against a backup manifest (#1216).
@@ -415,6 +415,35 @@ func (d *DB) Init(ctx context.Context) error {
 	}
 	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)")
 	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_actor_ts ON audit_log(actor, ts)")
+	clipSQL := `CREATE TABLE IF NOT EXISTS clips (
+		id TEXT PRIMARY KEY,
+		recording_id TEXT NOT NULL,
+		camera_id TEXT NOT NULL DEFAULT '',
+		path TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending',
+		error TEXT NOT NULL DEFAULT '',
+		start_ms INTEGER NOT NULL DEFAULT 0,
+		end_ms INTEGER NOT NULL DEFAULT 0,
+		actual_ms INTEGER NOT NULL DEFAULT 0,
+		duration_ms INTEGER NOT NULL DEFAULT 0,
+		size_bytes INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL
+	)`
+	if _, err := d.db.ExecContext(ctx, clipSQL); err != nil {
+		return fmt.Errorf("create clips: %w", err)
+	}
+	tokenSQL := `CREATE TABLE IF NOT EXISTS clip_tokens (
+		token TEXT PRIMARY KEY,
+		clip_id TEXT NOT NULL,
+		expires_at TEXT NOT NULL,
+		max_downloads INTEGER NOT NULL DEFAULT 0,
+		downloads INTEGER NOT NULL DEFAULT 0
+	)`
+	if _, err := d.db.ExecContext(ctx, tokenSQL); err != nil {
+		return fmt.Errorf("create clip_tokens: %w", err)
+	}
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created_at)")
+
 	featSQL := `CREATE TABLE IF NOT EXISTS feature_flags (
 		key TEXT PRIMARY KEY,
 		value BOOLEAN NOT NULL DEFAULT FALSE,
