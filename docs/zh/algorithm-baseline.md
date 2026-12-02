@@ -29,5 +29,5 @@ make bench-compare CURRENT=/tmp/current.json   # 与 normal 基线比较，默�
 - 后端：纯 Go H.265 解码、`copy_file_range`/reflink 在合并路径的收益、SQLite 替代（如 turso）；
 - 工程：新 Go 版本的标准库/GC/调度改进。
 
-每季度产出一份评估报告（`tests/bench/reports/YYYY-QN.md`，含候选、测量方法、数据、结论），
+每季度产出一份评估报告（`tests/bench/reports/YYYY-QN.md`，含候选、测量方法、数据、结论；首份见 `tests/bench/reports/2026-Q4.md`），
 判定「采纳」时必须附 `make bench-compare` 的前后对比。

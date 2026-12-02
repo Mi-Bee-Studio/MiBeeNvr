@@ -29,4 +29,4 @@ Otherwise: record the verdict, do not adopt.
 - backend: pure-Go H.265 decode, `copy_file_range`/reflink on the merge path, SQLite alternatives (turso);
 - engineering: new Go stdlib/GC/scheduler gains.
 
-Each quarter produces a report under `tests/bench/reports/YYYY-QN.md` (candidates, method, numbers, verdict); an "adopt" verdict must attach the before/after `make bench-compare` output.
+Each quarter produces a report under `tests/bench/reports/YYYY-QN.md` (candidates, method, numbers, verdict; first one: `tests/bench/reports/2026-Q4.md`); an "adopt" verdict must attach the before/after `make bench-compare` output.
