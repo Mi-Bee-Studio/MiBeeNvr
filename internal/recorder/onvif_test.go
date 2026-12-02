@@ -950,3 +950,23 @@ func TestONVIFRecorder_CreateDelegatePropagatesRecordEnabled(t *testing.T) {
 		})
 	}
 }
+
+type gateStubRecorder struct {
+	mockRecorder
+	gate *RecordGate
+}
+
+func (g *gateStubRecorder) SetRecordGate(x *RecordGate) { g.gate = x }
+
+func TestONVIFSetRecordGatePropagates(t *testing.T) {
+	stub := &gateStubRecorder{}
+	r := &ONVIFRecorder{delegate: stub}
+	gate := NewRecordGate(false)
+	r.SetRecordGate(gate)
+	if stub.gate != gate {
+		t.Fatal("gate must propagate to the current delegate")
+	}
+	if gate.Enabled() {
+		t.Fatal("gate state must be preserved")
+	}
+}

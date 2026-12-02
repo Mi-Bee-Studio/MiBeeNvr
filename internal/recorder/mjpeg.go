@@ -54,6 +54,8 @@ type MJPEGConfig struct {
 	// RecordEnabled gates segment writes (nil => record; ptr-to-false => live-only).
 	// See BaseConfig.RecordEnabled for details.
 	RecordEnabled *bool
+	// Gate overrides RecordEnabled at runtime (#1225).
+	Gate *RecordGate
 	// Form selects the video-only segment shape: "" or "avi" (default) →
 	// single-file AVI container; "dir" → legacy per-frame JPEG directory.
 	// Audio-enabled cameras always record AVI regardless of this field.
@@ -495,7 +497,8 @@ func (r *MJPEGRecorder) writeFrames(done chan struct{}) {
 		// Live-only mode: drain the channel (so the RTP callback's non-blocking
 		// send never blocks) but perform no segment I/O. The StreamHub fan-out
 		// already happened in the RTP callback, so live preview keeps working.
-		if r.cfg.RecordEnabled != nil && !*r.cfg.RecordEnabled {
+		if (r.cfg.Gate != nil && !r.cfg.Gate.Enabled()) ||
+			(r.cfg.Gate == nil && r.cfg.RecordEnabled != nil && !*r.cfg.RecordEnabled) {
 			// Manual recording window (#660): an armed window overrides the
 			// live-only gate for its duration.
 			if !r.manual.Active(time.Now()) {
@@ -716,3 +719,6 @@ func (r *MJPEGRecorder) closeCurrentSegment() {
 	r.curIsAVI = false
 	r.frameCount = 0
 }
+
+// SetRecordGate installs the runtime recording switch (#1225).
+func (r *MJPEGRecorder) SetRecordGate(g *RecordGate) { r.cfg.Gate = g }
