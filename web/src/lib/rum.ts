@@ -57,6 +57,37 @@ export function recordFirstFrameOnce(cameraId: string, protocol: string): void {
   recordRum('first_frame', { protocol });
 }
 
+/**
+ * Measures the first frame of a camera session (#1280): begin() when the
+ * player starts connecting, observe() on the first 'playing'. Repeated
+ * observations are ignored; reset() starts a new attempt (protocol switch).
+ */
+export class FirstFrameTracker {
+  private starts = new Map<string, number>();
+  private reported = new Set<string>();
+
+  constructor(private now: () => number = () => Date.now()) {}
+
+  begin(cameraId: string): void {
+    this.starts.set(cameraId, this.now());
+    this.reported.delete(cameraId);
+  }
+
+  /** Returns elapsed ms once per attempt, null for repeats/unknown cameras. */
+  observe(cameraId: string): number | null {
+    if (this.reported.has(cameraId)) return null;
+    if (!this.starts.has(cameraId)) this.starts.set(cameraId, this.now());
+    this.reported.add(cameraId);
+    const start = this.starts.get(cameraId) ?? this.now();
+    return Math.max(0, Math.round(this.now() - start));
+  }
+
+  reset(cameraId: string): void {
+    this.starts.delete(cameraId);
+    this.reported.delete(cameraId);
+  }
+}
+
 export function recordProtocolFallback(from: string, to: string): void {
   recordRum('protocol_fallback', { protocol: from + '->' + to });
 }

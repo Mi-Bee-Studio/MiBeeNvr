@@ -53,7 +53,7 @@
     </div>
     <div class="flex items-center justify-between mt-3 gap-3">
       <div class="text-xs th-text-muted">
-        {t('health.panel.rum')}: {panel.rum_total}
+        {t('health.panel.rum')}: {panel.rum_total}{panel.rum_avg_ms?.['first_frame:webrtc'] ? ` · ~${Math.round(panel.rum_avg_ms['first_frame:webrtc'])} ms` : ''}
       </div>
       <label class="flex items-center gap-2 text-xs cursor-pointer">
         <input type="checkbox" checked={enabled} onchange={toggleRum} />
