@@ -819,7 +819,16 @@
   {/if}
 
   <!-- Delete confirmation modal -->
-  {#if deleteConfirm && recording}
+  {#if recording}
+      <ClipShareDialog
+        recordingId={recording.id}
+        durationSec={recording.duration ?? 0}
+        open={showClipShare}
+        onclose={() => (showClipShare = false)}
+      />
+    {/if}
+
+    {#if deleteConfirm && recording}
     <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
       <div class="card max-w-md w-full p-6">
         <h3 class="text-lg font-semibold th-text-primary mb-4">{t('detail.deleteTitle')}</h3>
