@@ -646,8 +646,7 @@
              (right). Both act in place — no route navigation, no flash. -->
         {#if currentViewDay}
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            {#if dayMerge && recording}
-              {#if recording}
+            {#if recording}
               <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (showClipShare = true)}>
                 <Scissors size={14} /> {t('clip.button')}
               </button>
@@ -660,6 +659,7 @@
                 </button>
               {/if}
             {/if}
+            {#if dayMerge && recording}
             <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
                 <button
                   type="button"
