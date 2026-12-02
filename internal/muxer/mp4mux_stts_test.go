@@ -87,3 +87,18 @@ func TestSttsRunLengthEncoded(t *testing.T) {
 		require.Equal(t, w, info.Samples[i].Duration, "expanded stts must preserve sample %d duration", i)
 	}
 }
+
+func TestPatchLastVideoSampleDuration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "single.mp4")
+	m := NewMP4Muxer(path)
+	id, err := m.AddH264Track(testSPS, testPPS)
+	require.NoError(t, err)
+	require.NoError(t, m.WriteSample(id, []byte{0x65, 0x88, 0x80, 0x40}, 0, time.Millisecond))
+	require.NoError(t, m.PatchLastVideoSampleDuration(5*time.Second))
+	require.NoError(t, m.Close())
+
+	info, err := mediaprobe.ParseSegment(path)
+	require.NoError(t, err)
+	require.Equal(t, 5*time.Second, info.EffectiveDuration(), "patched duration must survive Close (#1297)")
+}
