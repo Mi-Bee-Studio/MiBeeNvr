@@ -163,6 +163,22 @@ func (s MergeStats) FileDurationSec() float64 {
 	return 0
 }
 
+// verifyMergedFile compares the finished file's effective duration with the
+// span the merge planned (FileDurationSec, i.e. post-compression). A large
+// shortfall means the writer lost samples or left a stub movie header; callers
+// flag the row instead of publishing a timeline the file cannot reach (#1297).
+func verifyMergedFile(path string, planned time.Duration) (actual time.Duration, diverged bool, err error) {
+	info, err := ParseSegment(path)
+	if err != nil {
+		return 0, false, err
+	}
+	actual = info.EffectiveDuration()
+	if planned <= 10*time.Second || actual <= 0 {
+		return actual, false, nil
+	}
+	return actual, actual < planned/2, nil
+}
+
 // Timelapse dwell compression (#496): adaptive sparse mode stores one keyframe
 // per timelapse_interval (~30s) ON THE REAL-TIME AXIS, so any player — the SPA
 // included, and crucially a DOWNLOADED file in a local player — freezes each

@@ -21,6 +21,27 @@ var logger = slog.Default().With("component", "mediaprobe")
 var ErrNoVideoTrack = errors.New("no video track found")
 
 // SegmentInfo contains parsed metadata and sample table from an MP4 segment.
+// EffectiveDuration returns the playable span of the segment: the larger of
+// the movie-header duration and the sum of the sample-table durations. Merged
+// or fragmented outputs occasionally carry a stub mdhd (seen on M5: 22ms for a
+// row that claims 698s) while their sample table is intact (#1297), so the
+// header alone under-reports what a player can actually reach.
+func (s *SegmentInfo) EffectiveDuration() time.Duration {
+	if s == nil {
+		return 0
+	}
+	var sum time.Duration
+	if s.Timescale > 0 {
+		for _, smp := range s.Samples {
+			sum += time.Duration(float64(smp.Duration) / float64(s.Timescale) * float64(time.Second))
+		}
+	}
+	if sum > s.TotalDuration {
+		return sum
+	}
+	return s.TotalDuration
+}
+
 type SegmentInfo struct {
 	Codec         string // "h264" or "h265"
 	SPS           []byte // H.264 only

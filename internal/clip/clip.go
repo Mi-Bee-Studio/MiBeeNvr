@@ -282,15 +282,7 @@ func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart b
 
 // fileDuration prefers the sample-table sum when mdhd lies: merged/fragmented
 // MP4s in the wild carry a stub movie duration (seen 22ms for ~700s) while the
-// samples are intact (#1290 M5). Taking the larger of the two is safe because
-// every writer computes real durations from the samples.
+// samples are intact (#1290 M5).
 func fileDuration(info *merge.SegmentInfo) time.Duration {
-	var sampleTotal time.Duration
-	for _, s := range info.Samples {
-		sampleTotal += sampleDur(s.Duration, info.Timescale)
-	}
-	if sampleTotal > info.TotalDuration {
-		return sampleTotal
-	}
-	return info.TotalDuration
+	return info.EffectiveDuration()
 }

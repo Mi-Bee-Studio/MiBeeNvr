@@ -496,6 +496,21 @@ func (r *RollingMergeCoordinator) mergeAudioRun(ctx context.Context, cameraID st
 	}
 	durSec := math.Round(totalDur.Seconds()*1000) / 1000
 
+	quality := ComputeMergeQuality(recs[0].StartedAt, recs[len(recs)-1].EndedAt, durSec, r.resolveRollingConfig(cameraID).MinDuration.Seconds())
+	// #1297: the DB window and the file's playable span can diverge (a merged
+	// row claiming 698s pointed at a file whose moov declared 22ms). Surface
+	// the mismatch and mark the row instead of publishing an unreachable
+	// timeline; clip planning already clamps to the effective duration.
+	if stats != nil {
+		if planned := time.Duration(stats.FileDurationSec() * float64(time.Second)); planned > 10*time.Second {
+			if actual, diverged, verr := verifyMergedFile(finalPath, planned); verr == nil && diverged {
+				rollingLogger.Warn("merged file shorter than planned", "path", finalPath,
+					"planned_s", planned.Seconds(), "actual_s", actual.Seconds())
+				quality = "fragmented"
+			}
+		}
+	}
+
 	mergedRec := &model.Recording{
 		ID:           strconv.FormatInt(time.Now().UnixNano(), 10),
 		CameraID:     cameraID,
@@ -507,7 +522,7 @@ func (r *RollingMergeCoordinator) mergeAudioRun(ctx context.Context, cameraID st
 		FileSize:     fi.Size(),
 		FrameCount:   totalFrames,
 		MergeStatus:  model.MergeStatusMerged,
-		MergeQuality: ComputeMergeQuality(recs[0].StartedAt, recs[len(recs)-1].EndedAt, durSec, r.resolveRollingConfig(cameraID).MinDuration.Seconds()),
+		MergeQuality: quality,
 		TimelineMap:  stats.TimelineMapJSON(),
 	}
 

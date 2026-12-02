@@ -79,7 +79,12 @@ func (s *ClipService) render(row storage.ClipRow, src string, startMS, endMS int
 		_ = s.db.UpdateClipResult(ctx, row.ID, "failed", "", err.Error(), 0, 0, 0)
 		return
 	}
-	_ = s.db.UpdateClipResult(ctx, row.ID, "done", res.Path, "", res.ActualStart.Milliseconds(), res.Duration.Milliseconds(), res.Size)
+	if uerr := s.db.UpdateClipResult(ctx, row.ID, "done", res.Path, "", res.ActualStart.Milliseconds(), res.Duration.Milliseconds(), res.Size); uerr != nil {
+		slog.Warn("range clip result update failed", "clip_id", row.ID, "error", uerr)
+	}
+	// Operators need an explicit completion line: without it a long render is
+	// indistinguishable from a stuck one (#1294 investigation on M5).
+	slog.Info("range clip done", "clip_id", row.ID, "duration_ms", res.Duration.Milliseconds(), "size", res.Size)
 }
 
 // Share mints a token for a finished clip. maxDownloads 0 = unlimited.

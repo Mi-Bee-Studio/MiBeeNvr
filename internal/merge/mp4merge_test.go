@@ -1177,3 +1177,23 @@ func TestMergeMP4Segments_AACGapStillDrops(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, merged.HasAudio, "AAC gap-run keeps the legacy drop")
 }
+
+func TestVerifyMergedFileFlagsShortfall(t *testing.T) {
+	dir := t.TempDir()
+	path := createTestH265Segment(t, dir)
+	info, err := ParseSegment(path)
+	require.NoError(t, err)
+	actual := info.EffectiveDuration()
+	require.Greater(t, actual, time.Duration(0))
+
+	// Planned span four times what the file holds -> flagged.
+	got, diverged, err := verifyMergedFile(path, actual*4+20*time.Second)
+	require.NoError(t, err)
+	require.True(t, diverged)
+	require.Greater(t, got, time.Duration(0))
+
+	// Planned span matching the file -> healthy.
+	_, diverged, err = verifyMergedFile(path, actual)
+	require.NoError(t, err)
+	require.False(t, diverged)
+}
