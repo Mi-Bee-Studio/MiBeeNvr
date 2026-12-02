@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,4 +67,32 @@ func TestClipShareLifecycle(t *testing.T) {
 	h.Routes().ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusFound, rec.Code)
 	assert.Contains(t, rec.Header().Get("Location"), "/api/clips/download?token=tok-redirect")
+}
+
+func TestClipDownloadIsPublicButStatusIsNot(t *testing.T) {
+	db, store := setupTestDB(t)
+	t.Cleanup(func() { _ = db.Close() })
+	dir := t.TempDir()
+	hash, err := middleware.HashPassword("pw")
+	require.NoError(t, err)
+	h := testHandlerWithAuth(db, store, "admin", hash)
+	h.SetClipService(NewClipService(db, dir, time.Hour))
+
+	clipPath := filepath.Join(dir, "clips", "c.mp4")
+	require.NoError(t, os.MkdirAll(filepath.Dir(clipPath), 0o755))
+	require.NoError(t, os.WriteFile(clipPath, []byte("bytes"), 0o644))
+	require.NoError(t, db.InsertClip(context.Background(), storage.ClipRow{ID: "c", RecordingID: "r", Path: clipPath, Status: "done", CreatedAt: time.Now().UTC()}))
+	require.NoError(t, db.CreateClipToken(context.Background(), storage.ClipTokenRow{Token: "tok-pub", ClipID: "c", ExpiresAt: time.Now().Add(time.Hour)}))
+
+	// Token-only download works without any credentials (product requirement).
+	req := httptest.NewRequest(http.MethodGet, "/api/clips/download?token=tok-pub", nil)
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	// The clip metadata endpoint stays authenticated.
+	req = httptest.NewRequest(http.MethodGet, "/api/clips/c", nil)
+	rec = httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }

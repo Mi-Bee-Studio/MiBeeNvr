@@ -353,7 +353,6 @@ func (h *Handler) Routes() http.Handler {
 		r.Post("/api/clips", h.handleCreateClip)
 		r.Get("/api/clips/{id}", h.handleGetClip)
 		r.Post("/api/clips/{id}/share", h.handleShareClip)
-		r.Get("/api/clips/download", h.handleClipDownload)
 		r.Get("/api/setup/guide", h.handleSetupGuide)
 		r.Post("/api/setup/complete", h.handleSetupComplete)
 		r.Get("/api/settings/tls", h.handleGetTLS)
@@ -425,6 +424,7 @@ func (h *Handler) registerPublicRoutes(r chi.Router) {
 		camerasapi.RegisterPublic(r, camerasDeps(h))
 		// Share clips (#1218): the token IS the credential.
 		r.Get("/c/{token}", h.handleClipShortLink)
+		r.Get("/api/clips/download", h.handleClipDownload)
 		// GB28181 snapshot upload lives in the gb domain (public callback).
 		gbapi.RegisterPublic(r, gbDeps(h))
 		// ONVIF push-event notify consumer (public, rate-limited — the token
