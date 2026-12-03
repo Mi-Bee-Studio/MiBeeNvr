@@ -390,6 +390,7 @@ curl -X PUT http://localhost:9090/api/cameras/<camera-id> \
 2. NAT 场景切换 `media_transport: tcp-passive`
 3. TCP 组帧报错时依次尝试 `tcp_framing: rfc4571 / 0x24 / auto`
 4. 编码：H.264/H.265 自动探测，无需配置
+5. 状态含义：相机的「录制中」以**收到媒体**为准。设备已注册、INVITE 也有应答但不出流时，相机显示「重连中」并走常规的离线告警与自动重试；设备恢复出流后自动回到「录制中」（日志对应 `first RTP received — session confirmed`）。
 
 ### 花屏 / 马赛克（图像下半截模糊有码）
 

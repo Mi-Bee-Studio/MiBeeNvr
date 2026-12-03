@@ -390,6 +390,7 @@ curl -X PUT http://localhost:9090/api/cameras/<camera-id> \
 2. Behind NAT, switch to `media_transport: tcp-passive`
 3. On TCP framing errors, try `tcp_framing: rfc4571 / 0x24 / auto`
 4. Codec: H.264/H.265 auto-detected, no configuration needed
+5. Status semantics: a GB28181 camera is **recording** only once media arrives. A device that is registered and answers the INVITE but sends no stream shows as **reconnecting** and goes through the usual offline alerting and auto-retry; it returns to recording by itself once the device streams (the log line is `first RTP received — session confirmed`).
 
 ### Macroblock corruption / tearing (blurry bottom half)
 

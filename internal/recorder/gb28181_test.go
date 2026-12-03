@@ -212,15 +212,22 @@ func TestGB28181Recorder_GetHub(t *testing.T) {
 // TestGB28181Recorder_StatusTransitions tests status transitions through lifecycle.
 func TestGB28181Recorder_StatusTransitions(t *testing.T) {
 	ctx := context.Background()
-	rec := NewGB28181Recorder(GB28181Config{CameraID: "test-cam", Encoding: "h264"}, nil)
+	store, err := storage.NewManager(t.TempDir())
+	require.NoError(t, err)
+	rec := NewGB28181Recorder(GB28181Config{
+		CameraID: "test-cam", Encoding: "h264", Store: store, RecordEnabled: true,
+	}, nil)
 
 	require.Equal(t, model.StatusStopped, rec.Status())
 
-	err := rec.Start(ctx)
+	err = rec.Start(ctx)
 	require.NoError(t, err)
 	require.Equal(t, model.StatusReconnecting, rec.Status())
 
 	rec.OnInvite()
+	require.Equal(t, model.StatusReconnecting, rec.Status(), "the SIP dialog alone is not recording")
+
+	rec.WriteNALU([][]byte{{0x41, 0x9A, 0x24, 0x80}}, 90000, false)
 	require.Equal(t, model.StatusRecording, rec.Status())
 
 	rec.OnBye()
@@ -229,6 +236,34 @@ func TestGB28181Recorder_StatusTransitions(t *testing.T) {
 	err = rec.Stop()
 	require.NoError(t, err)
 	require.Equal(t, model.StatusStopped, rec.Status())
+}
+
+// TestGB28181Recorder_AnsweredInviteWithoutMediaIsNotRecording: a device
+// whose encoder is wedged answers the INVITE and never sends a packet. Such
+// a camera used to read "recording" for as long as the zombie session
+// lasted with nothing on disk — media is the only proof of a working
+// session.
+func TestGB28181Recorder_AnsweredInviteWithoutMediaIsNotRecording(t *testing.T) {
+	rec, store := newGBRecorder(t, "zombie-cam", "h264", time.Minute)
+	// The helper already delivered the INVITE; nothing has arrived yet.
+	require.Equal(t, model.StatusReconnecting, rec.Status())
+	require.Empty(t, gbFiles(t, store, "zombie-cam"))
+
+	sps := []byte{0x67, 0x42, 0x80, 0x0A}
+	pps := []byte{0x68, 0xCE, 0x3C, 0x80}
+	idr := []byte{0x65, 0x88, 0x80, 0x00}
+	pframe := []byte{0x41, 0x9A, 0x24, 0x80}
+	rec.WriteNALU([][]byte{sps, pps, idr}, 90000, true)
+	require.Equal(t, model.StatusRecording, rec.Status(), "first media flips the recorder to recording")
+
+	// Session recycled with no media in between (a re-REGISTER surfacing a
+	// live-but-silent session): back to waiting, not to recording.
+	rec.OnBye()
+	rec.OnInvite()
+	require.Equal(t, model.StatusReconnecting, rec.Status())
+
+	rec.WriteNALU([][]byte{pframe}, 93000, false)
+	require.Equal(t, model.StatusRecording, rec.Status())
 }
 
 // TestGB28181Recorder_StoppedStaysStopped is a regression test: stale RTP
