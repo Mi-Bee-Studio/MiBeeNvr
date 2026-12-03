@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import fs from 'node:fs'
 import { execSync } from 'node:child_process'
+import { copyOrtAssets, missingOrtAssets } from './scripts/ort-assets.mjs'
 
 /**
  * Service-Worker cache-versioning plugin.
@@ -38,50 +39,36 @@ function swVersionPlugin() {
 }
 
 /**
- * onnxruntime-web WASM asset plugin.
+ * onnxruntime-web fixed-path assets.
  *
- * onnxruntime-web's threaded WASM backend loads a sibling pair at runtime:
- *   ort-wasm-simd-threaded.jsep.mjs  (ESM worker module — spawns the threads)
- *   ort-wasm-simd-threaded.jsep.wasm (the binary, served on demand, #1220)
- * Vite's code-splitting copies the .wasm as a hashed asset but DOES NOT emit
- * the .mjs (it's only referenced by ORT's internal dynamic import() at runtime,
- * which Vite can't see). Without the .mjs, ORT fails to spawn the worker and
- * reports "no available backend" — which AiRuntime surfaces as a misleading
- * "protobuf parsing failed" (issue #109).
+ * The AI runtime fetches ORT files from fixed (un-hashed) URLs that ORT and
+ * runtime.ts build themselves, so Vite's hashed asset pipeline cannot serve
+ * them: the inference worker imports /ort/ort.all.bundle.min.mjs, ORT's
+ * threaded WASM backend resolves the /ort/ort-wasm-simd-threaded.jsep.{mjs,wasm}
+ * pair through env.wasm.wasmPaths, and the main thread loads /ort.min.js. A
+ * missing file surfaces as a misleading runtime failure rather than a build
+ * error (issue #109: "no available backend" read as "protobuf parsing failed").
  *
- * This plugin copies the .mjs glue into dist/ort/ at its canonical (un-hashed)
- * name, and runtime.ts sets `ort.env.wasmPaths='/ort/'` so ORT finds both the
- * glue and the wasm downloaded into <data>/ort/. A fixed path (not hashed) is
- * required because ORT builds
- * the filenames itself and can't be told the hash.
+ * web/scripts/ort-assets.mjs is the single source of truth for that list;
+ * this plugin copies it into dist/. Everything except the ~27 MiB .wasm is
+ * embedded — that binary is fetched on demand into <data>/ort/ and served by
+ * the Go router (#1220). The build fails when runtime code references a
+ * fixed-path ORT URL that is not on the list: dropping the worker bundle that
+ * way once left the AI overlay dead with every test green (#1309).
  */
 function ortAssetsPlugin() {
   return {
     name: 'ort-wasm-assets',
     apply: 'build',
     closeBundle() {
-      const outDir = path.resolve('dist');
-      const ortDir = path.join(outDir, 'ort');
-      fs.mkdirSync(ortDir, { recursive: true });
-      const ortPkgDir = path.resolve('node_modules/onnxruntime-web/dist');
-      // Only the tiny JS glue is embedded (#1220). The ~27 MiB wasm is
-      // fetched on demand into <data>/ort/ and served by the Go router; the
-      // 0.8 MiB all-bundle variant is unused by runtime.ts and also dropped.
-      const worker = path.join(ortPkgDir, 'ort-wasm-simd-threaded.jsep.mjs');
-      if (fs.existsSync(worker)) {
-        fs.copyFileSync(worker, path.join(ortDir, 'ort-wasm-simd-threaded.jsep.mjs'));
+      const missing = missingOrtAssets(path.resolve('src'));
+      if (missing.length > 0) {
+        throw new Error(
+          `ORT assets referenced by the SPA but not emitted by the build: ${missing.join(', ')} ` +
+            '(add them to ORT_FIXED_ASSETS in web/scripts/ort-assets.mjs)',
+        );
       }
-      // Also copy the UMD bundle (ort.min.js) to dist root. runtime.ts loads ORT
-      // via this UMD script (NOT via Vite's bundled import) because Vite's
-      // code-splitting breaks onnxruntime-web 1.27's internal wasm/worker path
-      // resolution — the bundled chunk reports INVALID_PROTOBUF (ERROR_CODE 7)
-      // on model load, while the stock UMD bundle loaded from /ort.min.js with
-      // wasmPaths='/ort/' works correctly (verified via isolated test page on
-      // Banana Pi M5, issue #109).
-      const umd = path.join(ortPkgDir, 'ort.min.js');
-      if (fs.existsSync(umd)) {
-        fs.copyFileSync(umd, path.join(outDir, 'ort.min.js'));
-      }
+      copyOrtAssets(path.resolve('dist'), path.resolve('node_modules/onnxruntime-web/dist'));
     },
   };
 }

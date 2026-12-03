@@ -87,6 +87,20 @@ MD040), keep image paths and relative links resolvable, and keep the
 zh/en page sets in parity — `tests/check_docs_links.py` enforces all
 three.
 
+### Frontend checks CI does not run
+
+The `build` check runs `vitest` and `vite build`. It does **not** run
+`npm run check` (svelte-check), prettier or eslint — run those yourself
+in `web/` before opening a PR that touches `.svelte` or `.ts` files. An
+undeclared identifier in a template or a call with the wrong number of
+arguments builds cleanly and only fails in the browser (#1310).
+
+Files the SPA fetches from fixed, un-hashed URLs (the ONNX Runtime
+bundles under `/ort/`) are listed in `web/scripts/ort-assets.mjs`. That
+list is the build's contract: `vite build` fails, and
+`web/src/__tests__/ort-assets.test.ts` goes red, whenever runtime code
+references a fixed-path asset the build does not emit (#1309).
+
 ## Vendored code
 
 `internal/p2psdk/` is a vendored snapshot of our client-side SDK, synced

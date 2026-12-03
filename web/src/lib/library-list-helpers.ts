@@ -2,8 +2,14 @@
 // Extracted from CompactList.svelte so the badge/format contracts are
 // unit-testable without mounting the list.
 import { t } from '$lib/i18n';
-import type { Recording } from '$lib/api';
+import type { Camera, Recording } from '$lib/api';
 import type { ManagerStatus, TranscodeTask } from '$lib/api/transcoding';
+
+// Camera id → display name for a list row. Archived or otherwise unknown
+// cameras fall back to the raw id so the row still says what it belongs to.
+export function cameraName(cameras: Camera[], cameraId: string): string {
+  return cameras.find((c) => c.id === cameraId)?.name ?? cameraId;
+}
 
 export function motionBadgeStyle(score: number): string {
   const hue = Math.max(0, Math.round(120 - Math.min(1, score) * 120));

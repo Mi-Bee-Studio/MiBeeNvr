@@ -186,12 +186,13 @@ export class AiRuntime {
 
     // Worker path (#186 scheme 2): a Web Worker has no `document`, so the
     // <script>-injection path below cannot run. Use a dynamic ESM import of the
-    // all-backends bundle instead — it's already copied to /ort/ by
-    // ortAssetsPlugin (vite.config.js). The .bundle. build inlines the wasm-JS
-    // glue, sidestepping the separate ort-wasm-simd-threaded.jsep.{mjs,wasm}
-    // resolution that Vite code-splitting breaks (issue #109). After import the
-    // module's default export is the ORT namespace; also mirror it to
-    // globalThis.ort so subsequent fast-path calls and nested workers resolve it.
+    // all-backends bundle instead — it is listed in web/scripts/ort-assets.mjs
+    // and copied to /ort/ by ortAssetsPlugin (vite.config.js). The .bundle.
+    // build inlines the wasm-JS glue, sidestepping the separate
+    // ort-wasm-simd-threaded.jsep.{mjs,wasm} resolution that Vite
+    // code-splitting breaks (issue #109). After import the module's default
+    // export is the ORT namespace; also mirror it to globalThis.ort so
+    // subsequent fast-path calls and nested workers resolve it.
     const isWorker =
       typeof document === 'undefined' && typeof (self as any).importScripts !== 'undefined';
 
