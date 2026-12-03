@@ -125,14 +125,6 @@ func (p *gb28181ChannelPayload) toConfig() config.GB28181ChannelConfig {
 	return cfg
 }
 
-func (p *gb28181ChannelPayload) toConfigPtr() *config.GB28181ChannelConfig {
-	if p == nil {
-		return nil
-	}
-	cfg := p.toConfig()
-	return &cfg
-}
-
 func (s *server) handleCreateCamera(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name         string `json:"name"`
