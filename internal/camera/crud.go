@@ -30,10 +30,40 @@ func (cm *CameraManager) ensureThermalVisionSkip(cameraID string) {
 	logger.Info("thermal camera added to vision skip list (default policy)", "camera_id", cameraID)
 }
 
-// AddCamera adds a new camera to the manager, starts its recorder, and persists.
-// If cam.ID is empty, a new ID is generated automatically.
-// Returns the camera ID.
+// camera.added event sources (the payload's "source" field).
+const (
+	// cameraSourceManual marks a camera a user added (API add, guided onboarding).
+	cameraSourceManual = "manual"
+	// cameraSourceAuto marks a camera an engine enrolled on its own (GB28181 auto-enroll).
+	cameraSourceAuto = "auto"
+)
+
+// AddCamera adds a new camera to the manager on a user's behalf: dedupes,
+// persists, starts the recorder and announces it (camera.added, source
+// "manual"). If cam.ID is empty, a new ID is generated automatically.
+// Returns the camera ID, or a *model.CameraAlreadyExistsError when an
+// enrolled camera has the same identity.
 func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig) (string, error) {
+	return cm.addCamera(ctx, cam, cameraSourceManual)
+}
+
+// EnrollCamera is AddCamera for engine-driven enrollment (ONVIF auto-discover).
+// Identical, except it does not publish camera.added: the engine announces the
+// camera itself once the records that follow the add — activation state,
+// device metadata — are persisted, so listeners refresh against a complete row.
+func (cm *CameraManager) EnrollCamera(ctx context.Context, cam config.CameraConfig) (string, error) {
+	return cm.addCamera(ctx, cam, "")
+}
+
+// addCamera is AddCamera/EnrollCamera. announce is the camera.added source to
+// publish under; empty leaves the announcement to the caller.
+//
+// The dedup check (PHASE 1) is the last line of defense against a second
+// entry for a camera that is already enrolled. Every add outside GB28181
+// auto-enroll mints a fresh ID, so a re-submitted add — a double click, a
+// client retry after a timeout, a manual entry next to an auto-enrolled one —
+// differs from the enrolled camera by nothing but its stream.
+func (cm *CameraManager) addCamera(ctx context.Context, cam config.CameraConfig, announce string) (string, error) {
 	if cam.ID == "" {
 		cam.ID = GenerateCameraID()
 	}
@@ -46,8 +76,9 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 		logger.Debug("AddCamera: best-effort ONVIF stable_id lookup failed", "camera_id", cam.ID, "error", err)
 	}
 
-	// PHASE 1 — under configMu: dedup check, append to cfg.Cameras, persist DB +
-	// disk, republish snapshot. The dedup check covers three identity keys:
+	// PHASE 1 — under configMu: dedup check, append to cfg.Cameras, persist
+	// disk + DB, republish snapshot. The dedup check covers four identity
+	// keys:
 	//   - ID (exact): a re-add of the same camera ID
 	//   - ONVIFEndpoint: the same physical ONVIF device must not be enrolled
 	//     twice even with different IDs (auto-discover generates fresh IDs per
@@ -56,9 +87,10 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 	//     Adder's own existsInDB check.
 	//   - StableID (ONVIF serial): catches the same device after a DHCP IP
 	//     change (endpoint string differs, hardware identity is the same).
+	//   - Stream identity (sameStreamIdentity): the rtsp/http URL, the Xiaomi
+	//     device + lens, the GB28181 device/channel pair, the push stream key.
 	var dup bool
 	var dupID string
-	var persistErr error
 	cm.configMu.Lock()
 	for _, existing := range cm.cfg.Cameras {
 		if existing.ID == cam.ID {
@@ -93,6 +125,12 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 			dupID = existing.ID
 			break
 		}
+		// Stream identity dedup: the same stream under a different ID.
+		if sameStreamIdentity(&existing, &cam) {
+			dup = true
+			dupID = existing.ID
+			break
+		}
 	}
 	if !dup {
 		cm.cfg.Cameras = append(cm.cfg.Cameras, cam)
@@ -100,12 +138,32 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 		if cam.ImagingType == config.ImagingTypeThermal {
 			cm.ensureThermalVisionSkip(cam.ID)
 		}
+
+		// Persist config to disk FIRST. The camera list is served from the DB
+		// while the dedup above reads cfg.Cameras, so a row written before the
+		// config is durable outlives a failed persist as a DB-only camera:
+		// invisible to the dedup, it reappeared next to the user's next
+		// attempt as a duplicate that no retry could replace. On failure,
+		// roll back the camera we just added (slice).
+		if err := cm.persistConfig(); err != nil {
+			for i, c := range cm.cfg.Cameras {
+				if c.ID == cam.ID {
+					cm.cfg.Cameras = append(cm.cfg.Cameras[:i], cm.cfg.Cameras[i+1:]...)
+					break
+				}
+			}
+			cm.configMu.Unlock()
+			return "", fmt.Errorf("failed to persist config: %w", err)
+		}
+
 		// Republish snapshot configs map to include the new camera pointer.
 		cur := cm.loadSnapshot().clone()
 		cur.configs[cam.ID] = &cm.cfg.Cameras[len(cm.cfg.Cameras)-1]
 		cm.snapshot.Store(cur)
 
-		// Persist to database
+		// Persist to database. Only now that the config is on disk — a DB
+		// failure here leaves the camera in config but out of the list until
+		// the next boot re-upserts every config entry (Start).
 		if cm.db != nil {
 			if err := cm.db.UpsertCamera(ctx, cam.ID, cam.Name, string(cam.Protocol), cam.Encoding, cam.URL, cam.Username, cam.Password, cam.ONVIFEndpoint, cam.ProfileToken, cam.StreamEncoding, cam.StableID); err != nil {
 				logger.Error("failed to upsert camera record", "camera_id", cam.ID, "error", err)
@@ -124,38 +182,20 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 				logger.Warn("failed to clear archived flag on re-add", "camera_id", cam.ID, "error", err)
 			}
 		}
-
-		// Persist config to disk (rollback on failure).
-		if err := cm.persistConfig(); err != nil {
-			persistErr = err
-			// Rollback: remove the camera we just added (slice + snapshot).
-			for i, c := range cm.cfg.Cameras {
-				if c.ID == cam.ID {
-					cm.cfg.Cameras = append(cm.cfg.Cameras[:i], cm.cfg.Cameras[i+1:]...)
-					break
-				}
-			}
-			cur := cm.loadSnapshot().clone()
-			delete(cur.configs, cam.ID)
-			cm.snapshot.Store(cur)
-		}
 	}
 	cm.configMu.Unlock()
 
 	if dup {
 		// dupID is the EXISTING camera that this add duplicates (by ID, ONVIF
-		// endpoint, or stable_id). Log it so auto-discover's "why didn't this
-		// add?" is debuggable — AddCamera is the last-line dedup behind the
+		// endpoint, stable_id or stream). Log it so auto-discover's "why didn't
+		// this add?" is debuggable — AddCamera is the last-line dedup behind the
 		// Adder's existsInDB, so reaching here means an upstream dedup gap.
 		if dupID != "" && dupID != cam.ID {
 			logger.Info("AddCamera deduped: camera already enrolled under a different ID",
 				"incoming_id", cam.ID, "existing_id", dupID,
 				"endpoint", cam.ONVIFEndpoint, "stable_id", cam.StableID)
 		}
-		return "", &model.CameraAlreadyExistsError{CameraID: cam.ID}
-	}
-	if persistErr != nil {
-		return "", fmt.Errorf("failed to persist config: %w", persistErr)
+		return "", &model.CameraAlreadyExistsError{CameraID: cam.ID, ExistingCameraID: dupID}
 	}
 
 	// PHASE 2 — outside configMu: recorder lifecycle + async side effects.
@@ -199,21 +239,21 @@ func (cm *CameraManager) AddCamera(ctx context.Context, cam config.CameraConfig)
 		go cm.relayMgr.SetCameraTargets(startCam.ID, targets)
 	}
 
-	// Notify subscribers (auto-discover frontend toast, etc.).
-	cm.publishCameraAdded(ctx, startCam)
+	// Notify subscribers (frontend list refresh, notifications, MQTT).
+	if announce != "" {
+		cm.publishCameraAdded(ctx, startCam, announce)
+	}
 
 	return startCam.ID, nil
 }
 
 // publishCameraAdded emits a camera.added event if an event bus is configured.
-// Publish is non-blocking (ring buffer, drops oldest on overflow).
-func (cm *CameraManager) publishCameraAdded(ctx context.Context, cam config.CameraConfig) {
+// source is cameraSourceManual or cameraSourceAuto — listeners message an
+// engine's add differently from the user's own. Publish is non-blocking (ring
+// buffer, drops oldest on overflow).
+func (cm *CameraManager) publishCameraAdded(ctx context.Context, cam config.CameraConfig, source string) {
 	if cm.eventBus == nil {
 		return
-	}
-	source := "manual"
-	if cam.ActivationState == "pending_activation" {
-		source = "auto"
 	}
 	cm.eventBus.Publish(ctx, event.TopicCameraAdded, map[string]any{
 		"camera_id":        cam.ID,

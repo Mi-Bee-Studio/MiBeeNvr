@@ -248,6 +248,9 @@ type CameraManager struct {
 	// replaced (camera update/restart), so the next auto-INVITE binds the
 	// new recorder instead of streaming into a stale one.
 	gb28181SessionEnder GB28181SessionEnder
+	// gbEnroll orders GB28181 auto-enroll against retire per channel: the SIP
+	// server runs both concurrently for one channel (gb_enroll.go).
+	gbEnroll gbEnrollGate
 	// backfillWg tracks the startup stable_id backfill goroutine so Stop can
 	// wait for it to exit before returning. Without this, the goroutine can
 	// outlive the DB handle and crash with "sql: database is closed" when the

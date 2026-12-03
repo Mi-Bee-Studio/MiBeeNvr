@@ -20,13 +20,24 @@ type CameraAlreadyRunningError struct {
 func (e *CameraAlreadyRunningError) Error() string { return "camera already running: " + e.CameraID }
 func (e *CameraAlreadyRunningError) Code() string  { return "CAMERA_ALREADY_RUNNING" }
 
-// CameraAlreadyExistsError indicates a camera with the same ID already exists.
+// CameraAlreadyExistsError indicates a camera with the same identity is
+// already enrolled — the same ID, or the same stream under another ID.
 type CameraAlreadyExistsError struct {
+	// CameraID is the ID of the refused add.
 	CameraID string
+	// ExistingCameraID is the enrolled camera the add duplicates. Empty when
+	// that is the same ID; otherwise the message names it, since the refused
+	// add's freshly minted ID tells a caller nothing.
+	ExistingCameraID string
 }
 
-func (e *CameraAlreadyExistsError) Error() string { return "camera already exists: " + e.CameraID }
-func (e *CameraAlreadyExistsError) Code() string  { return "CAMERA_ALREADY_EXISTS" }
+func (e *CameraAlreadyExistsError) Error() string {
+	if e.ExistingCameraID != "" {
+		return "camera already exists: " + e.ExistingCameraID
+	}
+	return "camera already exists: " + e.CameraID
+}
+func (e *CameraAlreadyExistsError) Code() string { return "CAMERA_ALREADY_EXISTS" }
 
 // --- Recording errors ---
 
