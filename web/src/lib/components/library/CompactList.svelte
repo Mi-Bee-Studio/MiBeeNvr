@@ -12,8 +12,8 @@
   import { effectiveMotion } from '$lib/motion';
   import {
     motionBadgeStyle, formatLabel as getFormatLabel, formatBadgeClass as getFormatBadgeClass,
-    aiBadgeClass, aiBadgeLabel, activeTranscodeTask as isTranscodingRecording,
-    failedTranscodeTask as getFailedTranscodeTask, completedTranscodeTask as getCompletedTranscodeTask,
+    aiBadgeClass, aiBadgeLabel, activeTranscodeTask, failedTranscodeTask, completedTranscodeTask,
+    cameraName,
   } from '$lib/library-list-helpers';
   import type { ManagerStatus, TranscodeTask } from '$lib/api/transcoding';
 
@@ -75,6 +75,25 @@
   // Motion heat (#435): map the compressed-domain activity score in [0,1] to a
   // green (calm) → red (busy) hue. -1/undefined = not analyzed → no badge.
   // --- Handlers ---
+  // Per-row lookups. The helpers in $lib/library-list-helpers take the data as
+  // arguments; these wrappers close over the component's props so the template
+  // stays a plain `getCameraName(recording.camera_id)`.
+  function getCameraName(cameraId: string): string {
+    return cameraName(cameras, cameraId);
+  }
+
+  function isTranscodingRecording(recordingId: string): TranscodeTask | undefined {
+    return activeTranscodeTask(transcodingStatus, recordingId);
+  }
+
+  function getFailedTranscodeTask(recordingId: string): TranscodeTask | undefined {
+    return failedTranscodeTask(transcodingStatus, recordingId);
+  }
+
+  function getCompletedTranscodeTask(recordingId: string): TranscodeTask | undefined {
+    return completedTranscodeTask(transcodingStatus, recordingId);
+  }
+
   function handleSort(field: string) {
     onsort?.(field);
   }

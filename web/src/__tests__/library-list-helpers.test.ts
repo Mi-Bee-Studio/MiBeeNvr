@@ -12,8 +12,30 @@ import {
   activeTranscodeTask,
   failedTranscodeTask,
   completedTranscodeTask,
+  cameraName,
 } from '$lib/library-list-helpers';
+import type { Camera } from '$lib/api';
 import type { ManagerStatus, TranscodeTask } from '$lib/api/transcoding';
+
+describe('cameraName', () => {
+  const cameras = [
+    { id: 'cam-a', name: 'Front Door' },
+    { id: 'cam-b', name: '' },
+  ] as unknown as Camera[];
+
+  it('returns the camera name for a known id', () => {
+    expect(cameraName(cameras, 'cam-a')).toBe('Front Door');
+  });
+
+  it('falls back to the raw id when the camera is unknown', () => {
+    expect(cameraName(cameras, 'cam-gone')).toBe('cam-gone');
+    expect(cameraName([], 'cam-a')).toBe('cam-a');
+  });
+
+  it('keeps an empty configured name rather than substituting the id', () => {
+    expect(cameraName(cameras, 'cam-b')).toBe('');
+  });
+});
 
 describe('motionBadgeStyle', () => {
   it('maps 0 → green and 1 → red, clamped', () => {
