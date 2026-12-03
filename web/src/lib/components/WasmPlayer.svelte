@@ -13,6 +13,8 @@
   import { createStateDispatcher } from '$lib/player/dispatch';
 import { WebGPURenderer } from '$lib/webgpu-renderer';
   import { Webgl2Renderer } from '$lib/webgl-renderer';
+  import { Webgl2YuvRenderer } from '$lib/webcodecs-player/webgl-yuv-renderer';
+  import { yuv420ToRgba } from '$lib/webcodecs-player/yuv-rgba';
   import { filterDetectionsByZones } from '$lib/ai-detection/zones';
   import AiOverlay from './AiOverlay.svelte';
   import { type Detection } from '$lib/ai-detection/inference';
@@ -60,6 +62,11 @@ import { WebGPURenderer } from '$lib/webgpu-renderer';
 
   // WebGL2 rendering
   const webglRenderer = new Webgl2Renderer();
+  // WebGL2 YUV path for the plain-HTTP WASM decoder (#1226).
+  const yuvRenderer = new Webgl2YuvRenderer();
+  const yuvMode = typeof VideoFrame === 'undefined' && detectWebGL2();
+  let yuvReady = false;
+  let yuvTried = false;
 
   // Dedicated Canvas2D context for the WASM (libde265) H.265 path on plain HTTP.
   // A canvas can only hold ONE context type — if WebGL2 was ever acquired on it
@@ -241,6 +248,9 @@ let webgpuRenderer: WebGPURenderer | null = null;
 
   function cleanupWebGL2() {
     webglRenderer.cleanup();
+    yuvRenderer.cleanup();
+    yuvReady = false;
+    yuvTried = false;
   }
 
   /**
@@ -292,6 +302,76 @@ let webgpuRenderer: WebGPURenderer | null = null;
   // Dedicated offscreen 2D canvas for WASM frame rendering (see renderWasmFrame).
   let wasm2dCanvas: HTMLCanvasElement | null = null;
 
+  // Frames are coalesced to one per display refresh (#1226): when the decoder
+  // bursts (backlog drain, seek) only the newest frame is worth drawing, and a
+  // 1440p putImageData+drawImage is expensive enough to fall behind.
+  let pendingWasmFrame: { rgba: Uint8Array; width: number; height: number } | null = null;
+  let wasmRaf = 0;
+
+  function queueWasmFrame(frame: { rgba: Uint8Array; width: number; height: number }) {
+    pendingWasmFrame = frame;
+    if (!wasmRaf) {
+      wasmRaf = requestAnimationFrame(() => {
+        wasmRaf = 0;
+        const next = pendingWasmFrame;
+        pendingWasmFrame = null;
+        if (next) renderWasmFrame(next);
+      });
+    }
+  }
+
+  let pendingYuv: { i420: Uint8Array; width: number; height: number } | null = null;
+  let yuvRaf = 0;
+
+  function queueWasmYuv(frame: { i420: Uint8Array; width: number; height: number }) {
+    pendingYuv = frame;
+    if (!yuvRaf) {
+      yuvRaf = requestAnimationFrame(() => {
+        yuvRaf = 0;
+        const next = pendingYuv;
+        pendingYuv = null;
+        if (next) renderWasmYuv(next);
+      });
+    }
+  }
+
+  function renderWasmYuv(frame: { i420: Uint8Array; width: number; height: number }) {
+    if (!canvasEl) return;
+    if (!yuvTried) {
+      yuvTried = true;
+      yuvReady = yuvRenderer.init(canvasEl);
+    }
+    if (yuvReady) {
+      yuvRenderer.renderI420(canvasEl, frame.i420, frame.width, frame.height, (w, h) => {
+        canvasWidth = w;
+        canvasHeight = h;
+      });
+      return;
+    }
+    // GL unavailable: convert on the CPU and reuse the Canvas2D path.
+    const w = frame.width;
+    const h = frame.height;
+    const cw = w >> 1;
+    const ch = h >> 1;
+    const y = frame.i420.subarray(0, w * h);
+    const u = frame.i420.subarray(w * h, w * h + cw * ch);
+    const v = frame.i420.subarray(w * h + cw * ch);
+    renderWasmFrame({ rgba: yuv420ToRgba(y, u, v, w, h, w, cw, cw), width: w, height: h });
+  }
+
+  function cancelWasmFrame() {
+    if (wasmRaf) {
+      cancelAnimationFrame(wasmRaf);
+      wasmRaf = 0;
+    }
+    pendingWasmFrame = null;
+    if (yuvRaf) {
+      cancelAnimationFrame(yuvRaf);
+      yuvRaf = 0;
+    }
+    pendingYuv = null;
+  }
+
 function handleWebGpuLost() {
   if (!webgpuRenderer) return;
   webgpuRenderer.destroy();
@@ -311,6 +391,8 @@ function handleWebGpuLost() {
         new URL('../webcodecs-player/worker.ts', import.meta.url),
         { type: 'module' },
       );
+
+      worker.postMessage({ type: 'render-mode', yuv: yuvMode });
 
       worker.onmessage = (event: MessageEvent) => {
         const msg = event.data;
@@ -344,7 +426,14 @@ function handleWebGpuLost() {
         } else if (msg.type === 'wasm-frame' && msg.data) {
           // HTTP H.265 path: raw RGBA from libde265 WASM (no VideoFrame).
           cm?.resetDecodeStallCount();
-          renderWasmFrame(msg.data);
+          queueWasmFrame(msg.data);
+          if (streamState !== 'playing') {
+            updateState('playing');
+          }
+        } else if (msg.type === 'wasm-yuv' && msg.data) {
+          // HTTP H.265 path with WebGL2: packed I420 planes, shader converts.
+          cm?.resetDecodeStallCount();
+          queueWasmYuv(msg.data);
           if (streamState !== 'playing') {
             updateState('playing');
           }
@@ -789,7 +878,7 @@ function handleWebGpuLost() {
 
   // ─── Cleanup ───────────────────────────────────────────────────────────
 
-onDestroy(() => {
+onDestroy(cancelWasmFrame); onDestroy(() => {
     destroyed = true;
     if (freezeClearTimer) { clearTimeout(freezeClearTimer); freezeClearTimer = null; }
     if (decodeErrorTimer) { clearTimeout(decodeErrorTimer); decodeErrorTimer = null; }

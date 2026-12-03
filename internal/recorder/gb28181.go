@@ -38,6 +38,8 @@ type GB28181Config struct {
 	Metrics       *metrics.Metrics
 	EventBus      *event.EventBus
 	RecordEnabled bool
+	// Gate overrides RecordEnabled at runtime (#1225).
+	Gate *RecordGate
 	// AudioEnabled gates the PS audio path: demuxed G.711/AAC frames are
 	// muxed into MP4 segments and broadcast on the hub only when set
 	// (mirrors the per-camera audio_enabled flag of the RTSP recorders).
@@ -298,6 +300,9 @@ func (r *GB28181Recorder) WriteNALU(au [][]byte, ptsTicks int64, isIDR bool) {
 	hub := r.Hub
 	localSPS, localPPS, localVPS, localCodecType, curMux := r.sps, r.pps, r.vps, r.codecType, r.muxer
 	recordEnabled := r.cfg.RecordEnabled && r.cfg.Store != nil
+	if r.cfg.Gate != nil {
+		recordEnabled = r.cfg.Gate.Enabled() && r.cfg.Store != nil
+	}
 	if curMux == nil && (!isIDR || !recordEnabled) {
 		r.mu.Unlock()
 		// Live-only or waiting for an IDR: fan out to the hub, no segment.
@@ -774,3 +779,6 @@ func (r *GB28181Recorder) closeCurrentSegmentLocked() {
 		},
 	})
 }
+
+// SetRecordGate installs the runtime recording switch (#1225).
+func (r *GB28181Recorder) SetRecordGate(g *RecordGate) { r.cfg.Gate = g }

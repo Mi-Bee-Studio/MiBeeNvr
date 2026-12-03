@@ -45,6 +45,7 @@ import {
 import { getCaps } from './capabilities-cache';
 import { clearCameraProtocolOverride } from '$lib/preferences';
 import { health, type HealthState } from './health';
+import { FirstFrameTracker, recordProtocolFallback, recordRum } from '$lib/rum';
 
 // ─── Timing constants (tuned for a home NVR; not user-facing) ───────────────
 
@@ -135,6 +136,7 @@ export interface PlayerOrchestrator {
 
 export function createPlayerOrchestrator(): PlayerOrchestrator {
   const coordinator = createReconnectCoordinator();
+  const firstFrames = new FirstFrameTracker();
   const modeChangeCallbacks = new Set<ModeChangeCallback>();
 
   // Reactive map of cameraId → slot. Using `$state` on a record lets
@@ -217,6 +219,7 @@ export function createPlayerOrchestrator(): PlayerOrchestrator {
 
   function registerCamera(reg: CameraRegistration): void {
     const cameraId = reg.camera.id;
+    firstFrames.begin(cameraId);
     const it = ensureInternal(cameraId, reg);
     const chain = buildChain(reg);
     const pinned = chain.length === 1 && !!chain[0].pinned;

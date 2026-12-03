@@ -24,7 +24,8 @@
     listRecordings,
     getCamera,
   } from '$lib/api';
-  import { AlertTriangle, RefreshCw, Clapperboard, Hourglass, Download, Trash2, ChevronLeft, ChevronRight } from 'lucide-svelte';
+  import ClipShareDialog from '$lib/components/ClipShareDialog.svelte';
+  import { AlertTriangle, RefreshCw, Clapperboard, Hourglass, Download, Trash2, ChevronLeft, ChevronRight, Scissors } from 'lucide-svelte';
   import { parseServerDate, formatFileSize } from '$lib/format';
   import { parseTimelineMap, wallToFileSec } from '$lib/timeline-map';
   import ThermalHistoryChart from '$lib/components/ThermalHistoryChart.svelte';
@@ -46,6 +47,25 @@
   let error = $state('');
   let loadErrorType = $state<'generic' | 'not_found'>('generic');
   let deleteConfirm = $state(false);
+  let showClipShare = $state(false);
+  // Playback-timeline clip selection (#1290): drag a wall-clock range in the
+  // day timeline, then create the clip through the range API.
+  let clipSelectMode = $state(false);
+  let clipWallSelection = $state<{ startMs: number; endMs: number } | null>(null);
+  let clipWallRange = $state<{ cameraId: string; startISO: string; endISO: string } | null>(null);
+  function handleClipSelect(startMs: number, endMs: number): void {
+    clipWallSelection = { startMs, endMs };
+  }
+  function openClipFromSelection(): void {
+    if (!recording || !clipWallSelection) return;
+    clipWallRange = {
+      cameraId: recording.camera_id,
+      startISO: new Date(clipWallSelection.startMs).toISOString(),
+      endISO: new Date(clipWallSelection.endMs).toISOString(),
+    };
+    clipSelectMode = false;
+    showClipShare = true;
+  }
   let isTransitioning = $state(false);
   // Guards against out-of-order in-place loads: only the latest loadRecording
   // call may write `recording` / clear the transitioning overlay.
@@ -626,8 +646,21 @@
              (right). Both act in place — no route navigation, no flash. -->
         {#if currentViewDay}
           <div class="flex items-center justify-between gap-2 flex-wrap">
+            {#if recording}
+              <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (showClipShare = true)}>
+                <Scissors size={14} /> {t('clip.button')}
+              </button>
+              <button class="btn btn-sm btn-ghost flex items-center gap-1" onclick={() => (clipSelectMode = !clipSelectMode)}>
+                <Scissors size={14} /> {clipSelectMode ? t('clip.exitSelect') : t('clip.selectRange')}
+              </button>
+              {#if clipWallSelection}
+                <button class="btn btn-sm btn-primary flex items-center gap-1" onclick={openClipFromSelection}>
+                  <Scissors size={14} /> {t('clip.useSelection')}
+                </button>
+              {/if}
+            {/if}
             {#if dayMerge && recording}
-              <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
+            <div class="flex items-center gap-0.5 p-0.5 rounded-lg border th-border th-bg-secondary">
                 <button
                   type="button"
                   class="btn btn-sm {!tlMode ? 'btn-primary' : 'btn-ghost'} flex items-center gap-1"
@@ -695,6 +728,9 @@
                 ontimelineseek={handleTimelineSeek}
                 ongotonext={navigateToNext}
                 oncrosssegment={handleCrossSegment}
+                {clipSelectMode}
+                {clipWallSelection}
+                onclipselect={handleClipSelect}
               />
             </div>
           {/if}
@@ -812,7 +848,17 @@
   {/if}
 
   <!-- Delete confirmation modal -->
-  {#if deleteConfirm && recording}
+  {#if recording}
+      <ClipShareDialog
+        recordingId={recording.id}
+        durationSec={recording.duration ?? 0}
+        wallRange={clipWallRange}
+        open={showClipShare}
+        onclose={() => (showClipShare = false)}
+      />
+    {/if}
+
+    {#if deleteConfirm && recording}
     <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
       <div class="card max-w-md w-full p-6">
         <h3 class="text-lg font-semibold th-text-primary mb-4">{t('detail.deleteTitle')}</h3>

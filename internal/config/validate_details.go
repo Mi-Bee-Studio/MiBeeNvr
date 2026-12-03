@@ -25,6 +25,9 @@ func validateConfigDetails(cfg *Config) error {
 	if cfg == nil {
 		return fmt.Errorf("config is nil")
 	}
+	if err := cfg.Resources.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.P2P.validate(); err != nil {
 		return err
 	}
@@ -49,6 +52,9 @@ func validateConfigDetails(cfg *Config) error {
 		}
 	}
 	// LAN discovery responder port validation (0 = not set, defaults applied)
+	if cfg.Server.BatchConcurrency < 0 || cfg.Server.BatchConcurrency > 8 {
+		return fmt.Errorf("server.batch_concurrency must be between 1 and 8, got %d", cfg.Server.BatchConcurrency)
+	}
 	if p := cfg.Server.Discovery.UDP.Port; p < 0 || p > 65535 {
 		return fmt.Errorf("server.discovery.udp.port must be between 1 and 65535, got %d", p)
 	}

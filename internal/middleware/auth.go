@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/authctx"
+
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/viewer"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
@@ -140,6 +142,13 @@ type AuthRateLimitConfig struct {
 // convenience. It defaults to OFF (nil = disabled) so reverse-proxy and Docker
 // published-port deployments can never be tricked into treating a proxied
 // connection as local. See NewAuthMiddleware for the full bypass conditions.
+// AuthUser is one configured account as the middleware sees it.
+type AuthUser struct {
+	Username string
+	Hash     string
+	Role     string
+}
+
 type AuthProvider struct {
 	GetUsername func() string
 	GetHash     func() string
@@ -150,6 +159,57 @@ type AuthProvider struct {
 	// share flow (user-tenant-model §7). nil = viewer auth disabled. Viewers
 	// get a read-only, camera-scoped surface enforced right here.
 	VerifyViewer func(token string) (*viewer.Session, bool)
+	// GetUsers supplies multi-user accounts (#1223). nil = legacy single
+	// account (GetUsername/GetHash, role admin).
+	GetUsers func() []AuthUser
+}
+
+// stampIdentity records the authenticated principal for RBAC (request context)
+// and for the audit middleware (shared holder filled during the request).
+func stampIdentity(r *http.Request, username, role string) *http.Request {
+	if h := authctx.HolderFrom(r.Context()); h != nil {
+		h.Username, h.Role = username, role
+	}
+	return r.WithContext(WithIdentity(r.Context(), username, role))
+}
+
+// users returns the configured accounts, falling back to the legacy pair.
+func (p AuthProvider) users() []AuthUser {
+	if p.GetUsers != nil {
+		// Skip unusable entries (no username or no hash): a plaintext-only
+		// legacy config synthesises such a placeholder, and the legacy pair
+		// below — already fed the auto-hashed value — is the right fallback.
+		var out []AuthUser
+		for _, u := range p.GetUsers() {
+			if u.Username == "" || u.Hash == "" {
+				continue
+			}
+			if u.Role == "" {
+				u.Role = "admin"
+			}
+			out = append(out, u)
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if p.GetUsername != nil && p.GetHash != nil {
+		name, hash := p.GetUsername(), p.GetHash()
+		if name != "" && hash != "" {
+			return []AuthUser{{Username: name, Hash: hash, Role: "admin"}}
+		}
+	}
+	return nil
+}
+
+// lookup resolves one account by exact username.
+func (p AuthProvider) lookup(username string) (AuthUser, bool) {
+	for _, u := range p.users() {
+		if u.Username == username {
+			return u, true
+		}
+	}
+	return AuthUser{}, false
 }
 
 // NewAuthMiddleware returns a middleware that protects endpoints with HTTP Basic auth.
@@ -159,6 +219,13 @@ type AuthProvider struct {
 // The provider is called on every request so changes (e.g. setup) take effect immediately.
 // rateLimit controls auth failure rate limiting; when .Enabled is false, no limiting is applied.
 func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimit AuthRateLimitConfig) (func(http.Handler) http.Handler, string) {
+	// Multi-user providers may leave the legacy accessors nil.
+	if provider.GetUsername == nil {
+		provider.GetUsername = func() string { return "" }
+	}
+	if provider.GetHash == nil {
+		provider.GetHash = func() string { return "" }
+	}
 	initialHash := provider.GetHash()
 	effectiveHash := initialHash
 	if strings.TrimSpace(initialHash) == "" && strings.TrimSpace(plaintextPassword) != "" {
@@ -171,11 +238,21 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 		}
 	}
 
+	// Plaintext-only legacy configs: feed the auto-hashed value back into the
+	// provider so per-user lookup (and therefore RBAC identity) works.
+	if strings.TrimSpace(initialHash) == "" && strings.TrimSpace(effectiveHash) != "" {
+		provider.GetHash = func() string { return effectiveHash }
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// If already authenticated via API Key middleware, skip BasicAuth.
 			if IsAPIKeyAuthenticated(r.Context()) {
-				next.ServeHTTP(w, r)
+				// API keys (Vision, Home Assistant) predate roles and stay
+				// admin-equivalent, but they must still be identified: without
+				// this the audit trail records their writes as "anonymous".
+				name := APIKeyNameFromContext(r.Context())
+				next.ServeHTTP(w, stampIdentity(r, "api-key:"+name, "admin"))
 				return
 			}
 
@@ -241,9 +318,8 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 			if strings.TrimSpace(currentHash) == "" {
 				currentHash = effectiveHash
 			}
-			currentUsername := provider.GetUsername()
 
-			if strings.TrimSpace(currentHash) == "" {
+			if strings.TrimSpace(currentHash) == "" && len(provider.users()) == 0 {
 				// No password configured — reject all requests with setup
 				// guidance, even local ones: the first-time setup wizard must
 				// be shown until a password actually exists.
@@ -273,7 +349,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				if rateLimit.Enabled {
 					authFailures.Delete(ip)
 				}
-				next.ServeHTTP(w, r)
+				next.ServeHTTP(w, stampIdentity(r, provider.GetUsername(), "admin"))
 				return
 			}
 
@@ -283,15 +359,18 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 			// purely by recomputing the HMAC against the current bcrypt hash, so a
 			// password change naturally invalidates old tokens.
 			if tok := bearerSessionToken(r); tok != "" {
-				claims, err := VerifySessionToken(tok, currentHash, time.Now())
-				if err != nil {
+				sub, subOK := SessionTokenSubject(tok)
+				account, found := AuthUser{}, false
+				if subOK {
+					account, found = provider.lookup(sub)
+				}
+				if !found {
 					recordAuthAttempt("failure")
 					w.WriteHeader(http.StatusUnauthorized)
 					return
 				}
-				// Username must match the configured account. (A token signed under
-				// an old username after the admin renamed the account is rejected.)
-				if claims.Sub != currentUsername {
+				claims, err := VerifySessionToken(tok, account.Hash, time.Now())
+				if err != nil || claims.Sub != account.Username {
 					recordAuthAttempt("failure")
 					w.WriteHeader(http.StatusUnauthorized)
 					return
@@ -302,7 +381,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				if NeedsRenewal(expiresAt, time.Now()) {
 					// Mint a fresh token; its expiry is carried inside the token
 					// itself, so we discard the returned expiresAt here.
-					newTok, _ := SignSessionToken(claims.Sub, currentHash, time.Now())
+					newTok, _ := SignSessionToken(claims.Sub, account.Hash, time.Now())
 					// It is safe to set the header before calling next: headers are
 					// flushed only when the first Write/WriteHeader happens downstream.
 					w.Header().Set(RenewedTokenHeader, newTok)
@@ -311,7 +390,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				if rateLimit.Enabled {
 					authFailures.Delete(ip)
 				}
-				next.ServeHTTP(w, r)
+				next.ServeHTTP(w, stampIdentity(r, account.Username, account.Role))
 				return
 			}
 
@@ -319,7 +398,11 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 			// ?token= accepts mbs_ session tokens only (validated above via
 			// the Bearer path). The legacy base64(user:pass) form was removed
 			// (#879): it leaked credentials into browser history and proxy logs.
-			if !ok || user != currentUsername || !CheckPassword(pass, currentHash) {
+			account, found := AuthUser{}, false
+			if ok {
+				account, found = provider.lookup(user)
+			}
+			if !ok || !found || !CheckPassword(pass, account.Hash) {
 				recordAuthAttempt("failure")
 				// Track auth failure only when rate limiting is enabled.
 				if rateLimit.Enabled {
@@ -348,7 +431,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				authFailures.Delete(ip)
 			}
 			recordAuthAttempt("success")
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, stampIdentity(r, account.Username, account.Role))
 		})
 	}, effectiveHash
 }

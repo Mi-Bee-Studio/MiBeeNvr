@@ -203,6 +203,12 @@ version: "1.0"
 - **Example**: `":8080"` or `"192.168.1.100:9090"`
 - **Env override**: The `NVR_LISTEN_PORT` environment variable overrides the port portion at startup (e.g. `NVR_LISTEN_PORT=8080`). Useful for NAS host-networking deployments where you can't edit the config file. You can also set it via `install.sh --port <port>` or the Web UI Settings page.
 
+### `server.tls_listen` / `server.cert_file` / `server.key_file`
+- **Type**: string
+- **Default**: `tls_listen` empty — no HTTPS listener (plain HTTP only)
+- **Description**: An additional HTTPS listener that runs alongside `server.listen` (the plaintext port stays open, so HTTPS can be added or removed at any time). All three keys must be set together: `tls_listen` (e.g. `":9443"`) plus a PEM `cert_file` (use `fullchain` for CA-issued certificates, including intermediates) and `key_file`. Setting only `tls_listen` fails startup validation. Serving the UI over HTTPS makes it a **secure context**, which enables WebCodecs hardware decoding (4K / H.265 stops degrading to one frame per GOP), `getUserMedia` (two-way audio, doorbell calls) and Service Workers. Certificates are **not hot-reloaded** — restart the service after renewal. Not needed when a reverse proxy terminates TLS.
+- **Example**: self-signed generation, client trust and proxy configuration: [HTTPS Deployment](https.md)
+
 ### `server.device_id` / `server.device_name`
 - **Type**: string
 - **Default**: `device_id` is generated automatically on first start (UUIDv4, persisted); `device_name` defaults to the system hostname

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -137,11 +138,33 @@ func (d *DB) Path() string {
 	return d.path
 }
 
+// Options tunes the connection pools at open time. The zero value keeps the
+// historical defaults (20 MiB page cache per connection, 5 read connections),
+// so tests and callers that do not care keep working unchanged.
+type Options struct {
+	// SQLiteCacheMB is the per-connection page cache in MiB. 0 = 20 MiB.
+	SQLiteCacheMB int
+	// ReadPoolSize is the read-only pool size. 0 = defaultReadPoolSize.
+	ReadPoolSize int
+}
+
+// New opens the database with the default pool settings.
 func New(dbPath string) (*DB, error) {
+	return NewWithOptions(dbPath, Options{})
+}
+
+// NewWithOptions opens the database with explicit pool budgets. The resource
+// governor passes the tier plan here so the page cache is sized for the host
+// instead of every install paying for 100 MB of cache (#1221).
+func NewWithOptions(dbPath string, opts Options) (*DB, error) {
+	cacheKB := 20000 // 20 MiB, the historical hardcoded value
+	if opts.SQLiteCacheMB > 0 {
+		cacheKB = opts.SQLiteCacheMB * 1024
+	}
 	// Use DSN-level _pragma so EVERY connection from the pool has these settings,
 	// not just the one that ran the ExecContext PRAGMA call.
 	// This is critical for busy_timeout to work across goroutines.
-	dsn := dbPath + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(15000)&_pragma=cache_size(-20000)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)"
+	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(15000)&_pragma=cache_size(-%d)&_pragma=mmap_size(268435456)&_pragma=temp_store(MEMORY)", dbPath, cacheKB)
 
 	// First, check SQLite version to determine if we can use analysis_limit
 	// modernc.org/sqlite bundles SQLite M-bM-^@M-^T version depends on Go module version
@@ -175,7 +198,7 @@ func New(dbPath string) (*DB, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0)
-	logger.Info("Connection pool configured", "max_open_conns", 1, "max_idle_conns", 1, "conn_max_lifetime", 0)
+	logger.Info("Connection pool configured", "max_open_conns", 1, "max_idle_conns", 1, "conn_max_lifetime", 0, "cache_kb", cacheKB)
 	d := &DB{path: dbPath, db: db, countCache: make(map[string]*countCacheEntry)}
 	// Open a separate read-only pool so heavy SELECTs (ListRecordings, GetRecordingTrends,
 	// CountRecordingsWithFilter) do not block the single write connection (InsertRecording,
@@ -186,11 +209,15 @@ func New(dbPath string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	readDB.SetMaxOpenConns(defaultReadPoolSize)
-	readDB.SetMaxIdleConns(defaultReadPoolSize)
+	readPool := defaultReadPoolSize
+	if opts.ReadPoolSize > 0 {
+		readPool = opts.ReadPoolSize
+	}
+	readDB.SetMaxOpenConns(readPool)
+	readDB.SetMaxIdleConns(readPool)
 	readDB.SetConnMaxLifetime(0)
 	d.readDB = readDB
-	logger.Info("Read pool configured", "max_open_conns", defaultReadPoolSize)
+	logger.Info("Read pool configured", "max_open_conns", readPool)
 	return d, nil
 }
 
@@ -289,7 +316,14 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // CREATE covers fresh installs.
 //
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "44"
+const currentSchemaVersion = "46"
+
+// CurrentSchemaVersion exposes the schema version as an int for callers that
+// must compare it against a backup manifest (#1216).
+func CurrentSchemaVersion() int {
+	v, _ := strconv.Atoi(currentSchemaVersion)
+	return v
+}
 
 func (d *DB) Init(ctx context.Context) error {
 	// ── Tables (full baseline — new installs get the final schema in one step) ──
@@ -374,6 +408,42 @@ func (d *DB) Init(ctx context.Context) error {
 	if _, err := d.db.ExecContext(ctx, credProbeSQL); err != nil {
 		return fmt.Errorf("create camera_cred_probe: %w", err)
 	}
+	// v45 (#1223): append-only audit trail for mutating requests.
+	auditSQL := "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL, role TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, ip TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')"
+	if _, err := d.db.ExecContext(ctx, auditSQL); err != nil {
+		return fmt.Errorf("create audit_log: %w", err)
+	}
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)")
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_audit_actor_ts ON audit_log(actor, ts)")
+	clipSQL := `CREATE TABLE IF NOT EXISTS clips (
+		id TEXT PRIMARY KEY,
+		recording_id TEXT NOT NULL,
+		camera_id TEXT NOT NULL DEFAULT '',
+		path TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending',
+		error TEXT NOT NULL DEFAULT '',
+		start_ms INTEGER NOT NULL DEFAULT 0,
+		end_ms INTEGER NOT NULL DEFAULT 0,
+		actual_ms INTEGER NOT NULL DEFAULT 0,
+		duration_ms INTEGER NOT NULL DEFAULT 0,
+		size_bytes INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL
+	)`
+	if _, err := d.db.ExecContext(ctx, clipSQL); err != nil {
+		return fmt.Errorf("create clips: %w", err)
+	}
+	tokenSQL := `CREATE TABLE IF NOT EXISTS clip_tokens (
+		token TEXT PRIMARY KEY,
+		clip_id TEXT NOT NULL,
+		expires_at TEXT NOT NULL,
+		max_downloads INTEGER NOT NULL DEFAULT 0,
+		downloads INTEGER NOT NULL DEFAULT 0
+	)`
+	if _, err := d.db.ExecContext(ctx, tokenSQL); err != nil {
+		return fmt.Errorf("create clip_tokens: %w", err)
+	}
+	_, _ = d.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created_at)")
+
 	featSQL := `CREATE TABLE IF NOT EXISTS feature_flags (
 		key TEXT PRIMARY KEY,
 		value BOOLEAN NOT NULL DEFAULT FALSE,

@@ -14,7 +14,10 @@
   import { getMiBeeVisionConnected } from '$lib/mibeevision-status';
   import AiStatusCard from '$lib/components/AiStatusCard.svelte';
   import P2pViewerCard from '$lib/components/P2pViewerCard.svelte';
+  import ResourceTierCard from '$lib/components/ResourceTierCard.svelte';
+  import HealthPanel from '$lib/components/HealthPanel.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
+  import { createPoll } from '$lib/poll';
 
   let { initialTab = 'storage' }: { initialTab?: string } = $props();
 
@@ -380,7 +383,7 @@
     }
   }
 
-  let refreshInterval: number;
+  let dashboardPoller: ReturnType<typeof createPoll> | null = null;
 
   onMount(() => {
     loading = true;
@@ -409,7 +412,8 @@
     // keep-alive page the poll must pause, and resume must refresh
     // immediately so the visible page is never stale.
     return () => {
-      if (refreshInterval) clearInterval(refreshInterval);
+      dashboardPoller?.stop();
+      dashboardPoller = null;
       clearTimeout(quickSample);
     };
   });
@@ -429,6 +433,7 @@
   }
 
   let pollWasSuspended = false;
+  let refreshInterval = 0;
   $effect(() => {
     const suspended = isRouteSuspended('dashboard');
     if (suspended) {
@@ -693,6 +698,10 @@
 
     <!-- AI Status -->
     <AiStatusCard />
+
+    <!-- Resource tier (#1221) -->
+    <ResourceTierCard />
+    <HealthPanel />
 
 
     <!-- Tabs -->

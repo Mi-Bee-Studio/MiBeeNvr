@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/fadvise"
@@ -48,11 +49,28 @@ func probeTotalMem() int64 {
 // on low-memory hosts (<1.5GB RAM — the RPi-3B design baseline) and 4MB on
 // roomier systems (¼ the syscalls per merged GB on SSD/eMMC). Single source
 // of truth for the merge copy buffer.
-func mergeBufferSize() int {
-	if sysTotalMem() >= int64(1536)<<20 {
+// bufferOverride is the resource governor's merge buffer budget in bytes.
+// 0 = fall back to the legacy RAM heuristic.
+var bufferOverride atomic.Int64
+
+// SetBufferBytes installs the merge buffer size from the resource plan (#1221).
+// 0 restores the internal heuristic. Safe at startup, before any merge runs.
+func SetBufferBytes(n int64) { bufferOverride.Store(n) }
+
+// bufferSizeFor is the pure decision: explicit budget, else the legacy
+// 4 MiB on >=1.5 GiB hosts and 1 MiB below that.
+func bufferSizeFor(override, totalMem int64) int {
+	if override > 0 {
+		return int(override)
+	}
+	if totalMem >= int64(1536)<<20 {
 		return 4 << 20
 	}
 	return 1 << 20
+}
+
+func mergeBufferSize() int {
+	return bufferSizeFor(bufferOverride.Load(), sysTotalMem())
 }
 
 // ComputeMergeQuality determines the quality classification for a merged recording.
@@ -143,6 +161,22 @@ func (s MergeStats) FileDurationSec() float64 {
 		return s.WallToFile[n-1][1]
 	}
 	return 0
+}
+
+// verifyMergedFile compares the finished file's effective duration with the
+// span the merge planned (FileDurationSec, i.e. post-compression). A large
+// shortfall means the writer lost samples or left a stub movie header; callers
+// flag the row instead of publishing a timeline the file cannot reach (#1297).
+func verifyMergedFile(path string, planned time.Duration) (actual time.Duration, diverged bool, err error) {
+	info, err := ParseSegment(path)
+	if err != nil {
+		return 0, false, err
+	}
+	actual = info.EffectiveDuration()
+	if planned <= 10*time.Second || actual <= 0 {
+		return actual, false, nil
+	}
+	return actual, actual < planned/2, nil
 }
 
 // Timelapse dwell compression (#496): adaptive sparse mode stores one keyframe

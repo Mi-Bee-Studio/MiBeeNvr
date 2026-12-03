@@ -40,18 +40,19 @@ function swVersionPlugin() {
 /**
  * onnxruntime-web WASM asset plugin.
  *
- * onnxruntime-web 1.27's threaded WASM backend loads a sibling pair at runtime:
+ * onnxruntime-web's threaded WASM backend loads a sibling pair at runtime:
  *   ort-wasm-simd-threaded.jsep.mjs  (ESM worker module — spawns the threads)
- *   ort-wasm-simd-threaded.jsep.wasm (the binary)
+ *   ort-wasm-simd-threaded.jsep.wasm (the binary, served on demand, #1220)
  * Vite's code-splitting copies the .wasm as a hashed asset but DOES NOT emit
  * the .mjs (it's only referenced by ORT's internal dynamic import() at runtime,
  * which Vite can't see). Without the .mjs, ORT fails to spawn the worker and
  * reports "no available backend" — which AiRuntime surfaces as a misleading
  * "protobuf parsing failed" (issue #109).
  *
- * This plugin copies both files from node_modules into dist/ort/ at their
- * canonical (un-hashed) names, and runtime.ts sets `ort.env.wasmPaths='/ort/'`
- * so ORT finds them. A fixed path (not hashed) is required because ORT builds
+ * This plugin copies the .mjs glue into dist/ort/ at its canonical (un-hashed)
+ * name, and runtime.ts sets `ort.env.wasmPaths='/ort/'` so ORT finds both the
+ * glue and the wasm downloaded into <data>/ort/. A fixed path (not hashed) is
+ * required because ORT builds
  * the filenames itself and can't be told the hash.
  */
 function ortAssetsPlugin() {
@@ -63,20 +64,12 @@ function ortAssetsPlugin() {
       const ortDir = path.join(outDir, 'ort');
       fs.mkdirSync(ortDir, { recursive: true });
       const ortPkgDir = path.resolve('node_modules/onnxruntime-web/dist');
-      // The .mjs worker module + the matching un-hashed .wasm binary, served
-      // at /ort/ for ort.env.wasm.wasmPaths to find.
-      for (const file of ['ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) {
-        const src = path.join(ortPkgDir, file);
-        if (fs.existsSync(src)) {
-          fs.copyFileSync(src, path.join(ortDir, file));
-        }
-      }
-      // Also copy the all-bundle ESM build (ort.all.bundle.min.mjs). This build
-      // inlines the wasm-JS glue so it doesn't depend on the separate .mjs
-      // worker resolution, useful as an alternative load path.
-      const bundleMjs = path.join(ortPkgDir, 'ort.all.bundle.min.mjs');
-      if (fs.existsSync(bundleMjs)) {
-        fs.copyFileSync(bundleMjs, path.join(ortDir, 'ort.all.bundle.min.mjs'));
+      // Only the tiny JS glue is embedded (#1220). The ~27 MiB wasm is
+      // fetched on demand into <data>/ort/ and served by the Go router; the
+      // 0.8 MiB all-bundle variant is unused by runtime.ts and also dropped.
+      const worker = path.join(ortPkgDir, 'ort-wasm-simd-threaded.jsep.mjs');
+      if (fs.existsSync(worker)) {
+        fs.copyFileSync(worker, path.join(ortDir, 'ort-wasm-simd-threaded.jsep.mjs'));
       }
       // Also copy the UMD bundle (ort.min.js) to dist root. runtime.ts loads ORT
       // via this UMD script (NOT via Vite's bundled import) because Vite's

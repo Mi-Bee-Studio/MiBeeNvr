@@ -25,6 +25,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/otelx"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2p"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/recorder"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/resource"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timelapse"
@@ -128,6 +129,14 @@ func buildCoreDeps(deps *appDeps) error {
 		))
 	merge.SetIOBudget(ioBudget)
 	timelapse.SetIOBudget(ioBudget)
+	// Step 2.16: resource tier budget for the merge read/write buffer (#1221).
+	// Replaces the per-package 1/4 MiB heuristic with the same table the SQLite
+	// and heap budgets come from; NVR_RESOURCE_TIER overrides the tier for CI
+	// and low-memory simulations.
+	plan := resource.Plan(resource.ReadProbe(), resource.Overrides{Tier: forcedTier(cfg)})
+	merge.SetBufferBytes(plan.MergeBufferBytes)
+	slog.Info("resource budget applied to merge",
+		"tier", plan.Tier, "merge_buffer_bytes", plan.MergeBufferBytes)
 	transcoding.SetIOBudget(ioBudget)
 	// Foreground budgeting is opt-in per path (#886 gray-release): recording
 	// writes join as the "recording" tenant only when explicitly configured —
@@ -317,6 +326,14 @@ func buildCoreDeps(deps *appDeps) error {
 	authMW, effectiveHash := authmw.NewAuthMiddleware(authmw.AuthProvider{
 		GetUsername: func() string { return cfg.Auth.Username },
 		GetHash:     func() string { return cfg.Auth.PasswordHash },
+		GetUsers: func() []authmw.AuthUser {
+			users := cfg.Auth.EffectiveUsers()
+			out := make([]authmw.AuthUser, 0, len(users))
+			for _, u := range users {
+				out = append(out, authmw.AuthUser{Username: u.Username, Hash: u.PasswordHash, Role: config.NormalizeRole(u.Role)})
+			}
+			return out
+		},
 		LocalBypass: func() bool { return cfg.Auth.LocalBypass != nil && *cfg.Auth.LocalBypass },
 		VerifyViewer: func(token string) (*viewer.Session, bool) {
 			return viewerStore.Verify(token, time.Now())

@@ -15,6 +15,19 @@ export {
   logout,
   healthCheck,
   getSystemStats,
+  getSystemResources,
+  getSystemHealthPanel,
+  batchCameras,
+  getSetupGuide,
+  createClip,
+  createClipRange,
+  getClip,
+  shareClip,
+  completeSetup,
+  getCameraBatchJob,
+  getTLSStatus,
+  generateSelfSignedTLS,
+  downloadTLSCert,
   getAuthHeader,
   forceRelogin,
   tryGatewaySession,
@@ -367,6 +380,8 @@ export {
   createAIZone,
   deleteAIZone,
   getAiStatus,
+  getAiRuntime,
+  downloadAiRuntime,
   updateAiConfig,
   listAiModels,
 } from './ai';
@@ -444,3 +459,5 @@ export type {
   P2pAssociationEntry,
   P2pAssociationState,
 } from './p2p';
+
+export * from './diagnostics'

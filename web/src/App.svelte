@@ -23,7 +23,9 @@
     'transcoding-history': () => import('./routes/TranscodingHistory.svelte'),
   };
   import Header from '$lib/components/Header.svelte';
+  import SetupWizard from '$lib/components/SetupWizard.svelte';
   import { KEEPALIVE_ROUTES, setActiveKeepAliveRoute } from '$lib/page-lifecycle.svelte';
+  import { initRum } from '$lib/rum';
 
   // Network status
   let isOffline = $state(false);
@@ -317,6 +319,7 @@ function parseRoute(hash: string) {
 
   // Listen for hash changes + network status
   onMount(() => {
+    initRum();
     updateRoute();
     checkSetupRequired();
     window.addEventListener('hashchange', updateRoute);
@@ -382,6 +385,8 @@ function parseRoute(hash: string) {
   {/await}
 {:else}
   <Header showBack={currentRoute === 'recording-detail' || currentRoute === 'timelapse-merge' || currentRoute === 'live'} />
+
+<SetupWizard />
   <!-- Compute route props OUTSIDE the {#await} block so they update reactively
        when params change (even if currentRoute name stays the same, e.g.
        navigating from recording A to recording B). Inside {#await}, expressions

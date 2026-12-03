@@ -1,0 +1,61 @@
+{
+  "benchmarks": {
+    "BenchmarkListRecordings/1day-16": {
+      "ns_per_op": 288932.0
+    },
+    "BenchmarkListRecordings/30days-16": {
+      "ns_per_op": 7455555.0
+    },
+    "BenchmarkListRecordings/7days-16": {
+      "ns_per_op": 1686719.0
+    },
+    "BenchmarkMP4MuxerClose/10min_30fps_18000samples-16": {
+      "allocs_per_op": 289135.0,
+      "b_per_op": 605044.0,
+      "ns_per_op": 50937070.0
+    },
+    "BenchmarkMP4MuxerClose/30s_15fps_450samples-16": {
+      "allocs_per_op": 8335.0,
+      "b_per_op": 37520.0,
+      "ns_per_op": 1620578.0
+    },
+    "BenchmarkMP4MuxerClose/30s_30fps_900samples-16": {
+      "allocs_per_op": 15535.0,
+      "b_per_op": 52915.0,
+      "ns_per_op": 2757296.0
+    },
+    "BenchmarkMP4MuxerClose/5min_30fps_9000samples-16": {
+      "allocs_per_op": 145135.0,
+      "b_per_op": 321794.0,
+      "ns_per_op": 26104017.0
+    },
+    "BenchmarkMP4MuxerWriteSample-16": {
+      "allocs_per_op": 4.0,
+      "b_per_op": 26365.0,
+      "ns_per_op": 11771.0
+    }
+  },
+  "benchtime": "20x",
+  "generated_at": "2026-12-01T23:01:50Z",
+  "packages": [
+    "./internal/storage/",
+    "./internal/muxer/"
+  ],
+  "raw_lines": [
+    "BenchmarkListRecordings/1day-16          \t      20\t    288932 ns/op",
+    "BenchmarkListRecordings/7days-16         \t      20\t   1686719 ns/op",
+    "BenchmarkListRecordings/30days-16        \t      20\t   7455555 ns/op",
+    "BenchmarkInsertRecording-16              \t2026/12/02 07:01:35 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkSetMergeStatus/batch=50-16      \t2026/12/02 07:01:35 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkSetMergeStatus/batch=200-16     \t2026/12/02 07:01:36 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkSetMergeStatus/batch=1000-16    \t2026/12/02 07:01:37 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkUpdateMergeProgressBatch-16     \t2026/12/02 07:01:41 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkCountRecordingsWithFilter-16    \t2026/12/02 07:01:46 INFO SQLite version version=3.54.1 component=storage",
+    "BenchmarkMP4MuxerWriteSample-16    \t      20\t     11771 ns/op\t   26365 B/op\t       4 allocs/op",
+    "BenchmarkMP4MuxerClose/30s_30fps_900samples-16         \t      20\t   2757296 ns/op\t   52915 B/op\t   15535 allocs/op",
+    "BenchmarkMP4MuxerClose/10min_30fps_18000samples-16     \t      20\t  50937070 ns/op\t  605044 B/op\t  289135 allocs/op",
+    "BenchmarkMP4MuxerClose/30s_15fps_450samples-16         \t      20\t   1620578 ns/op\t   37520 B/op\t    8335 allocs/op",
+    "BenchmarkMP4MuxerClose/5min_30fps_9000samples-16       \t      20\t  26104017 ns/op\t  321794 B/op\t  145135 allocs/op"
+  ],
+  "tier": "normal"
+}

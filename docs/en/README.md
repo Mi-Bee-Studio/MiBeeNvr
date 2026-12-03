@@ -20,6 +20,7 @@
 | Page | What it covers |
 |---|---|
 | [Deployment Overview](deployment.md) | systemd, reverse proxy, cross-compile, and links to every platform guide |
+| [HTTPS Deployment](https.md) | Built-in TLS vs Caddy / nginx, self-signed certificates, client trust, secure-context unlocks |
 | [Linux Packages](install-linux.md) | Native deb / rpm install, upgrade, removal |
 | [Docker Install](install-docker.md) | Compose setup, volumes, upgrades |
 | [NAS Install](install-nas.md) | Choosing the NAS path for your model |
@@ -73,6 +74,14 @@
 | [MQTT Integration](mqtt-integration.md) | Trigger recording from smart-home events |
 | [Webhook Integration](webhook-integration.md) | HMAC-signed trigger endpoint |
 | [Alert Notifications](notifications.md) | Alert webhook forwarding (mibee-alert/1 envelope and receiver tips) |
+| [Diagnostics Bundle](diagnostics.md) | One-click redacted support bundle, safe to publish by default |
+| [Backup & Restore](backup-restore.md) | Consistent config + recording-index export and cross-machine restore |
+| [Audit Log](audit.md) | Mutating-request audit trail with filters and CSV export |
+| [Weekly observability report](observability-loop.md) | Weekly metrics report, thresholds and the issue loop |
+| [Algorithm baseline](algorithm-baseline.md) | Benchmark snapshots, regression gate and quarterly candidates |
+| [Soak & leak regression](soak.md) | Soak sampler, thresholds and the M5 baseline |
+| [Users & Roles](users-roles.md) | Multi-user accounts and the admin/operator/viewer matrix |
+| [Clips & share links](clips.md) | Pure-Go cutting, keyframe alignment and login-free links |
 | [Home Assistant](home-assistant.md) | HA camera/rest/sensor integration |
 | [WebDAV / FTP](webdav-ftp.md) | File access over WebDAV and FTP — comparison and quick setup |
 | [WebDAV Integration](webdav-integration.md) | The built-in WebDAV server in depth |

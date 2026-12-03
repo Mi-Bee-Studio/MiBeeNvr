@@ -374,6 +374,15 @@ func (cm *CameraManager) ArchiveGB28181Camera(deviceID, channelID string) error 
 	return cm.ArchiveCamera(context.Background(), cameraID)
 }
 
+// RetireGB28181Camera archives the camera bound to a channel a device no
+// longer lists in a complete catalog (gb28181-go CameraRetirer, #177). The
+// library asserts this from the wired enroller, so implementing it here is
+// what turns a dead channel into an archived camera instead of a 404 entry.
+// No-op when no camera is bound; idempotent across catalog refreshes.
+func (cm *CameraManager) RetireGB28181Camera(deviceID, channelID string) error {
+	return cm.ArchiveGB28181Camera(deviceID, channelID)
+}
+
 // GB28181NALUWriter returns the recorder's AU callback for a GB28181 camera,
 // or nil. The SIP server uses this to bridge RTP receiver output directly
 // into the recorder pipeline at access-unit granularity.

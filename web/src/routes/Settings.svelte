@@ -22,6 +22,7 @@
   } from 'lucide-svelte';
 
   import GeneralPanel from './settings/GeneralPanel.svelte';
+  import TLSPanel from './settings/TLSPanel.svelte';
   import StoragePanel from './settings/StoragePanel.svelte';
   import CameraAccessPanel from './settings/CameraAccessPanel.svelte';
   import StreamingPanel from './settings/StreamingPanel.svelte';
@@ -190,6 +191,7 @@
       <div class="flex-1 min-w-0 space-y-6 pb-24">
         <div class={activeCategory === 'general' ? '' : 'hidden'}>
           <GeneralPanel />
+        <TLSPanel />
         </div>
         <div class={activeCategory === 'storage' ? '' : 'hidden'}>
           <StoragePanel />

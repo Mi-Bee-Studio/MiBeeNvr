@@ -24,6 +24,9 @@ type ServerConfig struct {
 	// works (browsers will warn). See deploy/AGENTS.md.
 	CertFile string `yaml:"cert_file"`
 	KeyFile  string `yaml:"key_file"`
+	// BatchConcurrency caps simultaneous camera batch operations (#1225).
+	// Default 2: relaunching many recorders at once is a real load spike.
+	BatchConcurrency int `yaml:"batch_concurrency"`
 	// DeviceID is a stable per-install identity (UUIDv4). Generated on first
 	// load and persisted so it survives restarts and IP changes (#330).
 	// Exposed via GET /api/health for LAN clients that anchor on an ID
@@ -261,11 +264,22 @@ func (c *Config) RecordingGate(perCamera *bool) bool {
 	return true
 }
 
+type AuthUser struct {
+	Username     string `yaml:"username"`
+	PasswordHash string `yaml:"password_hash"`
+	Password     string `yaml:"password"` // legacy/initial only; hashed at load for the admin account
+	Role         string `yaml:"role"`     // admin | operator | viewer (default admin)
+}
+
 type AuthConfig struct {
 	Username     string          `yaml:"username"`
 	PasswordHash string          `yaml:"password_hash"`
 	Password     string          `yaml:"password"`
 	RateLimit    RateLimitConfig `yaml:"rate_limit"`
+	// Users are additional accounts (#1223). When empty, the legacy
+	// username/password_hash pair above is synthesised as a single admin, so
+	// existing deployments behave exactly as before.
+	Users []AuthUser `yaml:"users,omitempty"`
 	// LocalBypass lets browsers running on the NVR host machine itself
 	// (loopback connections with no proxy/gateway headers) skip the login page.
 	// Defaults to false — reverse-proxy and Docker published-port deployments
@@ -430,4 +444,46 @@ func maxSegmentDurationForMem() time.Duration {
 		return highMemCap
 	}
 	return lowMemCap
+}
+
+// RoleAdmin/RoleOperator/RoleViewer are the only accepted roles.
+const (
+	RoleAdmin    = "admin"
+	RoleOperator = "operator"
+	RoleViewer   = "viewer"
+)
+
+// NormalizeRole maps empty to admin and lower-cases the value.
+func NormalizeRole(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case RoleAdmin:
+		return RoleAdmin
+	case RoleOperator:
+		return RoleOperator
+	case RoleViewer:
+		return RoleViewer
+	default:
+		return ""
+	}
+}
+
+// EffectiveUsers returns the configured accounts, synthesising the legacy
+// single account when auth.users is empty. The synthetic entry is never
+// persisted: it exists only in memory so old configs keep working.
+func (a AuthConfig) EffectiveUsers() []AuthUser {
+	if len(a.Users) > 0 {
+		out := make([]AuthUser, 0, len(a.Users))
+		for _, u := range a.Users {
+			u.Role = NormalizeRole(u.Role)
+			if u.Role == "" {
+				u.Role = RoleAdmin
+			}
+			out = append(out, u)
+		}
+		return out
+	}
+	if a.Username == "" && a.PasswordHash == "" && a.Password == "" {
+		return nil
+	}
+	return []AuthUser{{Username: a.Username, PasswordHash: a.PasswordHash, Password: a.Password, Role: RoleAdmin}}
 }

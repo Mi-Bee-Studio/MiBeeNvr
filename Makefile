@@ -72,7 +72,7 @@ lint:
 	golangci-lint run
 
 lint-install:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 clean:
 	rm -rf $(BUILD_DIR) web/dist .build-tmp
@@ -163,3 +163,22 @@ download-model: cross
 .PHONY: frontend build test test-verbose test-short cross cross-armv7 cross-windows cross-darwin-arm64 cross-darwin-amd64 cross-desktop lint clean install install-service uninstall-service
 .PHONY: docker-build docker-build-arm64 docker-build-all docker-push docker-push-arm64 docker-push-all docker-release
 .PHONY: download-model download-model-local deploy rollback deploy-check
+.PHONY: bench bench-install bench-compare
+# --- Performance baselines (#1232) ------------------------------------------
+# Numbers are machine-specific: keep one baseline per host and never commit it.
+# Compare only runs from the same machine (and ideally the same Go version).
+BENCH_PKGS   := ./internal/merge ./internal/storage ./internal/muxer ./internal/recorder
+BENCH_BASE   ?= benchmarks/base.txt
+BENCH_LATEST ?= benchmarks/latest.txt
+BENCH_COUNT  ?= 3
+
+bench:
+	@mkdir -p benchmarks
+	go test -run '^$$' -bench . -benchmem -count=$(BENCH_COUNT) -timeout 30m $(BENCH_PKGS) | tee $(BENCH_LATEST)
+
+bench-install:
+	go install golang.org/x/perf/cmd/benchstat@latest
+
+bench-compare:
+	@test -f $(BENCH_BASE) || { echo "missing $(BENCH_BASE): run 'make bench', review $(BENCH_LATEST), then copy it to $(BENCH_BASE)"; exit 1; }
+	benchstat $(BENCH_BASE) $(BENCH_LATEST)

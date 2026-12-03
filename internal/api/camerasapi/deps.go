@@ -12,6 +12,7 @@
 package camerasapi
 
 import (
+	"sync"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
@@ -27,6 +28,10 @@ type Deps struct {
 	DB     *storage.DB
 	Config *config.Config
 	Cam    *camera.CameraManager
+	// Store backs batch storage-root switches (#1225).
+	Store *storage.Manager
+	// BatchConcurrency caps simultaneous recorder operations (default 2).
+	BatchConcurrency int
 	// MergeScheduler re-registers per-camera periodic merges after camera
 	// create/update/delete (#478 batch).
 	MergeScheduler *timelapse.MergeScheduler
@@ -67,4 +72,7 @@ type GBDeviceNet struct {
 // server carries the Deps for the handler methods.
 type server struct {
 	deps Deps
+
+	batchOnce sync.Once
+	batch     *batchManager
 }

@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/abema/go-mp4"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -318,4 +320,18 @@ func TestDetectKeyframes_ReadError(t *testing.T) {
 	err = detectKeyframes(f, samples, "h264")
 	require.NoError(t, err)
 	require.False(t, samples[0].IsKeyFrame)
+}
+
+func TestEffectiveDurationPrefersSampleSum(t *testing.T) {
+	// A stub movie header (seen on M5: 22ms for a row claiming 698s) must not
+	// hide the samples that are actually present (#1297).
+	info := &SegmentInfo{Timescale: 1000, TotalDuration: 20 * time.Millisecond, Samples: make([]SampleEntry, 30)}
+	for i := range info.Samples {
+		info.Samples[i].Duration = 33
+	}
+	assert.InDelta(t, 0.99, info.EffectiveDuration().Seconds(), 0.01)
+
+	// A truthful header remains the answer when the samples add up to less.
+	info2 := &SegmentInfo{Timescale: 1000, TotalDuration: 5 * time.Second, Samples: []SampleEntry{{Duration: 1000}}}
+	assert.Equal(t, 5*time.Second, info2.EffectiveDuration())
 }

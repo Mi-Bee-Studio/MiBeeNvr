@@ -188,6 +188,8 @@ type Handler struct {
 	viewerStore    *viewer.Store
 	viewerLogin    ViewerLoginFn
 	configPath     string
+	clipSvc        *ClipService
+	rum            *rumStats
 	// snapStore owns the shared JPEG-still TTL cache (snapshot / latest-frame /
 	// HLS stale-serve) — state lives in the streamsapi domain package, the
 	// capturer is wired here and forwarded into its Deps.
@@ -275,8 +277,11 @@ type Handler struct {
 	p2pEvents   []p2pLinkEvent
 }
 
+// SetClipService wires the share-clip renderer (#1218). Nil disables the APIs.
+func (h *Handler) SetClipService(s *ClipService) { h.clipSvc = s }
+
 func NewHandler(db *storage.DB, store *storage.Manager, authMW func(http.Handler) http.Handler, cfg *config.Config, camMgr *camera.CameraManager, hlsMgr *hls.Manager, configPath string, mergeMgr *merge.MergeManager, cloudProxy CloudAuthProxy, mergeScheduler *timelapse.MergeScheduler, gb28181DeviceMgr *platform.DeviceManager, gb28181SessionMgr *platform.SessionManager, timeSync TimeSyncOps) *Handler {
-	h := &Handler{db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
+	h := &Handler{rum: newRUMStats(), db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
 	h.snapStore = streamsapi.NewSnapshotStore()
 	// The device-record domain service shares the handler's post-injection
 	// wiring: media API, device registry, GB timezone (#1009).
@@ -328,7 +333,16 @@ func (h *Handler) Routes() http.Handler {
 
 	// Protected routes (behind authMW)
 	r.Group(func(r chi.Router) {
+		// Audit runs BEFORE auth so rejected writes (401/403) are recorded too;
+		// otherwise a brute-force or privilege probe leaves no trace (#1223).
+		if mw := AuditMiddleware(); mw != nil {
+			r.Use(mw)
+		}
 		r.Use(h.authMW)
+		r.Use(middleware.RBACMiddleware())
+		// Audit surface (#1223): admin-only by virtue of the authed group.
+		r.Get("/api/audit", h.handleListAudit)
+		r.Get("/api/audit/export.csv", h.handleAuditCSV)
 		recordingsapi.Register(r, recordingsDeps(h))
 		camerasapi.Register(r, camerasDeps(h))
 		streamsapi.Register(r, streamsDeps(h))
@@ -336,6 +350,17 @@ func (h *Handler) Routes() http.Handler {
 		// License / P2P / update / rtsp-output settings stay at the root until
 		// their domains extract (handlers_license/_p2p/_update/_settings_rtsp).
 		r.Get("/api/version", h.handleVersion)
+		r.Get("/api/system/resources", h.handleSystemResources)
+		r.Get("/api/system/health-panel", h.handleSystemHealthPanel)
+		r.Post("/api/rum", h.handleRUM)
+		r.Post("/api/clips", h.handleCreateClip)
+		r.Get("/api/clips/{id}", h.handleGetClip)
+		r.Post("/api/clips/{id}/share", h.handleShareClip)
+		r.Get("/api/setup/guide", h.handleSetupGuide)
+		r.Post("/api/setup/complete", h.handleSetupComplete)
+		r.Get("/api/settings/tls", h.handleGetTLS)
+		r.Post("/api/settings/tls/selfsigned", h.handleGenerateSelfSignedTLS)
+		r.Get("/api/settings/tls/cert", h.handleDownloadTLS)
 		r.Get("/api/license", h.handleGetLicense)
 		r.Put("/api/license", h.handleInstallLicense)
 		r.Get("/api/settings/rtsp-output", h.handleGetRtspOutputSettings)
@@ -368,6 +393,13 @@ func (h *Handler) Routes() http.Handler {
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)
+		// Config + metadata backup/restore (#1216). Export is consistent via
+		// VACUUM INTO; restore stages files and requires a restart.
+		r.Get("/api/backup", h.handleBackupExport)
+		r.Post("/api/backup/restore", h.handleBackupRestore)
+		// Support bundle: counts/versions/redacted summary, safe to attach to a
+		// public issue by design (#1224).
+		r.Get("/api/diagnostics/bundle", h.handleDiagnosticsBundle)
 		r.Get("/api/health/cameras", h.handleHealthCameras)
 		// Event SSE — full-bus topics (motion/AI events, file paths) are not
 		// for unauthenticated listeners; browsers pass ?token=, integrations
@@ -393,6 +425,9 @@ func (h *Handler) registerPublicRoutes(r chi.Router) {
 		r.Get("/api/capabilities", h.handleCapabilities)
 		// Webhook trigger (public, rate-limited — HMAC signature is the credential, #709)
 		camerasapi.RegisterPublic(r, camerasDeps(h))
+		// Share clips (#1218): the token IS the credential.
+		r.Get("/c/{token}", h.handleClipShortLink)
+		r.Get("/api/clips/download", h.handleClipDownload)
 		// GB28181 snapshot upload lives in the gb domain (public callback).
 		gbapi.RegisterPublic(r, gbDeps(h))
 		// ONVIF push-event notify consumer (public, rate-limited — the token
@@ -497,8 +532,12 @@ func validateURL(rawURL string) bool {
 
 // noopAuthMW is a middleware that passes all requests through (no auth).
 func noopAuthMW() func(http.Handler) http.Handler {
+	// Tests run without real credentials; give them the admin identity the
+	// production middleware would attach, so RBAC exercises the same path.
 	return func(next http.Handler) http.Handler {
-		return next
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(middleware.WithIdentity(r.Context(), "admin", "admin")))
+		})
 	}
 }
 

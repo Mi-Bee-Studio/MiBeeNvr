@@ -311,3 +311,13 @@ ftp your-server 2121
 - [NAS Deployment](install-nas.md) — Synology / QNAP / unRAID / fnOS
 - [ONVIF Auto-Discovery](onvif-discovery.md) — zero-config camera onboarding
 - [Recording & Playback](recording-playback.md) — managing recordings
+
+## First-run wizard
+
+Since v0.15 the first login shows a three-step wizard (skippable; skipping counts as done so it never nags again):
+
+1. **Environment**: the detected tier (tiny/small/normal/large), memory and CPUs, with the reason behind the defaults;
+2. **Storage and defaults**: recording root and free space, plus the recommended live protocol (H.264→WebRTC/FLV, H.265→WASM, JPEG→MJPEG) and whether recording should default on;
+3. **Security**: one-click self-signed HTTPS with the CA download (see `https.md`), or defer it.
+
+API: `GET /api/setup/guide` and `POST /api/setup/complete` (the completion flag persists as `setup.completed`).

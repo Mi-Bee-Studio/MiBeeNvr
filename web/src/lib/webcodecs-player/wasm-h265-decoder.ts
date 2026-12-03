@@ -16,6 +16,7 @@ import type { CodecId, CodecInfo } from './protocol';
 import { loadLibde265, getLibde265, isLibde265Loaded } from './libde265-loader';
 import type { MainModule, Decoder as Libde265Decoder, Image as Libde265Image } from '@yume-chan/libde265';
 import { yuv420ToRgba } from './yuv-rgba';
+import { packI420 } from './i420';
 
 // ─── Annex B start code ──────────────────────────────────────────────────────
 
@@ -28,6 +29,14 @@ const START_CODE = new Uint8Array([0x00, 0x00, 0x00, 0x01]);
  * unavailable (plain HTTP, non-localhost). The caller renders it via Canvas2D
  * putImageData instead of the WebGL2/WebGPU VideoFrame pipeline.
  */
+export interface WasmI420Frame {
+  /** Packed I420 planes: Y (w*h), U (w/2*h/2), V (w/2*h/2). */
+  i420: Uint8Array;
+  width: number;
+  height: number;
+  pts: number;
+}
+
 export interface WasmFrame {
   /** RGBA pixel data (width * height * 4 bytes). */
   rgba: Uint8Array;
@@ -45,6 +54,12 @@ export class WasmH265Decoder {
   private _initialized = false;
   private _width = 0;
   private _height = 0;
+  // Reused across frames: a 1440p RGBA frame is ~14 MB and allocating one per
+  // decoded frame was a measurable GC source in the worker (#1226).
+  private _rgbaBuffer: Uint8ClampedArray | null = null;
+  // When true and VideoFrame is unavailable, emit packed I420 instead of RGBA
+  // so the main thread can render it with WebGL2 (#1226).
+  private _preferI420 = false;
 
   // ── Throughput & integrity degradation ──────────────────────────────
   // wasm H.265 on weak CPUs decodes high resolutions at a small fraction of
@@ -118,9 +133,7 @@ export class WasmH265Decoder {
     if (this._lastPts > 0 && pts > this._lastPts) {
       const interval = (pts - this._lastPts) / 90;
       if (interval > 1 && interval < 10000) {
-        this._frameIntervalMs = this._frameIntervalMs
-          ? this._frameIntervalMs * 0.9 + interval * 0.1
-          : interval;
+        this._frameIntervalMs = this._frameIntervalMs ? this._frameIntervalMs * 0.9 + interval * 0.1 : interval;
       }
     }
     this._lastPts = pts;
@@ -135,7 +148,6 @@ export class WasmH265Decoder {
   }
 
   private _decodePushed(nalus: Uint8Array[], pts: number): VideoFrame | WasmFrame | null {
-
     // Push each NAL unit. pushNal() expects ONE NAL WITHOUT a start code — the
     // decoder treats the whole buffer as a single NAL payload (whereas pushData()
     // expects a raw bytestream WITH start codes and splits NALs itself). The WS
@@ -233,7 +245,12 @@ export class WasmH265Decoder {
    * @returns output frame, or null if the image was empty/malformed. The image
    *          is deleted either way (caller must not touch it after this call).
    */
-  private _emitFrame(image: Libde265Image, pts: number): VideoFrame | WasmFrame | null {
+  /** Ask for packed I420 frames on the plain-HTTP path (WebGL2 renderer). */
+  setPreferI420(v: boolean): void {
+    this._preferI420 = v;
+  }
+
+  private _emitFrame(image: Libde265Image, pts: number): VideoFrame | WasmFrame | WasmI420Frame | null {
     let produced: VideoFrame | WasmFrame | null = null;
     try {
       this._width = image.getWidth(0);
@@ -244,22 +261,65 @@ export class WasmH265Decoder {
         const v = image.getImagePlane(2);
         // Plane strides: libde265 may pad rows beyond width; reading with
         // tight strides on padded planes skews or corrupts the image.
-        const rgba = yuv420ToRgba(
-          y.bytes, u.bytes, v.bytes, this._width, this._height,
-          y.stride || this._width, u.stride || (this._width >> 1), v.stride || (this._width >> 1),
-        );
+        const yStride = y.stride || this._width;
+        const uStride = u.stride || this._width >> 1;
+        const vStride = v.stride || this._width >> 1;
+
+        // Preferred path (WebCodecs available): hand the browser a packed I420
+        // frame and let its compositor convert — no per-pixel colour maths and
+        // no 14 MB RGBA allocation per 2K frame (#1226).
         if (typeof VideoFrame !== 'undefined') {
-          // WebCodecs available (HTTPS/localhost): wrap in a synthetic VideoFrame
-          // for compatibility with the WebGL2/WebGPU rendering pipeline.
-          produced = new VideoFrame(rgba, {
-            codedWidth: this._width,
-            codedHeight: this._height,
-            timestamp: pts,
-            format: 'RGBA',
-          });
-        } else {
-          // WebCodecs unavailable (plain HTTP): raw RGBA for Canvas2D putImageData.
-          produced = { rgba, width: this._width, height: this._height, pts };
+          try {
+            const packed = packI420(y.bytes, u.bytes, v.bytes, this._width, this._height, yStride, uStride, vStride);
+            produced = new VideoFrame(packed, {
+              format: 'I420',
+              codedWidth: this._width,
+              codedHeight: this._height,
+              timestamp: pts,
+            });
+          } catch {
+            produced = null; // fall back to the RGBA path below
+          }
+        }
+        if (!produced && typeof VideoFrame === 'undefined' && this._preferI420) {
+          try {
+            produced = {
+              i420: packI420(y.bytes, u.bytes, v.bytes, this._width, this._height, yStride, uStride, vStride),
+              width: this._width,
+              height: this._height,
+              pts,
+            };
+          } catch {
+            produced = null; // fall back to RGBA below
+          }
+        }
+        if (!produced) {
+          const need = this._width * this._height * 4;
+          if (!this._rgbaBuffer || this._rgbaBuffer.length !== need) {
+            this._rgbaBuffer = new Uint8ClampedArray(need);
+          }
+          const rgba = yuv420ToRgba(
+            y.bytes,
+            u.bytes,
+            v.bytes,
+            this._width,
+            this._height,
+            yStride,
+            uStride,
+            vStride,
+            this._rgbaBuffer,
+          );
+          if (typeof VideoFrame !== 'undefined') {
+            produced = new VideoFrame(rgba, {
+              codedWidth: this._width,
+              codedHeight: this._height,
+              timestamp: pts,
+              format: 'RGBA',
+            });
+          } else {
+            // WebCodecs unavailable (plain HTTP): raw RGBA for Canvas2D putImageData.
+            produced = { rgba, width: this._width, height: this._height, pts };
+          }
         }
       }
     } finally {

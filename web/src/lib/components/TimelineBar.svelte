@@ -26,6 +26,9 @@
     currentVideoTime = 0,
     onseek,
     showEvents = false,
+    clipSelectMode = false,
+    clipSelection = null,
+    onclipselect = undefined,
   }: {
     cameraId: string;
     date: string; // YYYY-MM-DD
@@ -33,6 +36,10 @@
     currentVideoTime?: number;
     onseek: (recordingId: string, offsetSeconds: number) => void;
     showEvents?: boolean;
+    /** Clip mode (#1290): drag selects a wall-clock range instead of seeking. */
+    clipSelectMode?: boolean;
+    clipSelection?: { startMs: number; endMs: number } | null;
+    onclipselect?: (startMs: number, endMs: number) => void;
   } = $props();
 
   // Each segment carries the lightweight RecordingTimelineSegment projection
@@ -304,11 +311,52 @@
 
   // Drag state
   let dragging = $state(false);
+  let selectAnchorMs = $state<number | null>(null);
+
+  function selectionPct(ms: number): number {
+    const span = windowEndMs - windowStartMs;
+    if (span <= 0) return 0;
+    return Math.max(0, Math.min(100, ((ms - windowStartMs) / span) * 100));
+  }
+
+  // Clip selection must land on actual recordings: map the pointer onto the
+  // segment under it and derive the wall time from that recording, so a click
+  // in a gap cannot produce a range that matches nothing (#1290 M5).
+  function clipMsAt(clientX: number, clientY: number): number | null {
+    // Resolve the segment element under the pointer directly: its dataset
+    // carries the true recording span, so gaps can never yield a selection.
+    const el = document.elementFromPoint(clientX, clientY)?.closest('.timeline-segment') as HTMLElement | null;
+    if (!el) return null;
+    const startMs = Number(el.dataset.startMs);
+    const endMs = Number(el.dataset.endMs);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+    const rect = el.getBoundingClientRect();
+    const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) : 0;
+    return Math.round(startMs + ratio * (endMs - startMs));
+  }
+
   function handleMouseDown(e: MouseEvent) {
+    if (clipSelectMode) {
+      const ms = clipMsAt(e.clientX, e.clientY);
+      if (ms == null) {
+        selectAnchorMs = null;
+        return;
+      }
+      selectAnchorMs = ms;
+      onclipselect?.(ms, ms);
+      return;
+    }
     dragging = true;
     handleClick(e);
   }
   function handleWindowMouseMove(e: MouseEvent) {
+    if (clipSelectMode) {
+      if (selectAnchorMs == null) return;
+      const ms = clipMsAt(e.clientX, e.clientY);
+      if (ms == null) return;
+      onclipselect?.(Math.min(selectAnchorMs, ms), Math.max(selectAnchorMs, ms));
+      return;
+    }
     if (!dragging) return;
     const bar = document.getElementById('timeline-bar-track') || document.getElementById('timeline-bar-track-tl');
     if (!bar) return;
@@ -321,8 +369,19 @@
     }
   }
   function handleWindowMouseUp() {
+    if (clipSelectMode) selectAnchorMs = null;
     dragging = false;
   }
+
+  $effect(() => {
+    if (!clipSelectMode) return;
+    window.addEventListener('mousemove', handleWindowMouseMove);
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+    };
+  });
 
   $effect(() => {
     if (!dragging) return;
@@ -442,10 +501,19 @@
           onmousemove={handleMouseMove}
           onmouseleave={handleMouseLeave}
         >
+          {#if clipSelection}
+            <div
+              class="absolute inset-y-0 bg-accent/30 pointer-events-none"
+              style="left: {selectionPct(clipSelection.startMs)}%; width: {Math.max(0, selectionPct(clipSelection.endMs) - selectionPct(clipSelection.startMs))}%"
+            ></div>
+          {/if}
           <!-- Recording segments -->
           {#each regularSegments as seg (seg.rec.id)}
             <div
               class="timeline-segment"
+              data-rec-id={seg.rec.id}
+              data-start-ms={seg.startSec}
+              data-end-ms={seg.endSec}
               style="left: {msToPct(seg.startSec)}%; width: {Math.max(0.5, msToPct(seg.endSec) - msToPct(seg.startSec))}%; background: {segmentFill(seg.rec)};"
               title="{formatDate(seg.rec.started_at)} · {seg.rec.format} · {formatLength((seg.endSec - seg.startSec) / 1000)}{segmentScoreLabel(seg.rec)}"
             ></div>

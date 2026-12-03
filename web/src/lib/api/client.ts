@@ -634,6 +634,213 @@ export async function getSystemStats(signal?: AbortSignal): Promise<SystemStats>
   return apiRequest<SystemStats>('/stats/system', { signal });
 }
 
+// Resource budget snapshot (#1221/#1230): the tier this host resolved to, why,
+// and the numbers storage/merge/HLS received at startup.
+export interface ResourceBudget {
+  tier: string;
+  gomemlimit: number;
+  sqlite_cache_mb: number;
+  read_pool: number;
+  merge_buffer_bytes: number;
+  gop_buffer_bytes: number;
+  hls_max_streams: number;
+  io_budget_bytes_per_sec: number;
+}
+
+export interface ResourceProbe {
+  mem_total: number;
+  mem_available: number;
+  swap_total: number;
+  cgroup_limit: number;
+  cpus: number;
+}
+
+export interface ResourceReport {
+  tier: string;
+  source: string;
+  budget: ResourceBudget;
+  probe: ResourceProbe;
+}
+
+// System health panel (#1233): tier/budget, process, disk, camera states and
+// the anonymous RUM counters.
+export interface SystemHealthPanel {
+  tier: string;
+  source: string;
+  budget: ResourceBudget;
+  mem_total: number;
+  mem_available: number;
+  rss_bytes: number;
+  goroutines: number;
+  disk_free_bytes: number;
+  disk_total_bytes: number;
+  storage_root: string;
+  cameras_total: number;
+  cameras_by_status: Record<string, number>;
+  rum_total: number;
+  rum_by_type: Record<string, number>;
+}
+
+export async function getSystemHealthPanel(signal?: AbortSignal): Promise<SystemHealthPanel> {
+  return apiRequest<SystemHealthPanel>('/system/health-panel', { signal });
+}
+
+export async function getSystemResources(signal?: AbortSignal): Promise<ResourceReport> {
+  return apiRequest<ResourceReport>('/system/resources', { signal });
+}
+
+// Camera batch operations (#1225): one asynchronous job per action, with
+// per-item results the UI polls until the job completes.
+export type CameraBatchStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped';
+
+export interface CameraBatchItem {
+  id: string;
+  status: CameraBatchStatus;
+  error?: string;
+}
+
+export interface CameraBatchJob {
+  job_id: string;
+  action: string;
+  total: number;
+  done: number;
+  complete: boolean;
+  items: CameraBatchItem[];
+}
+
+export interface CameraBatchSubmit {
+  job_id: string;
+  accepted: string[];
+  rejected: { id: string; reason: string }[];
+}
+
+export async function batchCameras(
+  action: string,
+  ids: string[],
+  params: Record<string, unknown> = {},
+): Promise<CameraBatchSubmit> {
+  return apiRequest<CameraBatchSubmit>('/cameras/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ids, params }),
+  });
+}
+
+// First-run wizard (#1231): host tier, fleet size, storage headroom and the
+// recommended defaults, plus a completion flag that survives logins.
+export interface SetupGuide {
+  completed: boolean;
+  environment: { tier: string; source: string; mem_total: number; heap_limit: number; cpus: number };
+  cameras: { count: number; sample_encoding: string };
+  storage: { root: string; free_bytes: number; total_bytes: number };
+  security: { https_enabled: boolean };
+  recommendation: { protocol: string; recording: boolean; reason: string };
+}
+
+export async function getSetupGuide(): Promise<SetupGuide> {
+  return apiRequest<SetupGuide>('/setup/guide');
+}
+
+export async function completeSetup(): Promise<{ completed: boolean }> {
+  return apiRequest('/setup/complete', { method: 'POST' });
+}
+
+// Share clips (#1218): cut a segment (pure-Go remux) and mint an expiring link.
+export interface ClipInfo {
+  id: string;
+  recording_id: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  start_ms: number;
+  end_ms: number;
+  actual_start_ms: number;
+  duration_ms: number;
+  size_bytes: number;
+  error?: string;
+}
+
+export async function createClip(
+  recordingId: string,
+  startMs: number,
+  endMs: number,
+): Promise<{ clip_id: string; status: string }> {
+  return apiRequest('/clips', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recording_id: recordingId, start_ms: startMs, end_ms: endMs }),
+  });
+}
+
+export async function createClipRange(
+  cameraId: string,
+  startAt: string,
+  endAt: string,
+): Promise<{ clip_id: string; status: string }> {
+  return apiRequest('/clips', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ camera_id: cameraId, start_at: startAt, end_at: endAt }),
+  });
+}
+
+export async function getClip(clipId: string): Promise<ClipInfo> {
+  return apiRequest<ClipInfo>(`/clips/${encodeURIComponent(clipId)}`);
+}
+
+export async function shareClip(
+  clipId: string,
+  ttlSeconds: number,
+  maxDownloads: number,
+): Promise<{ token: string; url: string; expires_at: string }> {
+  return apiRequest(`/clips/${encodeURIComponent(clipId)}/share`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ttl_seconds: ttlSeconds, max_downloads: maxDownloads }),
+  });
+}
+
+export async function getCameraBatchJob(jobId: string): Promise<CameraBatchJob> {
+  return apiRequest<CameraBatchJob>(`/cameras/batch/${encodeURIComponent(jobId)}`);
+}
+
+// Self-signed TLS (#1215): HTTPS is what unlocks WebCodecs / Service Workers
+// on LAN-only deployments, so the settings page can mint and install a cert.
+export interface TLSCertInfo {
+  cert_path: string;
+  key_path: string;
+  common_name: string;
+  sans: string[];
+  not_before: string;
+  not_after: string;
+  sha256_fingerprint: string;
+}
+
+export interface TLSStatus {
+  enabled: boolean;
+  listen: string;
+  cert_file: string;
+  key_file: string;
+  cert?: TLSCertInfo;
+}
+
+export async function getTLSStatus(): Promise<TLSStatus> {
+  return apiRequest<TLSStatus>('/settings/tls');
+}
+
+export async function generateSelfSignedTLS(opts: {
+  extra_hosts?: string[];
+  overwrite?: boolean;
+}): Promise<{ restart_required: boolean; listen: string; cert: TLSCertInfo }> {
+  return apiRequest('/settings/tls/selfsigned', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+}
+
+export async function downloadTLSCert(): Promise<Blob> {
+  return apiRequestBlob('/settings/tls/cert');
+}
+
 // Setup response
 export interface SetupResponse {
   status: string;

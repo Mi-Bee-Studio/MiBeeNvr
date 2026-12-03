@@ -70,6 +70,10 @@
     /** Fired when the timelapse cycler chains seamlessly into a prefetched next
      *  segment; host updates its recording state without a full reload. */
     oncrosssegment?: (nextRecording: Recording) => void;
+    /** Clip mode overlay on the day timeline (#1290). */
+    clipSelectMode?: boolean;
+    clipSelection?: { startMs: number; endMs: number } | null;
+    onclipselect?: (startMs: number, endMs: number) => void;
   }
 
   let {
@@ -85,6 +89,9 @@
     ontimelineseek,
     ongotonext,
     oncrosssegment,
+    clipSelectMode = false,
+    clipSelection = null,
+    onclipselect,
   } = $props();
 
   let mjpegPlayer: MjpegPlayer | undefined = $state();
@@ -1292,6 +1299,9 @@
     <TimelineBar
       cameraId={recording.camera_id}
       date={timelineDate(recording)}
+      {clipSelectMode}
+      {clipSelection}
+      {onclipselect}
       currentRecording={metaRec}
       currentVideoTime={videoCurrentTime}
       onseek={handleTimelineSeek}
@@ -1375,6 +1385,9 @@
         currentVideoTime={cyclerOffsetSec(timelapseFrames, recording, tlCurrentFrame)}
         onseek={handleCyclerTimelineSeek}
         showEvents={true}
+        {clipSelectMode}
+        {clipSelection}
+        {onclipselect}
       />
     {/if}
     </div>

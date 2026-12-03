@@ -20,6 +20,7 @@
 | 页面 | 内容 |
 |---|---|
 | [部署总览](deployment.md) | systemd、反向代理、交叉编译，及全部平台指南入口 |
+| [HTTPS 部署](https.md) | 内置 TLS 与 Caddy / nginx 反代、自签证书与客户端信任、安全上下文解锁 |
 | [Linux 软件包](install-linux.md) | deb / rpm 原生包安装、升级、卸载 |
 | [Docker 安装](install-docker.md) | Compose 配置、卷挂载、升级 |
 | [NAS 安装](install-nas.md) | 按机型选择 NAS 安装路径 |
@@ -73,6 +74,14 @@
 | [MQTT 集成](mqtt-integration.md) | 智能家居事件触发录像 |
 | [Webhook 集成](webhook-integration.md) | HMAC 签名触发端点 |
 | [告警通知](notifications.md) | 告警 Webhook 转发（mibee-alert/1 报文与接收端要点） |
+| [诊断包](diagnostics.md) | 一键生成脱敏支持包，默认可安全公开 |
+| [备份与恢复](backup-restore.md) | 配置 + 录像索引的一致性导出与跨机恢复 |
+| [操作审计](audit.md) | 写操作审计、过滤查询与 CSV 导出 |
+| [每周可观测报告](observability-loop.md) | 指标周报生成、阈值与 issue 闭环 |
+| [算法基线与引入门槛](algorithm-baseline.md) | bench 基线快照、回归门与季度候选清单 |
+| [长稳与泄漏回归](soak.md) | soak 采样脚本、阈值与 M5 基线 |
+| [用户与角色](users-roles.md) | 多用户、admin/operator/viewer 权限矩阵 |
+| [片段剪辑与分享短链](clips.md) | 纯 Go 切片、关键帧对齐与免登录短链 |
 | [Home Assistant](home-assistant.md) | HA 相机/REST/传感器集成 |
 | [WebDAV / FTP](webdav-ftp.md) | WebDAV 与 FTP 文件访问——对比与快速上手 |
 | [WebDAV 集成](webdav-integration.md) | 内置 WebDAV 服务器详解 |

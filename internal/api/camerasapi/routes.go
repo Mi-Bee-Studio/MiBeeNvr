@@ -20,6 +20,9 @@ func Register(r chi.Router, deps Deps) {
 		r.Get("/", s.handleListCameras)
 		r.Post("/", s.handleCreateCamera)
 		r.Post("/test-connection", s.handleTestConnection)
+		// Batch operations (#1225): static paths win over /{id} in chi.
+		r.Post("/batch", s.handleBatchCameras)
+		r.Get("/batch/{job_id}", s.handleBatchJob)
 		// Group registry (v37) — empty-group persistence + rename/delete that
 		// walk the member cameras. /groups/order (v38) is registered before
 		// the /{name} param route; chi prefers the literal.
