@@ -39,6 +39,22 @@ func (e *CameraAlreadyExistsError) Error() string {
 }
 func (e *CameraAlreadyExistsError) Code() string { return "CAMERA_ALREADY_EXISTS" }
 
+// CameraDiscoveredPendingError indicates the device being added is already
+// enrolled by auto-discover, as an ONVIF camera waiting for credentials.
+type CameraDiscoveredPendingError struct {
+	// CameraName is the pending camera's display name.
+	CameraName string
+	// Host is the device address both entries point at.
+	Host string
+}
+
+func (e *CameraDiscoveredPendingError) Error() string {
+	return "auto-discover already added the device at " + e.Host + " as the ONVIF camera \"" + e.CameraName +
+		"\", waiting for credentials — activate that camera (or archive it) instead of adding the device again," +
+		" or pass allow_duplicate=true to keep both"
+}
+func (e *CameraDiscoveredPendingError) Code() string { return "CAMERA_DISCOVERED_PENDING" }
+
 // --- Recording errors ---
 
 // RecordingNotFoundError indicates the requested recording does not exist.
