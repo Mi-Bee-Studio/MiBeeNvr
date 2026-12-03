@@ -79,6 +79,25 @@ func createBodyHost(rawURL, onvifEndpoint string) string {
 	return ""
 }
 
+// pendingONVIFCameraAtHost resolves a pending_activation ONVIF camera whose
+// device endpoint is at host — what auto-discover leaves behind for a device
+// whose credentials it does not have. Returns the camera's display name.
+func (s *server) pendingONVIFCameraAtHost(ctx context.Context, host string) (string, bool) {
+	rows, err := s.deps.DB.ListCameras(ctx)
+	if err != nil {
+		return "", false
+	}
+	for i := range rows {
+		if rows[i].Protocol != "onvif" || rows[i].ActivationState != "pending_activation" {
+			continue
+		}
+		if createBodyHost(rows[i].ONVIFEndpoint, "") == host {
+			return rows[i].Name, true
+		}
+	}
+	return "", false
+}
+
 func (p *gb28181ChannelPayload) toConfig() config.GB28181ChannelConfig {
 	return config.GB28181ChannelConfig{
 		DeviceID:     p.DeviceID,
@@ -177,7 +196,8 @@ func (s *server) handleCreateCamera(w http.ResponseWriter, r *http.Request) {
 		// GB28181 SIP device/channel binding (protocol "gb28181")
 		GB28181 *gb28181ChannelPayload `json:"gb28181"`
 		// AllowDuplicate opts in to adding a pull camera (onvif/rtsp/http)
-		// whose host IP already belongs to a registered GB28181 device.
+		// whose host IP already belongs to a registered GB28181 device, or to
+		// a device auto-discover enrolled as a pending ONVIF camera.
 		// Default false: one camera per physical device.
 		AllowDuplicate bool `json:"allow_duplicate"`
 	}
@@ -272,6 +292,25 @@ func (s *server) handleCreateCamera(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				logger.Info("create camera: allow_duplicate set despite GB28181 dedup match", "host", host)
+			}
+		}
+	}
+	// Auto-discover twin: with the engine on, the device may already sit in
+	// the list as a pending_activation ONVIF camera — enrolled on discovery,
+	// recorder off until the user supplies credentials. A pull camera added by
+	// hand for the same host is that same device: refuse it and point at the
+	// pending entry instead of leaving both. An ONVIF add for that endpoint is
+	// caught by the endpoint check below, which names the per-channel way out.
+	// An audio device is not refused: it records the device's audio track on
+	// its own, whatever the pending camera will record.
+	if !isPush && !isGB28181 && body.Protocol != "onvif" && body.Encoding != string(model.FormatAudio) &&
+		!body.AllowDuplicate && s.deps.DB != nil {
+		if host := createBodyHost(body.URL, body.ONVIFEndpoint); host != "" {
+			if name, ok := s.pendingONVIFCameraAtHost(r.Context(), host); ok {
+				logger.Warn("create camera refused: auto-discover already enrolled the device as a pending ONVIF camera",
+					"host", host, "existing_camera", name)
+				httpx.WriteAPIError(w, http.StatusConflict, &model.CameraDiscoveredPendingError{CameraName: name, Host: host})
+				return
 			}
 		}
 	}

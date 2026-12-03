@@ -20,13 +20,40 @@ type CameraAlreadyRunningError struct {
 func (e *CameraAlreadyRunningError) Error() string { return "camera already running: " + e.CameraID }
 func (e *CameraAlreadyRunningError) Code() string  { return "CAMERA_ALREADY_RUNNING" }
 
-// CameraAlreadyExistsError indicates a camera with the same ID already exists.
+// CameraAlreadyExistsError indicates a camera with the same identity is
+// already enrolled — the same ID, or the same stream under another ID.
 type CameraAlreadyExistsError struct {
+	// CameraID is the ID of the refused add.
 	CameraID string
+	// ExistingCameraID is the enrolled camera the add duplicates. Empty when
+	// that is the same ID; otherwise the message names it, since the refused
+	// add's freshly minted ID tells a caller nothing.
+	ExistingCameraID string
 }
 
-func (e *CameraAlreadyExistsError) Error() string { return "camera already exists: " + e.CameraID }
-func (e *CameraAlreadyExistsError) Code() string  { return "CAMERA_ALREADY_EXISTS" }
+func (e *CameraAlreadyExistsError) Error() string {
+	if e.ExistingCameraID != "" {
+		return "camera already exists: " + e.ExistingCameraID
+	}
+	return "camera already exists: " + e.CameraID
+}
+func (e *CameraAlreadyExistsError) Code() string { return "CAMERA_ALREADY_EXISTS" }
+
+// CameraDiscoveredPendingError indicates the device being added is already
+// enrolled by auto-discover, as an ONVIF camera waiting for credentials.
+type CameraDiscoveredPendingError struct {
+	// CameraName is the pending camera's display name.
+	CameraName string
+	// Host is the device address both entries point at.
+	Host string
+}
+
+func (e *CameraDiscoveredPendingError) Error() string {
+	return "auto-discover already added the device at " + e.Host + " as the ONVIF camera \"" + e.CameraName +
+		"\", waiting for credentials — activate that camera (or archive it) instead of adding the device again," +
+		" or pass allow_duplicate=true to keep both"
+}
+func (e *CameraDiscoveredPendingError) Code() string { return "CAMERA_DISCOVERED_PENDING" }
 
 // --- Recording errors ---
 

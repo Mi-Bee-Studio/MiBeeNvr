@@ -221,6 +221,20 @@ Or use the in-app downloader: **Settings → Transcoding → Download FFmpeg**
    # Try UDP if TCP fails
    ```
 
+### One Device Shows Up as Two Cameras
+
+One camera entry per stream: submitting the same RTSP / HTTP URL, the same lens of the same Xiaomi device, the same GB28181 channel or the same push stream key again is refused with "A camera with this address already exists" instead of creating a second entry. When auto-discovery has already enrolled the device as "Pending Activation", adding it again by hand is refused with a pointer to that entry.
+
+Duplicates created before the upgrade are not merged automatically — remove either entry; both ways keep the recordings:
+
+- **Archive the redundant entry**: archive that camera on the Cameras page; its recordings stay in the Archives view.
+- **Merge it into the entry you keep**: when both have recordings, the CLI moves recordings, events and files to the kept entry in one pass (see [merge-cameras](cli.md#merge-cameras-merge-cameras)).
+
+  ```bash
+  # Dry-run by default; add --execute once the preview looks right
+  mibee-nvr merge-cameras --source <redundant entry> --target <entry to keep>
+  ```
+
 ### Camera Recording Issues
 
 #### Camera Shows "No Signal" Status

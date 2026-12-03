@@ -163,6 +163,11 @@ func TestMapCameraAddedAndQuality(t *testing.T) {
 		t.Errorf("tags=%v", a.Tags)
 	}
 
+	// A camera that only moved to a new IP rides the same topic: not an add.
+	if a, ok := m.mapCameraAdded(map[string]any{"camera_id": "cam-1", "name": "Porch", "source": "auto-rediscover"}); ok {
+		t.Errorf("an IP update must not be announced as a camera added: %+v", a)
+	}
+
 	q, ok := m.mapCameraQuality(map[string]any{"camera_id": "cam-1", "from": "HD", "to": "SD", "reason": "flaky wifi"})
 	if !ok || q.Type != TypeCameraQuality || !strings.Contains(q.Title, "HD → SD") {
 		t.Fatalf("camera.quality mapping wrong: %+v ok=%v", q, ok)

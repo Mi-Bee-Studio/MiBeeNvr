@@ -21,6 +21,7 @@ package autodiscover
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,13 @@ const dedupWindow = 5 * time.Minute
 // factory, etc.). *camera.CameraManager satisfies this interface — production
 // wiring in service.New passes the concrete type unchanged.
 type CameraEnroller interface {
-	// AddCamera enrolls a brand-new camera. Returns the assigned camera ID.
-	AddCamera(ctx context.Context, cam config.CameraConfig) (string, error)
+	// EnrollCamera enrolls a brand-new camera on the engine's behalf and
+	// leaves the camera.added announcement to the Adder, which publishes it
+	// once the device metadata is persisted. Returns the assigned camera ID.
+	EnrollCamera(ctx context.Context, cam config.CameraConfig) (string, error)
+	// URLCameraIDByHostIP resolves an rtsp/http camera whose stream URL points
+	// at the given IP — a hand-added camera the device may already be known as.
+	URLCameraIDByHostIP(ip string) (string, bool)
 	// UpdateCamera applies a partial update (e.g. a new ONVIFEndpoint after IP
 	// roaming). Returns the updated config.
 	UpdateCamera(ctx context.Context, cameraID string, updates camera.CameraUpdate) (*config.CameraConfig, error)
@@ -186,13 +192,18 @@ func (a *Adder) HandleDiscovered(ctx context.Context, dev onvif.DiscoveredDevice
 	enrichCancel()
 
 	// 4. Persisted dedup: skip if a camera with the same stable_id, endpoint, or
-	// serial already exists. When the match is by stable_id or serial AND the
+	// serial already exists — or if one of the user's rtsp/http cameras streams
+	// from the device's host. When the match is by stable_id or serial AND the
 	// endpoint actually changed, UPDATE the existing camera's endpoint — this is
 	// the IP-roaming fix (issue #121). If the endpoint is UNCHANGED (the device
 	// simply re-announced at its current address), skip the update to avoid
 	// pointlessly restarting the recorder every discovery cycle.
 	existingID, matchKind := a.findExistingCamera(ctx, endpoint, dev.Serial, dev.Serial)
 	if existingID != "" {
+		if matchKind == "host" {
+			logger.Info("skipping device: a camera already streams from this host",
+				"endpoint", endpoint, "existing_camera", existingID)
+		}
 		if (matchKind == "stable_id" || matchKind == "serial") && a.camMgr != nil && a.endpointChanged(ctx, existingID, endpoint) {
 			a.updateEndpointForRoaming(ctx, existingID, endpoint, dev)
 		}
@@ -270,21 +281,24 @@ func (a *Adder) enrich(ctx context.Context, dev *onvif.DiscoveredDevice, endpoin
 	onvif.EnrichDevice(ctx, dev)
 }
 
-// findExistingCamera reports whether a camera already persists with the given
-// stable_id, endpoint, or serial, and returns the matching camera ID + match
-// kind so the caller can decide whether to UPDATE the endpoint (IP-roaming
-// case) or simply skip (same-address case).
+// findExistingCamera reports whether a camera the discovered device is
+// already known as persists, and returns its ID + match kind so the caller
+// can decide whether to UPDATE the endpoint (IP-roaming case) or simply skip
+// (same-address case).
 //
 // matchKind values:
 //   - ""          : no existing camera (proceed to enroll)
 //   - "stable_id" : same physical device (by ONVIF serial / stable_id), possibly at a NEW endpoint - caller should UPDATE the endpoint
 //   - "serial"    : same physical device (by serial_number column), possibly at a NEW endpoint - caller should UPDATE the endpoint
 //   - "endpoint"  : same device at the SAME endpoint already enrolled - caller should skip (nothing to update)
+//   - "host"      : one of the user's rtsp/http cameras streams from the device's host - caller should skip
 //
-// stable_id is checked first (strongest identity signal), then endpoint+serial.
-// A nil DB disables persisted dedup (returns "", "").
+// stable_id is checked first (strongest identity signal), then endpoint+serial,
+// then the host of a hand-added stream camera. A nil DB disables the two
+// persisted lookups (they are DB-backed) but not the host lookup, which reads
+// the live camera config.
 //
-// The query covers ALL camera rows — including ARCHIVED ones — via
+// The persisted lookups cover ALL camera rows — including ARCHIVED ones — via
 // CameraIDByStableID and CameraIDByOnvifEndpoint. This matters because
 // ListCameras only returns archived=0 rows; without the archived-inclusive
 // lookup, archiving a camera would make it invisible to dedup and
@@ -292,36 +306,57 @@ func (a *Adder) enrich(ctx context.Context, dev *onvif.DiscoveredDevice, endpoin
 // user just archived (verified in production: archiving .224, then
 // auto-discover re-added it within 60s).
 //
-// Endpoint dedup is protocol-agnostic: a camera manually added as protocol=http
-// (direct MJPEG) still carries the device's onvif_endpoint (backfilled at add
-// time), so an ONVIF device discovered later must NOT be re-enrolled under a
-// second protocol=onvif row. Serial is ONVIF-specific (serial_number column).
+// Serial is ONVIF-specific (serial_number column). A camera added by hand as
+// rtsp/http carries neither the ONVIF endpoint nor the serial, so the device
+// behind it can only be recognized by its host — without that, auto-discover
+// enrolled the same physical device a second time, as an ONVIF camera next to
+// the user's own entry.
 func (a *Adder) findExistingCamera(ctx context.Context, endpoint, serial, stableID string) (cameraID, matchKind string) {
-	if a.db == nil {
-		return "", ""
-	}
+	if a.db != nil {
+		// Priority 1: stable_id match. A device with the same ONVIF serial that
+		// was previously enrolled (and whose IP may have changed) is the same
+		// physical camera — the caller will UPDATE its endpoint.
+		if stableID != "" {
+			id, err := a.db.CameraIDByStableID(ctx, stableID)
+			if err != nil {
+				logger.Warn("dedup: CameraIDByStableID failed, falling back to endpoint dedup", "error", err)
+			} else if id != "" {
+				return id, "stable_id"
+			}
+		}
 
-	// Priority 1: stable_id match. A device with the same ONVIF serial that
-	// was previously enrolled (and whose IP may have changed) is the same
-	// physical camera — the caller will UPDATE its endpoint.
-	if stableID != "" {
-		id, err := a.db.CameraIDByStableID(ctx, stableID)
+		// Priority 2: endpoint or serial match (existing dedup logic).
+		// Covers non-ONVIF cameras without a stable_id, and the serial_number
+		// fallback for devices whose enrichment succeeded.
+		id, kind, err := a.db.CameraIDByOnvifEndpoint(ctx, endpoint, serial)
 		if err != nil {
-			logger.Warn("dedup: CameraIDByStableID failed, falling back to endpoint dedup", "error", err)
-		} else if id != "" {
-			return id, "stable_id"
+			logger.Warn("dedup: CameraIDByOnvifEndpoint failed, skipping dedup this cycle", "error", err)
+			return "", ""
+		}
+		if id != "" {
+			return id, kind
 		}
 	}
 
-	// Priority 2: endpoint or serial match (existing dedup logic).
-	// Covers non-ONVIF cameras without a stable_id, and the serial_number
-	// fallback for devices whose enrichment succeeded.
-	id, kind, err := a.db.CameraIDByOnvifEndpoint(ctx, endpoint, serial)
-	if err != nil {
-		logger.Warn("dedup: CameraIDByOnvifEndpoint failed, skipping dedup this cycle", "error", err)
-		return "", ""
+	// Priority 3: a hand-added rtsp/http camera streams from the device's host.
+	if a.camMgr != nil {
+		if host := endpointHost(endpoint); host != "" {
+			if id, ok := a.camMgr.URLCameraIDByHostIP(host); ok {
+				return id, "host"
+			}
+		}
 	}
-	return id, kind
+	return "", ""
+}
+
+// endpointHost returns the host of an ONVIF device-service URL ("" when it
+// carries none).
+func endpointHost(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 // endpointChanged reports whether the discovered endpoint differs from the
@@ -472,7 +507,7 @@ func (a *Adder) enroll(ctx context.Context, dev onvif.DiscoveredDevice, endpoint
 		ActivationState: state,
 	}
 
-	id, err := a.camMgr.AddCamera(ctx, cam)
+	id, err := a.camMgr.EnrollCamera(ctx, cam)
 	if err != nil {
 		logger.Warn("failed to auto-add discovered camera", "endpoint", endpoint, "error", err)
 		return
@@ -501,6 +536,9 @@ func (a *Adder) enroll(ctx context.Context, dev onvif.DiscoveredDevice, endpoint
 		a.credProber.ProbeEnrolled(id, cam)
 	}
 
+	// The camera's single camera.added announcement. EnrollCamera leaves it to
+	// the Adder so it follows the activation state and device metadata written
+	// above: listeners refresh their lists against a complete row.
 	a.publish(ctx, event.TopicCameraAdded, map[string]any{
 		"camera_id":        id,
 		"name":             name,

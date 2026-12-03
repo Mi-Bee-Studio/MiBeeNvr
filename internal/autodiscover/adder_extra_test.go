@@ -19,16 +19,18 @@ import (
 )
 
 // recordingEnroller records enrollment calls (unlike the existing
-// fakeEnroller, whose AddCamera discards the config).
+// fakeEnroller, whose EnrollCamera discards the config).
 type recordingEnroller struct {
 	mu       sync.Mutex
 	added    []config.CameraConfig
 	updated  []string
 	restarts int
 	addErr   error
+	// urlCameraHosts maps a host IP to the rtsp/http camera streaming from it.
+	urlCameraHosts map[string]string
 }
 
-func (f *recordingEnroller) AddCamera(ctx context.Context, cam config.CameraConfig) (string, error) {
+func (f *recordingEnroller) EnrollCamera(ctx context.Context, cam config.CameraConfig) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.added = append(f.added, cam)
@@ -36,6 +38,13 @@ func (f *recordingEnroller) AddCamera(ctx context.Context, cam config.CameraConf
 		return "", f.addErr
 	}
 	return "cam-" + cam.Name, nil
+}
+
+func (f *recordingEnroller) URLCameraIDByHostIP(ip string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, ok := f.urlCameraHosts[ip]
+	return id, ok
 }
 
 func (f *recordingEnroller) UpdateCamera(ctx context.Context, cameraID string, updates camera.CameraUpdate) (*config.CameraConfig, error) {
@@ -168,4 +177,68 @@ func TestServiceAdderForTestAccessor(t *testing.T) {
 	svc := New(&config.AutoDiscoverConfig{}, &recordingEnroller{}, db, nil)
 	require.Equal(t, "autodiscover", svc.Name())
 	require.NotNil(t, svc.AdderForTest())
+}
+
+// A device whose host already streams through one of the user's hand-added
+// rtsp/http cameras must not be enrolled a second time, as an ONVIF camera
+// next to the user's own entry.
+func TestHandleDiscovered_SkipsHostOfStreamCamera(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dev := onvif.DiscoveredDevice{Endpoint: deadEndpoint, Name: "Front Porch"}
+
+	// Control: with no stream camera on the host, the device is enrolled.
+	plain := &recordingEnroller{}
+	NewAdder(&config.AutoDiscoverConfig{}, plain, newExtraTestDB(t), nil).HandleDiscovered(ctx, dev)
+	require.Len(t, plain.snapshot(), 1)
+
+	// With one, the device is left to the user's camera: nothing is enrolled
+	// and the existing camera is left alone (a host match is no IP roaming).
+	enroller := &recordingEnroller{urlCameraHosts: map[string]string{"127.0.0.1": "cam-rtsp"}}
+	NewAdder(&config.AutoDiscoverConfig{}, enroller, newExtraTestDB(t), nil).HandleDiscovered(ctx, dev)
+	require.Empty(t, enroller.snapshot())
+	require.Empty(t, enroller.updated)
+	require.Zero(t, enroller.restarts)
+}
+
+func TestFindExistingCamera_HostOfStreamCamera(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	enroller := &recordingEnroller{urlCameraHosts: map[string]string{"192.0.2.10": "cam-rtsp"}}
+	db := newExtraTestDB(t)
+	adder := NewAdder(&config.AutoDiscoverConfig{}, enroller, db, nil)
+
+	// The host is taken from the endpoint, whatever its port.
+	id, kind := adder.findExistingCamera(ctx, "http://192.0.2.10:80/onvif/device_service", "", "")
+	require.Equal(t, "cam-rtsp", id)
+	require.Equal(t, "host", kind)
+
+	// A device on another host is unknown.
+	id, kind = adder.findExistingCamera(ctx, "http://192.0.2.11/onvif/device_service", "", "")
+	require.Empty(t, id)
+	require.Empty(t, kind)
+
+	// The persisted lookups outrank the host: a device auto-discover already
+	// enrolled is reported as that camera, never as the stream camera.
+	const endpoint = "http://192.0.2.10:80/onvif/device_service"
+	seedOnvifCamera(t, db, "cam-onvif", endpoint, "")
+	id, kind = adder.findExistingCamera(ctx, endpoint, "", "")
+	require.Equal(t, "cam-onvif", id)
+	require.Equal(t, "endpoint", kind)
+}
+
+func TestEndpointHost(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"http://192.0.2.10/onvif/device_service":        "192.0.2.10",
+		"http://192.0.2.10:8080/onvif/device_service":   "192.0.2.10",
+		"http://[2001:db8::10]:80/onvif/device_service": "2001:db8::10",
+		"http://cam.local/onvif/device_service":         "cam.local",
+		"":                                              "",
+		"onvif/device_service":                          "",
+		"http://":                                       "",
+	}
+	for raw, want := range cases {
+		require.Equal(t, want, endpointHost(raw), "endpointHost(%q)", raw)
+	}
 }

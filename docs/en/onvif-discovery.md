@@ -78,6 +78,7 @@ curl http://192.168.1.100:80/onvif/device_service
 
 - **Wrong credentials**: Verify the ONVIF username and password (usually the same as the camera's web management interface)
 - **Protocol incompatibility**: Some older cameras have non-standard ONVIF implementations — try adding the RTSP URL manually
+- **"Auto-discover already added this device as a camera waiting for credentials"**: the device is already in the list with the "Pending Activation" badge — one entry per device. Click **Activate** to supply its credentials; to use RTSP instead, archive the pending camera first and then add it by hand. Conversely, a device that one of your hand-added RTSP / HTTP cameras already streams from is not enrolled again
 
 ### Slow Scanning
 

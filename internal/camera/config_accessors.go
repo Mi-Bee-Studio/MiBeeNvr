@@ -160,16 +160,36 @@ func NewGBChannelImagingProbe(dm *platform.DeviceManager) func(deviceID, channel
 // gb28181.allow_same_ip_enroll disables both cross-protocol checks (#596 —
 // deliberate dual-protocol setups); manual camera creation (API/web, with
 // allow_duplicate) remains the escape hatch otherwise.
+//
+// The SIP server may retire the channel while this enroll is still running —
+// the device-self pseudo-channel as soon as the catalog names the real ones,
+// typically before the serial probe below has timed out on a pure-GB camera.
+// The enroll is tracked under gbEnrollGate from before its first lookup, so
+// that a retire always finds it and wins (gb_enroll.go).
 func (cm *CameraManager) EnsureGB28181Camera(deviceID, channelID, name, sourceIP string) error {
-	if _, ok := cm.GB28181CameraIDByChannel(deviceID, channelID); ok {
-		return nil // Already enrolled
+	key := gbEnrollKey(deviceID, channelID)
+	cm.gbEnroll.begin(key)
+	if id, ok := cm.GB28181CameraIDByChannel(deviceID, channelID); ok {
+		return cm.gbEnrollSettle(key, deviceID, channelID, id) // Already enrolled
 	}
+	cam, enroll := cm.gbEnrollCandidate(deviceID, channelID, name, sourceIP)
+	if !enroll {
+		return cm.gbEnrollSettle(key, deviceID, channelID, "")
+	}
+	return cm.gbEnrollChannel(key, cam)
+}
+
+// gbEnrollCandidate is EnsureGB28181Camera's body up to the add: the
+// cross-protocol checks and the camera they let through. enroll is false when
+// a collision suppresses enrollment (the device is already enrolled under
+// another protocol).
+func (cm *CameraManager) gbEnrollCandidate(deviceID, channelID, name, sourceIP string) (cam config.CameraConfig, enroll bool) {
 	if sourceIP != "" && !cm.gbAllowSameIPEnroll() {
 		// L1: an existing pull camera streams from the same IP.
 		if existingID, ok := cm.CameraIDByHostIP(sourceIP); ok {
 			slog.Info("gb28181: auto-enroll skipped — another camera already streams from the device IP",
 				"device", deviceID, "channel", channelID, "source_ip", sourceIP, "existing_camera", existingID)
-			return nil
+			return config.CameraConfig{}, false
 		}
 		// L2: cross-IP identity — dual-NIC devices register GB28181 from one
 		// interface and may stream ONVIF from another. The ONVIF serial is
@@ -180,7 +200,7 @@ func (cm *CameraManager) EnsureGB28181Camera(deviceID, channelID, name, sourceIP
 				slog.Info("gb28181: auto-enroll skipped — camera with matching device serial exists (cross-interface dedup)",
 					"device", deviceID, "channel", channelID, "source_ip", sourceIP,
 					"serial", serial, "existing_camera", existingID)
-				return nil
+				return config.CameraConfig{}, false
 			}
 		}
 	} else if sourceIP != "" {
@@ -200,7 +220,7 @@ func (cm *CameraManager) EnsureGB28181Camera(deviceID, channelID, name, sourceIP
 	if platform.IsAudioInputChannel(channelID) {
 		encoding = string(model.FormatAudio)
 	}
-	cam := config.CameraConfig{
+	cam = config.CameraConfig{
 		ID:       "gb-" + channelID,
 		Name:     cameraName,
 		Protocol: string(model.ProtoGB28181),
@@ -221,8 +241,7 @@ func (cm *CameraManager) EnsureGB28181Camera(deviceID, channelID, name, sourceIP
 			cam.ImagingType = config.ImagingTypeThermal
 		}
 	}
-	_, err := cm.AddCamera(context.Background(), cam)
-	return err
+	return cam, true
 }
 
 // gbAllowSameIPEnroll reports the gb28181.allow_same_ip_enroll opt-in (#596).
@@ -279,15 +298,29 @@ func (cm *CameraManager) resolveGBDeviceSerial(deviceID, sourceIP string) (strin
 // one camera per physical device when a dual-protocol camera registers.
 // GB28181 cameras are excluded (their dedup key is the channel ID, not IP).
 func (cm *CameraManager) CameraIDByHostIP(ip string) (string, bool) {
+	return cm.cameraIDByHostIP(ip, func(cfg *config.CameraConfig) bool {
+		return cfg.Protocol != string(model.ProtoGB28181)
+	})
+}
+
+// URLCameraIDByHostIP is CameraIDByHostIP for the cameras identified by a
+// stream URL alone (rtsp/http) — what the add form creates for a pull stream.
+// Auto-discover dedupes a discovered ONVIF device on its endpoint and serial,
+// neither of which a hand-added RTSP/HTTP camera carries, so this is how the
+// engine recognizes the same physical device behind such a camera.
+func (cm *CameraManager) URLCameraIDByHostIP(ip string) (string, bool) {
+	return cm.cameraIDByHostIP(ip, func(cfg *config.CameraConfig) bool {
+		return cfg.Protocol == string(model.ProtoRTSP) || cfg.Protocol == string(model.ProtoHTTP)
+	})
+}
+
+func (cm *CameraManager) cameraIDByHostIP(ip string, include func(*config.CameraConfig) bool) (string, bool) {
 	if ip == "" {
 		return "", false
 	}
 	snap := cm.loadSnapshot()
 	for _, cfg := range snap.configs {
-		if cfg.Protocol == string(model.ProtoGB28181) {
-			continue
-		}
-		if cameraHostIP(cfg) == ip {
+		if include(cfg) && cameraHostIP(cfg) == ip {
 			return cfg.ID, true
 		}
 	}
@@ -366,7 +399,16 @@ func (cm *CameraManager) GB28181CameraConfigByChannelID(channelID string) (confi
 // ArchiveGB28181Camera soft-removes the camera auto-enrolled for a channel —
 // used when a catalog supersedes the device-self pseudo-channel (#352).
 // Archives preserve recordings; a no-op when no camera is bound.
+//
+// A channel whose enroll is still in flight has no camera to archive yet.
+// The request is left with that enroll, which yields or archives what it
+// ends up creating (gb_enroll.go).
 func (cm *CameraManager) ArchiveGB28181Camera(deviceID, channelID string) error {
+	if cm.gbEnroll.retire(gbEnrollKey(deviceID, channelID)) {
+		slog.Info("gb28181: channel retired while its enroll was in flight — the enroll will yield",
+			"device", deviceID, "channel", channelID)
+		return nil
+	}
 	cameraID, ok := cm.GB28181CameraIDByChannel(deviceID, channelID)
 	if !ok {
 		return nil

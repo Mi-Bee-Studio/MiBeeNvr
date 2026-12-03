@@ -271,6 +271,12 @@ func (m *mapper) mapCameraAdded(data any) (Alert, bool) {
 	if cameraID == "" {
 		return Alert{}, false
 	}
+	// An existing camera that moved to a new IP rides this topic too
+	// (auto-discover's roaming update). Nothing was added, so it is no news.
+	source, _ := payload["source"].(string)
+	if source == "auto-rediscover" {
+		return Alert{}, false
+	}
 	a := newAlert(timeNow())
 	a.Type = TypeCameraAdded
 	a.Severity = SeverityInfo
@@ -281,7 +287,7 @@ func (m *mapper) mapCameraAdded(data any) (Alert, bool) {
 	} else {
 		a.Title = titleWithCamera("Camera added", cameraID, m)
 	}
-	if source, _ := payload["source"].(string); source != "" {
+	if source != "" {
 		a.setTag("source", source)
 	}
 	return a, true

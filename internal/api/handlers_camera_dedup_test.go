@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -178,4 +179,104 @@ func TestHandleCreateCamera_ONVIFSecondChannelSameEndpoint(t *testing.T) {
 
 	rr = create("Thermal", "Profile_201")
 	require.Equal(t, http.StatusCreated, rr.Code, "another channel of the same device: body: %s", rr.Body.String())
+}
+
+// TestHandleCreateCamera_DuplicateStreamRefused: the same stream submitted
+// twice — a double click, a client retry, a second entry with the default
+// port or the credentials spelled differently — is one camera: the second
+// add gets 409 CAMERA_ALREADY_EXISTS. Another channel (path) of the same
+// device is still its own camera.
+func TestHandleCreateCamera_DuplicateStreamRefused(t *testing.T) {
+	h := setupDedupHandler(t)
+	create := func(body string) *httptest.ResponseRecorder {
+		return doRequest(t, h.Routes(), "POST", "/api/cameras/", bytes.NewReader([]byte(body)), "", "")
+	}
+
+	rr := create(`{"name":"Front","protocol":"rtsp","url":"rtsp://192.0.2.9:554/stream","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+
+	for _, again := range []string{
+		`{"name":"Front again","protocol":"rtsp","url":"rtsp://192.0.2.9:554/stream","enabled":false}`,
+		`{"name":"Front default port","protocol":"rtsp","url":"rtsp://192.0.2.9/stream","enabled":false}`,
+		`{"name":"Front with credentials","protocol":"rtsp","url":"rtsp://admin:secret@192.0.2.9:554/stream","enabled":false}`,
+	} {
+		rr := create(again)
+		require.Equal(t, http.StatusConflict, rr.Code, "body: %s → %s", again, rr.Body.String())
+		require.Contains(t, rr.Body.String(), `"CAMERA_ALREADY_EXISTS"`)
+	}
+
+	// Another channel of the same device is another camera.
+	rr = create(`{"name":"Front sub","protocol":"rtsp","url":"rtsp://192.0.2.9:554/sub","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+}
+
+// TestHandleCreateCamera_PendingAutoDiscoverTwinRefused: auto-discover
+// already enrolled the device as a pending_activation ONVIF camera (waiting
+// for credentials). Adding the same device by hand as rtsp/http is refused
+// with 409 — one device, one entry — instead of leaving the pending camera
+// next to the user's. allow_duplicate=true overrides; an ONVIF camera that
+// is already active does not block (a second protocol for a working camera
+// is a deliberate setup).
+func TestHandleCreateCamera_PendingAutoDiscoverTwinRefused(t *testing.T) {
+	h := setupDedupHandler(t)
+	ctx := context.Background()
+	create := func(body string) *httptest.ResponseRecorder {
+		return doRequest(t, h.Routes(), "POST", "/api/cameras/", bytes.NewReader([]byte(body)), "", "")
+	}
+
+	require.NoError(t, h.db.UpsertCamera(ctx, "cam-pending", "Porch ONVIF", "onvif", "", "", "", "",
+		"http://192.0.2.9:80/onvif/device_service", "", "", ""))
+	require.NoError(t, h.db.UpdateCameraActivationState(ctx, "cam-pending", "pending_activation"))
+
+	for _, body := range []string{
+		`{"name":"Porch","protocol":"rtsp","url":"rtsp://192.0.2.9:554/stream","enabled":false}`,
+		`{"name":"Porch snapshot","protocol":"http","url":"http://192.0.2.9/snapshot.jpg","enabled":false}`,
+	} {
+		rr := create(body)
+		require.Equal(t, http.StatusConflict, rr.Code, "body: %s → %s", body, rr.Body.String())
+		require.Contains(t, rr.Body.String(), `"CAMERA_DISCOVERED_PENDING"`, "the refusal carries its own code so the UI can phrase it")
+		require.Contains(t, rr.Body.String(), "Porch ONVIF", "and names the pending camera")
+	}
+
+	// allow_duplicate overrides.
+	rr := create(`{"name":"Porch","protocol":"rtsp","url":"rtsp://192.0.2.9:554/stream","enabled":false,"allow_duplicate":true}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+
+	// An ONVIF camera that is already active does not block the device's
+	// second protocol.
+	require.NoError(t, h.db.UpsertCamera(ctx, "cam-active", "Gate ONVIF", "onvif", "", "", "", "",
+		"http://192.0.2.10/onvif/device_service", "", "", ""))
+	rr = create(`{"name":"Gate","protocol":"rtsp","url":"rtsp://192.0.2.10:554/stream","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+}
+
+// TestHandleCreateCamera_AudioDeviceOverCameraStreamAllowed: an audio device
+// records a stream's audio track on its own, linked to the camera recording
+// the video. It is neither a duplicate of that camera (stream dedup) nor held
+// back by the device's pending auto-discovered entry (twin check).
+func TestHandleCreateCamera_AudioDeviceOverCameraStreamAllowed(t *testing.T) {
+	h := setupDedupHandler(t)
+	ctx := context.Background()
+	create := func(body string) *httptest.ResponseRecorder {
+		return doRequest(t, h.Routes(), "POST", "/api/cameras/", bytes.NewReader([]byte(body)), "", "")
+	}
+
+	rr := create(`{"name":"Front","protocol":"rtsp","url":"rtsp://192.0.2.9:554/stream","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+	var created struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &created), "body: %s", rr.Body.String())
+
+	// Same stream, its audio track, linked to the camera above.
+	rr = create(`{"name":"Front mic","protocol":"rtsp","encoding":"audio","url":"rtsp://192.0.2.9:554/stream",` +
+		`"audio_link_camera_id":"` + created.ID + `","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+
+	// Nor does the device's pending auto-discovered entry stand in its way.
+	require.NoError(t, h.db.UpsertCamera(ctx, "cam-pending", "Gate ONVIF", "onvif", "", "", "", "",
+		"http://192.0.2.10/onvif/device_service", "", "", ""))
+	require.NoError(t, h.db.UpdateCameraActivationState(ctx, "cam-pending", "pending_activation"))
+	rr = create(`{"name":"Gate mic","protocol":"rtsp","encoding":"audio","url":"rtsp://192.0.2.10:554/audio","enabled":false}`)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
 }
