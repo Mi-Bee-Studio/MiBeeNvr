@@ -681,6 +681,100 @@ describe('CameraForm - gb28181 protocol (todo 18)', () => {
     expect(body.gb28181).toEqual({ device_id: '34020000001310000001', channel_id: '34020000001320000001' });
     expect(body.url).toBe('');
   });
+
+  // PTZ capability override: the NVR answers 404 to PTZ commands when the
+  // device catalog reports none, so a camera that under-reports carries an
+  // explicit gb28181.ptz_type (1 = pan/tilt, 2 = pan/tilt + zoom).
+  const gbIds = { device_id: '34020000001310000001', channel_id: '34020000001320000001' };
+
+  async function clickSave(container: HTMLElement) {
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('cameras.save'),
+    );
+    await fireEvent.click(saveBtn!);
+  }
+
+  it('prefills the PTZ capability override when editing and resends it on save', async () => {
+    mockApiRequest.mockImplementation((path: string) => {
+      if (path === '/relay-presets') return Promise.resolve(mockPresets);
+      return Promise.resolve(null);
+    });
+
+    const { container } = render(CameraForm, {
+      props: defaultProps({ editingCamera: { ...gb28181Cam, gb28181: { ...gbIds, ptz_type: 2 } } as any }),
+    });
+
+    await vi.waitFor(() => {
+      expect((container.querySelector('#cam-gb28181-ptz-type') as HTMLSelectElement).value).toBe('2');
+    });
+    const ptzSelect = container.querySelector('#cam-gb28181-ptz-type') as HTMLSelectElement;
+    expect(Array.from(ptzSelect.options).map((o) => o.value)).toEqual(['0', '1', '2']);
+
+    await clickSave(container);
+
+    await vi.waitFor(() => {
+      const put = mockApiRequest.mock.calls.find((c) => c[0] === '/cameras/gb-cam-1');
+      expect(put, 'PUT /cameras/{id} should have been issued').toBeTruthy();
+      expect(JSON.parse((put![1] as RequestInit).body as string).gb28181).toEqual({ ...gbIds, ptz_type: 2 });
+    });
+  });
+
+  it('sends an explicit ptz_type 0 when a stored override is cleared', async () => {
+    mockApiRequest.mockImplementation((path: string) => {
+      if (path === '/relay-presets') return Promise.resolve(mockPresets);
+      return Promise.resolve(null);
+    });
+
+    const { container } = render(CameraForm, {
+      props: defaultProps({ editingCamera: { ...gb28181Cam, gb28181: { ...gbIds, ptz_type: 1 } } as any }),
+    });
+    await vi.waitFor(() => {
+      expect((container.querySelector('#cam-gb28181-ptz-type') as HTMLSelectElement).value).toBe('1');
+    });
+
+    await fireEvent.change(container.querySelector('#cam-gb28181-ptz-type')!, { target: { value: '0' } });
+    await clickSave(container);
+
+    await vi.waitFor(() => {
+      const put = mockApiRequest.mock.calls.find((c) => c[0] === '/cameras/gb-cam-1');
+      expect(put, 'PUT /cameras/{id} should have been issued').toBeTruthy();
+      expect(JSON.parse((put![1] as RequestInit).body as string).gb28181.ptz_type).toBe(0);
+    });
+  });
+
+  it('sends the chosen ptz_type on create and omits it while left at the catalog default', async () => {
+    mockApiRequest.mockImplementation((path: string) => {
+      if (path === '/relay-presets') return Promise.resolve(mockPresets);
+      return Promise.resolve({ id: 'gb-cam-1', name: 'GB28181 Cam' });
+    });
+
+    async function addWithPTZType(ptzType: string) {
+      const { container, unmount } = render(CameraForm, { props: defaultProps() });
+      await vi.waitFor(() => {
+        expect(mockApiRequest).toHaveBeenCalledWith('/relay-presets', expect.any(Object));
+      });
+      await fireEvent.change(container.querySelector('#cam-protocol')!, { target: { value: 'gb28181' } });
+      await fireEvent.input(container.querySelector('#cam-name')!, { target: { value: 'GB28181 Cam' } });
+      await fireEvent.input(container.querySelector('#cam-gb28181-device-id')!, { target: { value: gbIds.device_id } });
+      await fireEvent.input(container.querySelector('#cam-gb28181-channel-id')!, {
+        target: { value: gbIds.channel_id },
+      });
+      if (ptzType !== '0') {
+        await fireEvent.change(container.querySelector('#cam-gb28181-ptz-type')!, { target: { value: ptzType } });
+      }
+      mockApiRequest.mockClear();
+      await clickSave(container);
+      await vi.waitFor(() => {
+        expect(mockApiRequest).toHaveBeenCalledWith('/cameras', expect.anything());
+      });
+      const body = JSON.parse(mockApiRequest.mock.calls.find((c) => c[0] === '/cameras')![1].body);
+      unmount();
+      return body.gb28181;
+    }
+
+    expect(await addWithPTZType('0')).toEqual(gbIds);
+    expect(await addWithPTZType('1')).toEqual({ ...gbIds, ptz_type: 1 });
+  });
 });
 
 describe('CameraForm - group field', () => {

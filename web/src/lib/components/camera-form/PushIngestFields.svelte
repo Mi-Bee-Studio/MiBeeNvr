@@ -7,6 +7,8 @@
     /** Push/ingest identity fields — owned by the parent form (save payload reads them). */
     formGB28181DeviceID?: string;
     formGB28181ChannelID?: string;
+    /** PTZ capability override for the bound channel (0 = trust the device catalog). */
+    formGB28181PTZType?: number;
     formStreamKey?: string;
     formSRTPassphrase?: string;
     formSRTStreamID?: string;
@@ -19,6 +21,7 @@
     formProtocol,
     formGB28181DeviceID = $bindable(''),
     formGB28181ChannelID = $bindable(''),
+    formGB28181PTZType = $bindable(0),
     formStreamKey = $bindable(''),
     formSRTPassphrase = $bindable(''),
     formSRTStreamID = $bindable(''),
@@ -48,6 +51,19 @@
     {#if validationErrors['gb28181_channel_id']}
       <p class="th-color-danger text-xs mt-1">{validationErrors['gb28181_channel_id']}</p>
     {/if}
+  </div>
+  <!-- PTZ capability: the NVR refuses PTZ commands when the device catalog
+       reports none, so a camera that under-reports needs an explicit override. -->
+  <div>
+    <label for="cam-gb28181-ptz-type" class="input-label">{t('cameras.gb28181PtzType')}</label>
+    <select id="cam-gb28181-ptz-type" class="input" onchange={(e) => {
+      formGB28181PTZType = parseInt((e.target as HTMLSelectElement).value, 10);
+    }}>
+      <option value="0" selected={formGB28181PTZType === 0}>{t('cameras.gb28181PtzTypeCatalog')}</option>
+      <option value="1" selected={formGB28181PTZType === 1}>{t('cameras.gb28181PtzTypePanTilt')}</option>
+      <option value="2" selected={formGB28181PTZType === 2}>{t('cameras.gb28181PtzTypePanTiltZoom')}</option>
+    </select>
+    <p class="text-xs th-text-muted mt-1">{t('cameras.gb28181PtzTypeHint')}</p>
   </div>
 {/if}
 

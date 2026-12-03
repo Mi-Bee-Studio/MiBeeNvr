@@ -102,11 +102,14 @@ export interface Camera {
   // "pending_activation" (auto-discovered but credentials unknown — recorder
   // NOT started, user must supply credentials via the activate endpoint).
   activation_state?: string;
-  // GB28181 SIP-registered device/channel binding
+  // GB28181 SIP-registered device/channel binding. ptz_type overrides the
+  // PTZ capability the device catalog reports (1 = pan/tilt, 2 = pan/tilt +
+  // zoom); omitted or 0 trusts the catalog.
   gb28181?: {
     device_id: string;
     channel_id: string;
     manufacturer?: string;
+    ptz_type?: number;
   };
 }
 
@@ -280,6 +283,7 @@ export interface CreateCameraRequest {
     device_id: string;
     channel_id: string;
     manufacturer?: string;
+    ptz_type?: number;
   };
 }
 
@@ -350,6 +354,7 @@ export interface UpdateCameraRequest {
     device_id: string;
     channel_id: string;
     manufacturer?: string;
+    ptz_type?: number;
   };
 }
 

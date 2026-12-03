@@ -223,6 +223,7 @@ mibee-nvr gen-gb35114-certs --platform-id <20位平台ID>   --device-id <20位�
 | `gb28181.channel_id` | string | 通道 20 位国标编码 |
 | `audio_enabled` | bool | 音频开关（默认 false，开启后录 MP4 音轨 + 直播音频） |
 | `gb28181.sub_channel_id` | string | 探测到的子码流通道编码（自动回填，fill-once；清空后重启可重新探测）。有值时 `?quality=sub` 与子流转发可用，#560 |
+| `gb28181.ptz_type` | int | 云台能力覆盖：`0`（默认）以设备目录上报为准，`1`=云台，`2`=云台+变倍。用于目录把云台通道上报为不支持的设备 |
 
 ## 子码流（子通道探测，#560）
 
@@ -333,6 +334,15 @@ curl -X POST http://localhost:9090/api/gb28181/channels/34020000001320000001/ptz
 
 方向：`up/down/left/right/up-left/up-right/down-left/down-right/zoom-in/zoom-out/stop`。
 
+**目录上报不准时覆盖云台能力**：个别设备在目录里把云台通道上报为 `PTZType=0`，NVR 会据此拒绝云台指令（404）。在相机表单（协议为 GB28181 时的「云台能力」）或 API 里为该相机设置 `gb28181.ptz_type` 即可覆盖：`1`=云台、`2`=云台+变倍，`0`（默认）=以设备目录为准。覆盖只决定 NVR 是否下发指令，不会让设备具备它本身没有的能力。更新请求里省略 `ptz_type` 表示保持已存的值，显式传 `0` 才是恢复以目录为准。
+
+```bash
+curl -X PUT http://localhost:9090/api/cameras/<camera-id> \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Basic base64(username:password)" \
+  -d '{"gb28181": {"device_id": "34020000001310000001", "channel_id": "34020000001320000001", "ptz_type": 2}}'
+```
+
 ## API 参考
 
 ### 设备与通道
@@ -360,8 +370,8 @@ curl -X POST http://localhost:9090/api/gb28181/channels/34020000001320000001/ptz
 
 | 状态 | 场景 |
 |--------|-------|
-| 400 | 请求体缺失/畸形；不支持的 PTZ |
-| 404 | 通道不存在 |
+| 400 | 请求体缺失/畸形 |
+| 404 | 通道不存在；通道不支持该 PTZ 指令（目录上报不支持且相机未设置 `gb28181.ptz_type` 覆盖） |
 | 409 | 设备离线 |
 | 500 | 内部错误（MANSCDP 编码/发送失败） |
 
