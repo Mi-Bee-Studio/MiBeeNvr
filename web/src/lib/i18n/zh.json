@@ -403,6 +403,7 @@
   "common.remove": "移除",
   "common.resume": "恢复",
   "common.retry": "重试",
+  "common.routeLoadFailed": "页面资源加载失败，可能已发布新版本",
   "common.saved": "已保存",
   "common.showPassword": "显示密码",
   "common.unknownError": "未知错误",

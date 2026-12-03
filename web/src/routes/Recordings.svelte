@@ -1,4 +1,8 @@
 <script lang="ts">
+  // This route is its own lazy chunk. A tab opened before a deploy may request a
+  // chunk hash the new binary no longer serves; App.svelte's loadRoute()
+  // auto-reloads once so the page recovers instead of sticking on the skeleton
+  // (see $lib/route-load-error.ts).
   import { onMount } from 'svelte';
   import {
     listRecordings,
