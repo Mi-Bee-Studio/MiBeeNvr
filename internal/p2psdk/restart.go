@@ -25,6 +25,10 @@ const maxICERestartFailures = 3
 // stall and the session would never be reaped.
 var iceRestartRetryInterval = 30 * time.Second
 
+// gatheringComplete is the candidate-gathering wait inside a restart round.
+// A package variable so tests can hold a session in that unlocked window.
+var gatheringComplete = webrtc.GatheringCompletePromise
+
 // beginGracePeriod arms the disconnected→restart grace timer: a transient
 // disconnection heals itself; only one persisting past the grace window
 // escalates to a restart offer.
@@ -280,7 +284,7 @@ func (p *p2pSession) triggerICERestart() error {
 
 	// Release lock while ICE candidates gather.
 	p.mu.Unlock()
-	<-webrtc.GatheringCompletePromise(p.pc)
+	<-gatheringComplete(p.pc)
 	p.mu.Lock()
 
 	finalOffer := p.pc.LocalDescription()

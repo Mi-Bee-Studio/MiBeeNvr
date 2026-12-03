@@ -2,6 +2,7 @@ package peer
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -206,6 +207,90 @@ func TestICERestart_NoPCError(t *testing.T) {
 	err := p.triggerICERestart()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no peer connection")
+}
+
+// closeDuringGathering holds a restart round inside its unlocked
+// candidate-gathering window and tears the session down right there — what
+// close() does to the slot ("pc := p.pc; p.pc = nil" in p2p.go) when the peer
+// goes away while a restart round is in flight.
+func closeDuringGathering(t *testing.T, p *p2pSession) {
+	t.Helper()
+	orig := gatheringComplete
+	t.Cleanup(func() { gatheringComplete = orig })
+	gatheringComplete = func(*webrtc.PeerConnection) <-chan struct{} {
+		p.mu.Lock()
+		p.pc = nil
+		p.mu.Unlock()
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+}
+
+// runRestartRound runs fn on its own goroutine so that a nil dereference
+// surfaces as a failed assertion instead of killing the test binary.
+func runRestartRound(t *testing.T, fn func() error) error {
+	t.Helper()
+	res := make(chan error, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				res <- fmt.Errorf("panic in restart round: %v", r)
+			}
+		}()
+		res <- fn()
+	}()
+	select {
+	case err := <-res:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("restart round did not return")
+		return nil
+	}
+}
+
+// The stats tick that drives restarts runs without a recover: dereferencing
+// the connection slot after close() dropped it took the whole host process
+// down (production NVR, 2026-12-03).
+func TestICERestart_SessionClosedDuringGathering(t *testing.T) {
+	pc, _ := setupConnectedPCs(t)
+	fs := &fakeSignal{}
+	p := &p2pSession{sessionID: "closed-mid-gather", isOfferer: true, pc: pc, signal: fs}
+	closeDuringGathering(t, p)
+
+	err := runRestartRound(t, p.triggerICERestart)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "session closed")
+	fs.mu.Lock()
+	assert.Empty(t, fs.sent, "no offer may go out for a closed session")
+	fs.mu.Unlock()
+}
+
+// A round that lost its session to close() has nothing left to retry: a
+// retry timer armed here would outlive the session and end in the
+// abandonment of a session that is already gone.
+func TestICERestart_ClosedDuringGatheringDoesNotRetry(t *testing.T) {
+	pc, _ := setupConnectedPCs(t)
+	p := &p2pSession{
+		sessionID: "closed-mid-gather-retry",
+		isOfferer: true,
+		pc:        pc,
+		signal:    &fakeSignal{},
+	}
+	closeDuringGathering(t, p)
+
+	// Checked before taking p.mu: a round that panicked on the way out never
+	// released it, and locking here would hang the test instead of failing.
+	require.NoError(t, runRestartRound(t, func() error {
+		p.attemptICERestart()
+		return nil
+	}))
+
+	p.mu.Lock()
+	assert.Nil(t, p.restartTimer, "no retry timer may be armed for a closed session")
+	assert.Zero(t, p.restartFailures, "a closed session is not a failed round")
+	p.mu.Unlock()
 }
 
 func TestICERestart_OfferChangesIceUfrag(t *testing.T) {
