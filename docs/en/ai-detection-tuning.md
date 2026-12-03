@@ -162,7 +162,7 @@ Browser-side AI detection depends on ONNX Runtime Web's WASM backend. Since v0.1
 - Verification: size and SHA-256 are checked after download; a failed check never replaces the installed file.
 - Pinned version: the runtime version is fixed per NVR release; after an upgrade, re-download if the panel reports it missing.
 
-**Why**: the ARM64 binary drops from ~75 MB to ~47 MB and the embedded frontend from 31 MB to 3.4 MB. Installs that never enable AI do not carry those 27 MB at all.
+**Why**: the ARM64 binary drops from ~75 MB to ~48 MB and the embedded frontend from 31 MB to 4.2 MB. Installs that never enable AI do not carry those 27 MB at all.
 
 ### Offline / internal mirrors
 
@@ -171,4 +171,4 @@ If the NVR cannot reach the public CDN:
 1. **Mirror**: set `NVR_ORT_BASE_URL` to an internal mirror laid out like jsDelivr's `onnxruntime-web@<version>/dist`, then use the download button.
 2. **Manual copy**: drop `ort-wasm-simd-threaded.jsep.wasm` into `<data-dir>/ort/`; the settings panel shows it as installed after a refresh.
 
-> Only the .wasm is external. The 45 KB JS glue still ships inside the binary, so pages never fail to load because of a missing script — AI simply reports that the runtime needs downloading.
+> Only the .wasm is external. The scripts inference needs still ship inside the binary — the ~45 KB thread-worker glue, the ~0.4 MB main-thread `ort.min.js`, and the ~0.9 MB `ort.all.bundle.min.mjs` imported by the inference worker — so pages never fail to load because of a missing script; AI simply reports that the runtime needs downloading.
