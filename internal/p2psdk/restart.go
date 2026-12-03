@@ -25,6 +25,10 @@ const maxICERestartFailures = 3
 // stall and the session would never be reaped.
 var iceRestartRetryInterval = 30 * time.Second
 
+// gatheringComplete is the candidate-gathering wait inside a restart round.
+// A package variable so tests can hold a session in that unlocked window.
+var gatheringComplete = webrtc.GatheringCompletePromise
+
 // beginGracePeriod arms the disconnected→restart grace timer: a transient
 // disconnection heals itself; only one persisting past the grace window
 // escalates to a restart offer.
@@ -170,6 +174,14 @@ func (p *p2pSession) attemptICERestart() {
 	err := p.triggerICERestart()
 
 	p.mu.Lock()
+	if p.pc == nil {
+		// The round outlived its session: close() dropped the connection
+		// together with the retry timer. Nothing is left to restart, and a
+		// failure counted here would only arm a timer that outlives the
+		// session and ends in abandoning a session that is already gone.
+		p.mu.Unlock()
+		return
+	}
 	if err == nil {
 		p.restartFailures = 0
 	} else {
@@ -252,7 +264,10 @@ func (p *p2pSession) triggerICERestart() error {
 		p.mu.Unlock()
 		return errors.New("no peer connection for restart")
 	}
-	if state := p.pc.SignalingState(); state != webrtc.SignalingStateStable {
+	// Pinned for the rest of the round: the gathering wait below releases
+	// p.mu, and close() drops p.pc meanwhile.
+	pc := p.pc
+	if state := pc.SignalingState(); state != webrtc.SignalingStateStable {
 		// The previous (re)start offer is still unanswered. SetLocal(offer)
 		// from have-local-offer is an illegal transition
 		// (InvalidModificationError), and the pending offer already carries
@@ -267,23 +282,31 @@ func (p *p2pSession) triggerICERestart() error {
 		sessionIDKey, p.sessionID,
 	)
 
-	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
+	offer, err := pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
 	if err != nil {
 		p.mu.Unlock()
 		return fmt.Errorf("create restart offer: %w", err)
 	}
 
-	if descErr := p.pc.SetLocalDescription(offer); descErr != nil {
+	if descErr := pc.SetLocalDescription(offer); descErr != nil {
 		p.mu.Unlock()
 		return fmt.Errorf("set local desc for restart: %w", descErr)
 	}
 
 	// Release lock while ICE candidates gather.
 	p.mu.Unlock()
-	<-webrtc.GatheringCompletePromise(p.pc)
+	<-gatheringComplete(pc)
 	p.mu.Lock()
 
-	finalOffer := p.pc.LocalDescription()
+	// close() may have run while candidates gathered: it drops p.pc under
+	// this lock, and following the slot blindly here was a nil dereference
+	// on the stats tick that drives restarts — fatal for the host process.
+	if p.pc != pc {
+		p.mu.Unlock()
+		return errors.New("session closed during ICE restart")
+	}
+
+	finalOffer := pc.LocalDescription()
 	if finalOffer == nil {
 		p.mu.Unlock()
 		return errors.New("no local description after ICE restart")
