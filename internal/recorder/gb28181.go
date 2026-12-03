@@ -134,7 +134,8 @@ func (r *GB28181Recorder) AdaptiveArmed() bool {
 }
 
 // Start marks the recorder as waiting for its INVITE (Reconnecting). The SIP
-// server calls OnInvite after the INVITE handshake completes.
+// server calls OnInvite after the INVITE handshake completes; the recorder
+// turns Recording on the first access unit that arrives (WriteNALU).
 func (r *GB28181Recorder) Start(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -182,10 +183,17 @@ func (r *GB28181Recorder) CodecParams() (codec model.Format, sps, pps, vps []byt
 	return model.FormatH264, r.sps, r.pps, nil
 }
 
-// OnInvite transitions to Recording — called by the SIP server after the
-// INVITE 200 OK + ACK handshake succeeded. A new session gets a fresh gate:
-// the media state during the gap is unknown, so full-rate writing resumes
-// and the calm clock restarts (per-connection rebuild rule).
+// OnInvite records that the SIP dialog is up — called by the SIP server after
+// the INVITE 200 OK + ACK handshake succeeded. It does NOT make the recorder
+// Recording: an answered INVITE is no proof of media. A device whose encoder
+// is wedged answers the INVITE and never sends a packet, and such a camera
+// used to report recording for as long as the zombie session lasted — with
+// nothing on disk, and invisible to the reconnect handling that would have
+// retried it. Media is the proof; WriteNALU flips the status.
+//
+// A new session gets a fresh gate: the media state during the gap is unknown,
+// so full-rate writing resumes and the calm clock restarts (per-connection
+// rebuild rule).
 func (r *GB28181Recorder) OnInvite() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -200,7 +208,6 @@ func (r *GB28181Recorder) OnInvite() {
 	r.endSessionSpanLocked("recycled")
 	_, r.sessionSpan = reconnectTracer.Start(context.Background(), "gb28181.session",
 		oteltrace.WithAttributes(attribute.String("camera_id", r.cfg.CameraID)))
-	r.status = model.StatusRecording
 }
 
 // OnBye transitions back to Reconnecting — the session ended (device BYE,
@@ -253,6 +260,11 @@ func (r *GB28181Recorder) WriteNALU(au [][]byte, ptsTicks int64, isIDR bool) {
 	if r.status == model.StatusStopped {
 		r.mu.Unlock()
 		return
+	}
+	if r.status == model.StatusReconnecting {
+		// First media of the session — the only proof that it works (see
+		// OnInvite).
+		r.status = model.StatusRecording
 	}
 	if r.codecType == "" || !r.codecDefinitive {
 		if c, definitive := detectCodecDetailed(au, r.cfg.Encoding); c != "" {

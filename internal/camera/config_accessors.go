@@ -491,8 +491,9 @@ func (cm *CameraManager) GB28181AudioWriter(cameraID string) func(codec string, 
 	}
 }
 
-// OnGB28181Invite transitions the recorder to Recording state. Voice-input
-// channels map the session start onto the push-audio lifecycle instead.
+// OnGB28181Invite marks the SIP dialog of the camera's recorder as up (the
+// recorder turns Recording once media arrives). Voice-input channels map the
+// session start onto the push-audio lifecycle instead.
 func (cm *CameraManager) OnGB28181Invite(cameraID string) {
 	if rec := cm.GetGB28181Recorder(cameraID); rec != nil {
 		rec.OnInvite()
