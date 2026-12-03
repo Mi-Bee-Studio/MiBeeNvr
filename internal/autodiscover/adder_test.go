@@ -412,8 +412,8 @@ func TestDefaultCredsForState(t *testing.T) {
 
 // fakeEnroller is a test double for CameraEnroller. It records calls so tests
 // can assert that UpdateCamera + RestartRecorder were invoked (the IP-roaming
-// fix path). AddCamera is included to satisfy the interface but unused in the
-// roaming tests.
+// fix path). EnrollCamera is included to satisfy the interface but unused in
+// the roaming tests.
 type fakeEnroller struct {
 	mu sync.Mutex
 	// cameraID → new endpoint passed to UpdateCamera
@@ -433,8 +433,12 @@ func newFakeEnroller() *fakeEnroller {
 	}
 }
 
-func (f *fakeEnroller) AddCamera(_ context.Context, _ config.CameraConfig) (string, error) {
+func (f *fakeEnroller) EnrollCamera(_ context.Context, _ config.CameraConfig) (string, error) {
 	return "cam-fake", nil
+}
+
+func (f *fakeEnroller) URLCameraIDByHostIP(string) (string, bool) {
+	return "", false
 }
 
 func (f *fakeEnroller) UpdateCamera(_ context.Context, cameraID string, updates camera.CameraUpdate) (*config.CameraConfig, error) {
