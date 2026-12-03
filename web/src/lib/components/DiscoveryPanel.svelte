@@ -15,11 +15,14 @@
   import { RefreshCw, WifiOff, Clock, AlertTriangle, Search } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
+  import { normalizeOnvifEndpoint } from '$lib/onvif-endpoint';
 
   interface Props {
     protocol: string;
     cameras: Camera[];
-    oncameraadded?: () => void;
+    // Refreshes the parent's camera list. Awaited after an add, so the
+    // device's button stays disabled until the list shows the new camera.
+    oncameraadded?: () => void | Promise<void>;
   }
 
   let { protocol, cameras, oncameraadded }: Props = $props();
@@ -90,6 +93,31 @@
     xiaomiExpanded = false;
   }
 
+  // The hosts one of the user's rtsp/http cameras already streams from, with
+  // that camera's name. A discovered device there is, most of the time, a
+  // device already added by hand under another protocol — the list only
+  // hides devices enrolled as ONVIF, so this is what tells the two apart.
+  const streamCameraHosts = $derived.by(() => {
+    const hosts = new Map<string, string>();
+    for (const c of cameras) {
+      if (c.protocol !== 'rtsp' && c.protocol !== 'http') continue;
+      try {
+        const host = new URL(c.url).hostname;
+        if (host && !hosts.has(host)) hosts.set(host, c.name);
+      } catch { /* not an absolute URL */ }
+    }
+    return hosts;
+  });
+
+  // The name of the rtsp/http camera streaming from the device at endpoint.
+  function streamCameraAt(endpoint: string): string {
+    try {
+      return streamCameraHosts.get(new URL(endpoint).hostname) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
   async function scanONVIF() {
     scanning = true;
     scanError = null;
@@ -97,12 +125,14 @@
     scanDone = false;
     try {
       const result = await discoverONVIFDevices(5);
+      // Compared in canonical form: the backend stores an endpoint without its
+      // default port, while devices advertise theirs either way.
       const existingEndpoints = new Set(
-        cameras.filter(c => c.protocol === 'onvif' && c.url).map(c => c.url)
+        cameras.filter(c => c.protocol === 'onvif' && c.url).map(c => normalizeOnvifEndpoint(c.url))
       );
       discoveredDevices = result.devices.filter(d => {
         const ep = d.endpoint || (d.xaddrs.length > 0 ? d.xaddrs[0] : '');
-        return !existingEndpoints.has(ep);
+        return !existingEndpoints.has(normalizeOnvifEndpoint(ep));
       });
       if (result.error) {
         scanError = { category: result.error.category, message: result.error.message };
@@ -156,10 +186,19 @@
       });
       showToast(t('cameras.cameraAdded'), 'success');
       discoveredDevices = discoveredDevices.filter(d => d.uuid !== device.uuid);
-      oncameraadded?.();
+      await refreshCameras();
     } catch (e) { console.warn('Failed to add ONVIF device:', e); showToast(friendlyError(e, 'cameras.failedAdd'), 'error'); } finally {
       addingDeviceId = null;
     }
+  }
+
+  // The parent refreshes its list; an add button stays disabled until that
+  // lands, so a device cannot be submitted twice while the list still shows
+  // it as not added. A failed refresh is not a failed add.
+  async function refreshCameras() {
+    try {
+      await oncameraadded?.();
+    } catch (e) { console.warn('Camera list refresh failed after add:', e); }
   }
 
   // Add ALL discovered devices in sequence, reusing the panel's credentials.
@@ -167,7 +206,7 @@
   // Each device gets its own error handling so one failure doesn't abort the rest.
   let addingAll = $state(false);
   async function addAllDiscovered() {
-    if (addingAll || discoveredDevices.length === 0) return;
+    if (addingAll || addingDeviceId !== null || discoveredDevices.length === 0) return;
     addingAll = true;
     let added = 0;
     let failed = 0;
@@ -195,7 +234,7 @@
         addingDeviceId = null;
       }
     }
-    if (added > 0) oncameraadded?.();
+    if (added > 0) await refreshCameras();
     if (added > 0 && failed === 0) {
       showToast(t('onvif.addAllSuccess', { count: added }), 'success');
     } else if (added > 0 && failed > 0) {
@@ -319,8 +358,8 @@
         enabled: true,
       });
       showToast(t('cameras.cameraAdded'), 'success');
-      oncameraadded?.();
-    } catch (e) { console.warn('Failed to add Xiaomi device:', e); showToast(t('cameras.failedAdd'), 'error'); } finally {
+      await refreshCameras();
+    } catch (e) { console.warn('Failed to add Xiaomi device:', e); showToast(friendlyError(e, 'cameras.failedAdd'), 'error'); } finally {
       xiaomiAddingDid = null;
     }
   }
@@ -442,7 +481,7 @@
               <button
                 onclick={addAllDiscovered}
                 class="btn btn-ghost btn-sm text-xs"
-                disabled={addingAll}
+                disabled={addingAll || addingDeviceId !== null}
               >
                 {#if addingAll}
                   <span class="spinner w-3 h-3 mr-1"></span>
@@ -452,6 +491,7 @@
             </div>
           {/if}
           {#each discoveredDevices as device (device.uuid)}
+            {@const addedAs = streamCameraAt(device.endpoint || (device.xaddrs.length > 0 ? device.xaddrs[0] : ''))}
             <div class="flex items-center justify-between p-4 rounded-md th-bg-hover border th-border">
               <div class="min-w-0 flex-1 mr-4">
                 <div class="font-medium th-text-primary truncate">
@@ -474,12 +514,15 @@
                   {#if device.serial}
                     <span class="text-xs th-text-muted font-mono" title={t('onvif.serialNumber')}>{device.serial}</span>
                   {/if}
+                  {#if addedAs}
+                    <span class="text-xs px-1.5 py-0.5 rounded th-bg-tertiary">{t('onvif.alreadyAddedAsStream', { name: addedAs })}</span>
+                  {/if}
                 </div>
               </div>
               <button
                 onclick={() => addDiscoveredDevice(device)}
                 class="btn btn-primary btn-sm shrink-0"
-                disabled={addingDeviceId === device.uuid}
+                disabled={addingAll || addingDeviceId === device.uuid}
               >
                 {#if addingDeviceId === device.uuid}
                   <span class="spinner mr-1"></span>
@@ -538,6 +581,7 @@
           {/if}
 
           {#if probedDevice}
+            {@const addedAs = streamCameraAt(probedDevice.endpoint || (probedDevice.xaddrs.length > 0 ? probedDevice.xaddrs[0] : ''))}
             <div class="mt-3 flex items-center justify-between p-4 rounded-md th-bg-hover border th-border">
               <div class="min-w-0 flex-1 mr-4">
                 <div class="font-medium th-text-primary truncate">
@@ -557,6 +601,9 @@
                   {#if probedDevice.firmware}
                     <span class="text-xs px-1.5 py-0.5 rounded th-bg-tertiary">{probedDevice.firmware}</span>
                   {/if}
+                  {#if addedAs}
+                    <span class="text-xs px-1.5 py-0.5 rounded th-bg-tertiary">{t('onvif.alreadyAddedAsStream', { name: addedAs })}</span>
+                  {/if}
                 </div>
               </div>
               <button
@@ -565,7 +612,7 @@
                   probedDevice = null;
                 }}
                 class="btn btn-primary btn-sm shrink-0"
-                disabled={addingDeviceId === probedDevice.uuid}
+                disabled={addingAll || addingDeviceId === probedDevice.uuid}
               >
                 {#if addingDeviceId === probedDevice.uuid}
                   <span class="spinner mr-1"></span>
@@ -721,7 +768,7 @@
                   <button
                     onclick={() => addXiaomiDevice(device)}
                     class="btn btn-primary btn-sm shrink-0"
-                    disabled={xiaomiAddingDid === device.did}
+                    disabled={addingAll || xiaomiAddingDid === device.did}
                   >
                     {#if xiaomiAddingDid === device.did}
                       <span class="spinner mr-1"></span>

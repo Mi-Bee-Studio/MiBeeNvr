@@ -5,6 +5,7 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
+  import { cameraAddedNotice, type CameraAddedEvent } from '$lib/camera-added-event';
   import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import { createPoll } from '$lib/poll';
@@ -655,7 +656,9 @@
   // Live auto-discover notifications: when the backend's auto-discover service
   // adds a camera, it publishes a 'camera.added' SSE event. Refresh the list and
   // toast so the user sees the new camera immediately (mirrors Hikvision NVR
-  // plug-and-play feedback). The EventSource uses named events (the backend
+  // plug-and-play feedback). What the event is — an engine's add, the user's
+  // own, an IP update of an existing camera — decides the toast
+  // (cameraAddedNotice). The EventSource uses named events (the backend
   // emits event: camera.added), so we addEventListener rather than onmessage.
   $effect(() => {
     let es: EventSource | null = null;
@@ -667,12 +670,11 @@
       es.addEventListener('camera.status', () => { void loadCameras(); });
       es.addEventListener('camera.added', (e: MessageEvent) => {
         try {
-          const d = JSON.parse(e.data) as { name?: string; activation_state?: string };
-          loadCameras();
-          if (d.activation_state === 'pending_activation') {
-            showToast(t('cameras.autoDiscoveredPending', { name: d.name ?? '' }), 'warning');
-          } else {
-            showToast(t('cameras.autoDiscovered', { name: d.name ?? '' }), 'success');
+          const d = JSON.parse(e.data) as CameraAddedEvent;
+          void loadCameras();
+          const notice = cameraAddedNotice(d);
+          if (notice.tone !== 'none') {
+            showToast(t(notice.key, { name: d.name ?? '' }), notice.tone);
           }
         } catch { /* ignore malformed event */ }
       });
