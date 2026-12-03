@@ -113,28 +113,29 @@ func TestAPI_Camera_GB28181_PTZTypeOutOfRange(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rr.Code, "body: %s", rr.Body.String())
 }
 
-// The probed sub-stream channel (#560) is engine-managed and not part of the
-// API payload; saving the camera through the API must not wipe it.
-func TestAPI_Camera_GB28181UpdateKeepsProbedSubChannel(t *testing.T) {
-	h, _, camMgr := setupPTZOverrideHandler(t)
-
+// addProbedGBCamera registers a GB camera bound to ptzOverrideCh with a
+// probed sub-stream code, the way the sub-channel probe leaves it.
+func addProbedGBCamera(t *testing.T, camMgr *camera.CameraManager, id string) string {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	const subChannel = "34020000001320000003"
-	id, err := camMgr.AddCamera(ctx, config.CameraConfig{
-		ID:       "gb-sub-keep",
+	cameraID, err := camMgr.AddCamera(ctx, config.CameraConfig{
+		ID:       id,
 		Name:     "Sub channel probe",
 		Protocol: "gb28181",
 		GB28181: config.GB28181ChannelConfig{
 			DeviceID:     ptzOverrideDev,
 			ChannelID:    ptzOverrideCh,
-			SubChannelID: subChannel,
+			SubChannelID: "34020000001320000003",
 		},
 	})
 	require.NoError(t, err)
+	return cameraID
+}
 
-	saveGBBinding(t, h, http.MethodPut, id, -1)
-
+// gbSubChannelOf reads sub_channel_id back from GET /api/cameras/{id}.
+func gbSubChannelOf(t *testing.T, h *Handler, id string) string {
+	t.Helper()
 	rr := doRequest(t, h.Routes(), http.MethodGet, "/api/cameras/"+id, nil, "", "")
 	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
 	var row struct {
@@ -142,6 +143,31 @@ func TestAPI_Camera_GB28181UpdateKeepsProbedSubChannel(t *testing.T) {
 			SubChannelID string `json:"sub_channel_id"`
 		} `json:"gb28181"`
 	}
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &row))
-	require.Equal(t, subChannel, row.GB28181.SubChannelID, "probed sub channel must survive an API save")
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &row), "body: %s", rr.Body.String())
+	return row.GB28181.SubChannelID
+}
+
+// The probed sub-stream channel (#560) is engine-managed and not part of the
+// API payload; saving the camera through the API must not wipe it.
+func TestAPI_Camera_GB28181UpdateKeepsProbedSubChannel(t *testing.T) {
+	h, _, camMgr := setupPTZOverrideHandler(t)
+	id := addProbedGBCamera(t, camMgr, "gb-sub-keep")
+
+	saveGBBinding(t, h, http.MethodPut, id, -1)
+
+	require.Equal(t, "34020000001320000003", gbSubChannelOf(t, h, id), "probed sub channel must survive an API save")
+}
+
+// The probed code is an offset of the channel code, so it is only valid for
+// the channel it was probed on: rebinding the camera to another channel must
+// drop it (which re-arms probing), not carry it over.
+func TestAPI_Camera_GB28181RebindDropsProbedSubChannel(t *testing.T) {
+	h, _, camMgr := setupPTZOverrideHandler(t)
+	id := addProbedGBCamera(t, camMgr, "gb-sub-rebind")
+
+	payload := `{"gb28181":{"device_id":"` + ptzOverrideDev + `","channel_id":"34020000001320000009"}}`
+	rr := doRequest(t, h.Routes(), http.MethodPut, "/api/cameras/"+id, strings.NewReader(payload), "", "")
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+
+	require.Empty(t, gbSubChannelOf(t, h, id), "stale probed sub channel must not follow a rebind")
 }

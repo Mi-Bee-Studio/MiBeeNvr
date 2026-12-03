@@ -252,7 +252,29 @@ var validProtocols = map[string]bool{
 	"gb28181": true,
 }
 
-// gb28181ChannelPayload is the API shape of a camera's GB28181 binding.
+// gb28181ForUpdate resolves the binding an update stores. The payload carries
+// only what clients edit, so two engine-managed values are merged back from
+// the stored camera: the probed sub-stream code (#560 — wiped by every API
+// save until now) and, when ptz_type is omitted, the PTZ override (an
+// explicit 0 hands the PTZ verdict back to the device catalog).
+func (s *server) gb28181ForUpdate(cameraID string, p *gb28181ChannelPayload) *config.GB28181ChannelConfig {
+	if p == nil {
+		return nil
+	}
+	cfg := p.toConfig()
+	if cur := s.deps.Cam.GetCameraConfig(cameraID); cur != nil {
+		if p.PTZType == nil {
+			cfg.PTZType = cur.GB28181.PTZType
+		}
+		// The probed code is an offset of the channel code, so it only stays
+		// valid while the binding still points at the same channel; a rebind
+		// clears it, which re-arms probing.
+		if cfg.DeviceID == cur.GB28181.DeviceID && cfg.ChannelID == cur.GB28181.ChannelID {
+			cfg.SubChannelID = cur.GB28181.SubChannelID
+		}
+	}
+	return &cfg
+}
 
 func (s *server) handleGetCamera(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -471,6 +493,11 @@ func (s *server) handleUpdateCamera(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := body.GB28181.validate(); err != nil {
+		WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	// An empty recording_schedule (no time ranges) clears the schedule; only a
 	// non-empty one needs validating.
 	if body.RecordingSchedule != nil && len(body.RecordingSchedule.TimeRanges) > 0 {
@@ -552,7 +579,7 @@ func (s *server) handleUpdateCamera(w http.ResponseWriter, r *http.Request) {
 		// stable_id / subnet_hints update was silently dropped after a 200.
 		StableID:          body.StableID,
 		SubnetHints:       body.SubnetHints,
-		GB28181:           body.GB28181.toConfigPtr(),
+		GB28181:           s.gb28181ForUpdate(id, body.GB28181),
 		Group:             body.Group,
 		AudioLinkCameraID: body.AudioLinkCameraID,
 	}

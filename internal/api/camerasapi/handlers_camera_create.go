@@ -51,15 +51,30 @@ func (s *server) validateAudioLink(ctx context.Context, selfID, targetID string)
 }
 
 // gb28181ChannelPayload is the API shape of a camera's GB28181 binding.
+// SubChannelID is engine-managed (sub-channel probe, #560) and deliberately
+// not part of the payload. PTZType is a pointer so that an omitted key leaves
+// the stored override alone while an explicit 0 clears it.
 type gb28181ChannelPayload struct {
 	DeviceID     string `json:"device_id"`
 	ChannelID    string `json:"channel_id"`
 	Manufacturer string `json:"manufacturer,omitempty"`
+	PTZType      *int   `json:"ptz_type,omitempty"`
 }
 
-// createBodyHost extracts the host IP from a create-camera body's URL or
-// ONVIF endpoint ("" when neither carries one). Feeds the cross-protocol
-// dedup against registered GB28181 devices.
+// gbPTZTypeMax is the highest PTZType value GB/T 28181 defines for a camera
+// channel: 1 = pan/tilt, 2 = pan/tilt + zoom.
+const gbPTZTypeMax = 2
+
+// validate rejects a ptz_type outside the GB/T 28181 range.
+func (p *gb28181ChannelPayload) validate() error {
+	if p == nil || p.PTZType == nil {
+		return nil
+	}
+	if *p.PTZType < 0 || *p.PTZType > gbPTZTypeMax {
+		return fmt.Errorf("gb28181 ptz_type must be 0 (use the device catalog), 1 (pan/tilt) or 2 (pan/tilt and zoom), got %d", *p.PTZType)
+	}
+	return nil
+}
 
 // createBodyHost extracts the host IP from a create-camera body's URL or
 // ONVIF endpoint ("" when neither carries one). Feeds the cross-protocol
@@ -99,11 +114,15 @@ func (s *server) pendingONVIFCameraAtHost(ctx context.Context, host string) (str
 }
 
 func (p *gb28181ChannelPayload) toConfig() config.GB28181ChannelConfig {
-	return config.GB28181ChannelConfig{
+	cfg := config.GB28181ChannelConfig{
 		DeviceID:     p.DeviceID,
 		ChannelID:    p.ChannelID,
 		Manufacturer: p.Manufacturer,
 	}
+	if p.PTZType != nil {
+		cfg.PTZType = *p.PTZType
+	}
+	return cfg
 }
 
 func (p *gb28181ChannelPayload) toConfigPtr() *config.GB28181ChannelConfig {
@@ -237,6 +256,10 @@ func (s *server) handleCreateCamera(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, "gb28181 device_id and channel_id are required for gb28181 cameras")
 			return
 		}
+	}
+	if err := body.GB28181.validate(); err != nil {
+		WriteError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if body.Protocol == "" {
 		WriteError(w, http.StatusBadRequest, "protocol is required")
