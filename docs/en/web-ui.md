@@ -48,6 +48,8 @@ Full camera lifecycle management:
 
 Cards show the run state (recording / live-only / stopped / reconnecting / unreachable) plus protocol and codec tags.
 
+One camera per stream: submitting the same RTSP / HTTP URL, the same lens of the same Xiaomi device, the same GB28181 channel or the same push stream key again is refused with "A camera with this address already exists" instead of creating a second entry. A device that auto-discovery already enrolled as "Pending Activation" should be **activated** with its credentials rather than added again by hand; to switch it to another protocol, archive the pending camera first.
+
 ### Camera Groups
 
 When the fleet grows, keep it organized:
