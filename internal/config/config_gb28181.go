@@ -203,4 +203,9 @@ type GB28181ChannelConfig struct {
 	// it re-arms probing). Empty = no sub stream (negotiation falls back to
 	// main).
 	SubChannelID string `yaml:"sub_channel_id,omitempty" json:"sub_channel_id,omitempty"`
+	// PTZType overrides the PTZ capability the device reports in its catalog,
+	// for cameras that under-report (a PTZ camera whose catalog says 0).
+	// GB/T 28181 values: 1 = pan/tilt, 2 = pan/tilt + zoom. 0 (default) trusts
+	// the catalog.
+	PTZType int `yaml:"ptz_type,omitempty" json:"ptz_type,omitempty"`
 }

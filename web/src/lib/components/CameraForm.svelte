@@ -176,6 +176,8 @@
   // GB28181 SIP device/channel binding (required when protocol is gb28181)
   let formGB28181DeviceID = $state('');
   let formGB28181ChannelID = $state('');
+  // PTZ capability override for the bound channel (0 = trust the device catalog)
+  let formGB28181PTZType = $state(0);
   // Push-in retention (SRT/RTMP): null=follow global, 0=live-only, N=keep N days
   let formPushRetentionDays = $state<number | null>(null);
   // Push-out relay targets
@@ -284,6 +286,19 @@ let validationErrors = $state<Record<string, string>>({});
     if (!formCascadeTouched) formCascadeEnabled = proto === 'gb28181';
   }
 
+  // GB28181 binding sent on save. ptz_type is omitted while it is the
+  // "trust the catalog" default, so a plain save never rewrites it; it goes
+  // out only to set an override or to clear a stored one (explicit 0).
+  const gb28181Payload = $derived.by(() => {
+    if (formProtocol !== 'gb28181') return undefined;
+    const stored = editingCamera?.gb28181?.ptz_type ?? 0;
+    return {
+      device_id: formGB28181DeviceID,
+      channel_id: formGB28181ChannelID,
+      ...(formGB28181PTZType !== 0 || stored !== 0 ? { ptz_type: formGB28181PTZType } : {}),
+    };
+  });
+
   // Populate form when editingCamera changes
   $effect(() => {
     loadVisionInstanceOptions();
@@ -351,6 +366,7 @@ let validationErrors = $state<Record<string, string>>({});
     formSRTStreamID = '';
     formGB28181DeviceID = '';
     formGB28181ChannelID = '';
+    formGB28181PTZType = 0;
     formPushRetentionDays = null;
     formPushTargets = [];
     formVisionTargets = [];
@@ -450,6 +466,7 @@ let validationErrors = $state<Record<string, string>>({});
     formSRTStreamID = camera.srt_stream_id || '';
     formGB28181DeviceID = camera.gb28181?.device_id || '';
     formGB28181ChannelID = camera.gb28181?.channel_id || '';
+    formGB28181PTZType = camera.gb28181?.ptz_type ?? 0;
     formPushRetentionDays = camera.push_retention_days ?? null;
     formPushTargets = (camera.push_targets ?? []).map((p) => ({ ...p }));
     formVisionTargets = camera.vision_targets ? [...camera.vision_targets] : [];
@@ -708,7 +725,7 @@ async function performCameraSave() {
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
             srt_passphrase: formProtocol === 'srt' ? (formSRTPassphrase || undefined) : undefined,
             srt_stream_id: formProtocol === 'srt' ? (formSRTStreamID || undefined) : undefined,
-            gb28181: formProtocol === 'gb28181' ? { device_id: formGB28181DeviceID, channel_id: formGB28181ChannelID } : undefined,
+            gb28181: gb28181Payload,
             push_targets: formPushTargets.length > 0 ? formPushTargets : [],
             vision_targets: formVisionTargets,
             push_retention_days: (formProtocol === 'srt' || formProtocol === 'rtmp' || formProtocol === 'whip') ? formPushRetentionDays : undefined,
@@ -786,7 +803,7 @@ async function performCameraSave() {
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
             srt_passphrase: formProtocol === 'srt' ? (formSRTPassphrase || undefined) : undefined,
             srt_stream_id: formProtocol === 'srt' ? (formSRTStreamID || undefined) : undefined,
-            gb28181: formProtocol === 'gb28181' ? { device_id: formGB28181DeviceID, channel_id: formGB28181ChannelID } : undefined,
+            gb28181: gb28181Payload,
             push_targets: formPushTargets.length > 0 ? formPushTargets : undefined,
             vision_targets: formVisionTargets,
             push_retention_days: (formProtocol === 'srt' || formProtocol === 'rtmp' || formProtocol === 'whip') ? formPushRetentionDays : undefined,
@@ -921,7 +938,7 @@ async function performCameraSave() {
     {/if}
 
     <PushIngestFields {formProtocol} {validationErrors} {editingCamera}
-      bind:formGB28181DeviceID bind:formGB28181ChannelID bind:formStreamKey
+      bind:formGB28181DeviceID bind:formGB28181ChannelID bind:formGB28181PTZType bind:formStreamKey
       bind:formSRTPassphrase bind:formSRTStreamID bind:formPushRetentionDays />
 
     <RecordingPolicyFields

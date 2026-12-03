@@ -222,6 +222,7 @@ It issues a self-signed SM2 platform identity plus device identities signed by t
 | `gb28181.device_id` | string | Device 20-digit code |
 | `gb28181.channel_id` | string | Channel 20-digit code |
 | `gb28181.sub_channel_id` | string | Probed sub-stream channel code (auto backfilled, fill-once; clear + restart to re-probe). When set, `?quality=sub` and sub-stream cascade forwarding work, #560 |
+| `gb28181.ptz_type` | int | PTZ capability override: `0` (default) trusts the device catalog, `1` = pan/tilt, `2` = pan/tilt + zoom. For devices whose catalog reports a PTZ channel as having none |
 | `audio_enabled` | bool | Audio toggle (default false; enables MP4 audio tracks + live audio) |
 
 ## Sub-Stream (Sub-Channel Probing, #560)
@@ -333,6 +334,15 @@ curl -X POST http://localhost:9090/api/gb28181/channels/34020000001320000001/ptz
 
 Directions: `up/down/left/right/up-left/up-right/down-left/down-right/zoom-in/zoom-out/stop`.
 
+**Overriding the capability when the catalog is wrong**: some devices report a PTZ channel as `PTZType=0` in their catalog, and the NVR then refuses PTZ commands (404). Set `gb28181.ptz_type` on that camera — in the camera form ("PTZ capability", shown for GB28181 cameras) or through the API — to override: `1` = pan/tilt, `2` = pan/tilt + zoom, `0` (default) = trust the catalog. The override only decides whether the NVR sends commands; it does not add capability the camera lacks. An update that omits `ptz_type` keeps the stored value; an explicit `0` hands the verdict back to the catalog.
+
+```bash
+curl -X PUT http://localhost:9090/api/cameras/<camera-id> \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Basic base64(username:password)" \
+  -d '{"gb28181": {"device_id": "34020000001310000001", "channel_id": "34020000001320000001", "ptz_type": 2}}'
+```
+
 ## API Reference
 
 ### Devices & channels
@@ -360,8 +370,8 @@ Directions: `up/down/left/right/up-left/up-right/down-left/down-right/zoom-in/zo
 
 | Status | Case |
 |--------|-------|
-| 400 | Missing/malformed body; unsupported PTZ |
-| 404 | Channel not found |
+| 400 | Missing/malformed body |
+| 404 | Channel not found; channel does not support that PTZ command (catalog says no PTZ and the camera has no `gb28181.ptz_type` override) |
 | 409 | Device offline |
 | 500 | Internal error (MANSCDP encode/send failure) |
 

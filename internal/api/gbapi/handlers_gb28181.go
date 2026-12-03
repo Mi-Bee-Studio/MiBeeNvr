@@ -319,10 +319,18 @@ type ptzChannelRequest struct {
 	Speed     byte   `json:"speed"`     // optional 0-255; 0 uses the device default
 }
 
-// channelPTZType resolves the catalog PTZ capability of a channel. The
-// library stopped rejecting commands for PTZType 0/1 in v0.16.x, so the API
-// contract (404 "PTZ not supported") is enforced here (#1239).
+// channelPTZType resolves the PTZ capability a channel is treated with. A
+// camera bound to the channel can override what its catalog reports
+// (gb28181.ptz_type — for devices that under-report a PTZ camera as 0);
+// otherwise the catalog value stands. The library stopped rejecting commands
+// for PTZType 0/1 in v0.16.x, so the API contract (404 "PTZ not supported")
+// is enforced here (#1239).
 func (s *server) channelPTZType(channelID string) (int, bool) {
+	if s.deps.Cam != nil {
+		if cam, ok := s.deps.Cam.GB28181CameraConfigByChannelID(channelID); ok && cam.GB28181.PTZType != 0 {
+			return cam.GB28181.PTZType, true
+		}
+	}
 	if s.deps.DeviceMgr == nil {
 		return 0, false
 	}
