@@ -335,6 +335,14 @@ func (b *boundedBuf) String() string {
 // would just double the wait on an offline camera.
 var ErrPureGoDecode = errors.New("pixgate: pure-Go keyframe decode failed")
 
+// pureGoProbeBudget caps the probe-frame decode time for the pure-Go hub
+// path. High-resolution HEVC keyframes can take >1.5s per frame on ARM —
+// fine for snapshots but enough to pin a core at 1 fps sampling — so a
+// camera whose probe exceeds the budget hands its batch back to the FFmpeg
+// decoder when one exists. Without FFmpeg the pure-Go path runs regardless:
+// a slow gate beats no gate (the previous behavior was no gate at all).
+const pureGoProbeBudget = 500 * time.Millisecond
+
 // sampleFramesHubPureGo is the in-process sibling of sampleFramesHub: same
 // hub subscription, probe and batch-window cadence, but keyframes decode via
 // internal/codec — no subprocess, no stdin pipe, and no EOF-flush batching
@@ -370,9 +378,13 @@ probe:
 			if !m.IsKeyframe || probeCodec(m.AU) == "" {
 				continue
 			}
+			t0 := time.Now()
 			grid, err := codec.DecodeLumaGrid(m.AU, GridW, GridH)
 			if err != nil {
 				return 0, fmt.Errorf("%w: %w", ErrPureGoDecode, err)
+			}
+			if dt := time.Since(t0); dt > pureGoProbeBudget && cfg.FFmpegPath != "" {
+				return 0, fmt.Errorf("%w: probe decode took %s (budget %s)", ErrPureGoDecode, dt, pureGoProbeBudget)
 			}
 			firstGrid = grid
 			break probe
