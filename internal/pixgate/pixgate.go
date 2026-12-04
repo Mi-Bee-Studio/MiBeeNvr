@@ -78,9 +78,14 @@ type CameraConfig struct {
 
 // Config configures the Manager.
 type Config struct {
-	// FFmpegPath resolves the ffmpeg binary; empty → the manager refuses to
-	// start (feature off, one WARN) — ffmpeg stays optional.
+	// FFmpegPath resolves the ffmpeg binary; empty → hub batches fall back
+	// to the pure-Go decoder only (HubDecodePureGo) and the direct RTSP
+	// sampler is unavailable — ffmpeg stays optional.
 	FFmpegPath string
+	// HubDecodePureGo decodes hub keyframes with internal/codec instead of
+	// the FFmpeg subprocess. On a decode failure the batch falls back to the
+	// FFmpeg path (when FFmpegPath is set), so exotic profiles keep working.
+	HubDecodePureGo bool
 	// FFmpegArgs allows tests to substitute a fake frame source binary.
 	FFmpegArgs func(url string, fps float64) []string
 	// HubResolver resolves a camera to the SHARED sub-stream hub source
@@ -314,8 +319,8 @@ func (m *Manager) SetCameras(cams map[string]CameraConfig) {
 
 // Start launches the per-camera samplers.
 func (m *Manager) Start(ctx context.Context) error {
-	if m.cfg.FFmpegPath == "" {
-		m.log.Warn("pixgate disabled: ffmpeg not available (optional dependency)")
+	if m.cfg.FFmpegPath == "" && !(m.cfg.HubDecodePureGo && m.cfg.HubResolver != nil) {
+		m.log.Warn("pixgate disabled: no decode path available (set ffmpeg or enable HubDecodePureGo with a hub resolver)")
 		return nil
 	}
 	if m.cfg.Resolver == nil || m.cfg.Trigger == nil {
@@ -527,7 +532,7 @@ func (m *Manager) runCamera(ctx context.Context, cameraID string, cfg CameraConf
 			var src HubSource
 			src, err = m.acquireHub(ctx, cameraID)
 			if err == nil {
-				n, err = sampleFramesHub(ctx, m.cfg, src, cfg.SampleFPS, sample, frame)
+				n, err = sampleFramesHubAuto(ctx, m.cfg, src, cfg.SampleFPS, sample, frame)
 				src.Release()
 			}
 			if errors.Is(err, ErrHubUnsupportedCodec) {

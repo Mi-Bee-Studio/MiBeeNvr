@@ -11,10 +11,14 @@
 // This file provides a thin integration test that exercises the hi264 →
 // abema/go-mp4 pipeline within the project context.
 //
-// KEY FINDING: No pure Go library (CGO_ENABLED=0) can produce production-grade
-// H.264 compression from arbitrary pixel input. hi264 is a test-pattern
-// generator with 44x worse compression than MJPEG. See .omo/drafts/h264-encoder-poc.md
-// for full research results and recommendations.
+// KEY FINDING (updated): hi264's encode package is a test-pattern generator
+// with 44x worse compression than MJPEG — it cannot encode real video. That
+// conclusion covers the hi264-class intra generators only; inter-frame pure
+// Go encoders now exist (e.g. oops1/go.264, measured ~0.63x realtime at
+// 1080p with 16 slices) but remain far from transcode-grade throughput on
+// ARM. Decoding is a different story: pure Go H.264/HEVC IDR decoding is
+// production-ready (internal/codec). See the codec feasibility notes in the
+// engineering knowledge base for the full picture.
 
 package timelapse
 

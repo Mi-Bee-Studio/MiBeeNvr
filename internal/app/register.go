@@ -341,7 +341,8 @@ func registerMediaServices(a *App, deps *appDeps) error {
 		cams := pixgateCameras(deps.cfg)
 		if len(cams) > 0 {
 			m := pixgate.NewManager(pixgate.Config{
-				FFmpegPath: resolveFFmpegPath(deps.cfg.Transcoding.FFmpegPath),
+				FFmpegPath:      resolveFFmpegPath(deps.cfg.Transcoding.FFmpegPath),
+				HubDecodePureGo: true, // pure-Go hub decode first; FFmpeg stays as the per-batch fallback
 				HubResolver: func(ctx context.Context, cameraID string) (pixgate.HubSource, bool, error) {
 					src, err := deps.camMgr.AcquireSubStream(ctx, cameraID)
 					if err != nil {
