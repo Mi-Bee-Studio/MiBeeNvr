@@ -12,6 +12,22 @@ import (
 	"github.com/gen2brain/h265/hevc"
 )
 
+// stripStartCodes converts an Annex-B byte stream into the raw-NAU list the
+// decoder API takes (hi264's encoder emits Annex-B).
+func stripStartCodes(t *testing.T, stream []byte) [][]byte {
+	t.Helper()
+	var nals [][]byte
+	for _, nalu := range bytes.Split(stream, []byte{0, 0, 0, 1}) {
+		if len(nalu) > 0 {
+			nals = append(nals, nalu)
+		}
+	}
+	if len(nals) == 0 {
+		t.Fatal("no NALUs after stripping start codes")
+	}
+	return nals
+}
+
 // h264TestAU encodes a 64×64 checkerboard IDR (pure Go, hi264 encoder) and
 // returns it as an access unit: [SPS, PPS, IDR slice], NALUs without start
 // codes — exactly what StreamHub hands to the snapshot path.
@@ -38,7 +54,11 @@ func h264TestAU(t *testing.T) [][]byte {
 	if err != nil {
 		t.Fatalf("generate IDR: %v", err)
 	}
-	return [][]byte{sps, pps, idr}
+	var au [][]byte
+	au = append(au, stripStartCodes(t, sps)...)
+	au = append(au, stripStartCodes(t, pps)...)
+	au = append(au, stripStartCodes(t, idr)...)
+	return au
 }
 
 // h265TestAU encodes a 320×256 horizontal-gradient intra frame (pure Go,
@@ -69,7 +89,7 @@ func h265TestAU(t *testing.T, opts hevc.EncoderOptions) [][]byte {
 	}
 	au := make([][]byte, 0, len(nals))
 	for _, nal := range nals {
-		au = append(au, nal.Raw)
+		au = append(au, hevc.MarshalNAL(nal))
 	}
 	return au
 }
@@ -175,9 +195,27 @@ func TestH265LumaGrid(t *testing.T) {
 }
 
 func TestH26510BitUnsupported(t *testing.T) {
-	au := h265TestAU(t, hevc.EncoderOptions{BitDepth: 10})
-	_, err := DecodeAUToJPEG(au)
-	if !errors.Is(err, ErrUnsupported) {
+	const w, h = 320, 256
+	enc, err := hevc.NewEncoder(hevc.EncoderOptions{Width: w, Height: h, BitDepth: 10})
+	if err != nil {
+		t.Fatalf("new encoder: %v", err)
+	}
+	frame := hevc.Frame{
+		Y16:     make([]uint16, w*h),
+		Cb16:    make([]uint16, (w/2)*(h/2)),
+		Cr16:    make([]uint16, (w/2)*(h/2)),
+		StrideY: w,
+		StrideC: w / 2,
+	}
+	nals, err := enc.Encode(frame)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var au [][]byte
+	for _, nal := range nals {
+		au = append(au, hevc.MarshalNAL(nal))
+	}
+	if _, err := DecodeAUToJPEG(au); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("10-bit decode error = %v, want ErrUnsupported", err)
 	}
 }
