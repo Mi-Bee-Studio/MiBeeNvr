@@ -372,7 +372,7 @@ probe:
 			}
 			grid, err := codec.DecodeLumaGrid(m.AU, GridW, GridH)
 			if err != nil {
-				return 0, fmt.Errorf("%w: %v", ErrPureGoDecode, err)
+				return 0, fmt.Errorf("%w: %w", ErrPureGoDecode, err)
 			}
 			firstGrid = grid
 			break probe

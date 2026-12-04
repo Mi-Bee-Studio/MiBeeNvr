@@ -115,14 +115,14 @@ func (p *plane) toYCbCr() *image.YCbCr {
 		SubsampleRatio: image.YCbCrSubsampleRatio420,
 		Rect:           image.Rect(0, 0, w, h),
 	}
-	for row := 0; row < h; row++ {
+	for row := range h {
 		src := p.lumaRow(row)
 		dst := img.Y[row*w : row*w+w]
 		for x, v := range src {
 			dst[x] = yLUT[v]
 		}
 	}
-	for row := 0; row < ch; row++ {
+	for row := range ch {
 		copyRow(img.Cb[row*cw:row*cw+cw], p.cb, p.strideC, p.cropX/2, p.cropY/2+row, cLUT)
 		copyRow(img.Cr[row*cw:row*cw+cw], p.cr, p.strideC, p.cropX/2, p.cropY/2+row, cLUT)
 	}
@@ -147,20 +147,20 @@ func copyRow(dst, src []byte, srcStride, offX, srcRow int, lutTab *[256]uint8) {
 // expansion) — matches `ffmpeg -pix_fmt gray` output for calibration parity.
 func (p *plane) lumaGrid(gw, gh int) []byte {
 	out := make([]byte, gw*gh)
-	for gy := 0; gy < gh; gy++ {
+	for gy := range gh {
 		y0 := gy * p.h / gh
 		y1 := (gy + 1) * p.h / gh
 		if y1 <= y0 {
 			y1 = y0 + 1
 		}
-		for gx := 0; gx < gw; gx++ {
+		for gx := range gw {
 			x0 := gx * p.w / gw
 			x1 := (gx + 1) * p.w / gw
 			if x1 <= x0 {
 				x1 = x0 + 1
 			}
 			sum, n := 0, 0
-			for row := y0; row < y1 && row < p.h; row++ {
+			for row := y0; row < min(y1, p.h); row++ {
 				src := p.lumaRow(row)
 				end := min(x1, p.w)
 				for _, v := range src[x0:end] {
@@ -175,14 +175,6 @@ func (p *plane) lumaGrid(gw, gh int) []byte {
 		}
 	}
 	return out
-}
-
-// min returns the smaller of a and b.
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // encodeJPEG encodes the rendered image at the package quality setting.
