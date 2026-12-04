@@ -1,6 +1,7 @@
 package recorder
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -69,25 +70,25 @@ func TestDecodeALawSignHalves(t *testing.T) {
 
 func TestAudioLevelMeterLoudAndQuiet(t *testing.T) {
 	// Silence: µ-law 0xFF decodes to 0 → -Inf dBFS, quiet under any threshold.
-	m := &audioLevelMeter{rate: 8000, minDBFS: -45}
+	m := &audioLevelMeter{minDBFS: -45}
 	silent := make([]byte, 2000)
 	for i := range silent {
 		silent[i] = 0xFF // µ-law zero
 	}
 	for range 4 {
-		closed, _, loud := m.add(true, silent)
+		closed, _, loud := m.addG711(true, silent, 8000)
 		if closed && loud {
 			t.Fatalf("silence flagged loud")
 		}
 	}
 
 	// Full-scale-ish: µ-law 0x00 decodes to -32124 (~-0.18 dBFS) → loud.
-	m2 := &audioLevelMeter{rate: 8000, minDBFS: -45}
+	m2 := &audioLevelMeter{minDBFS: -45}
 	blare := make([]byte, 2000) // all zero bytes
 	var gotLoud, gotClosed bool
 	var level float64
 	for range 4 {
-		closed, dbfs, loud := m2.add(true, blare)
+		closed, dbfs, loud := m2.addG711(true, blare, 8000)
 		if closed {
 			gotClosed, gotLoud, level = closed, loud, dbfs
 		}
@@ -101,17 +102,42 @@ func TestAudioLevelMeterLoudAndQuiet(t *testing.T) {
 }
 
 func TestAudioLevelMeterWindowBoundary(t *testing.T) {
-	m := &audioLevelMeter{rate: 4, minDBFS: -45}
-	closed, _, _ := m.add(true, []byte{0xFF, 0xFF})
+	m := &audioLevelMeter{minDBFS: -45}
+	closed, _, _ := m.addG711(true, []byte{0xFF, 0xFF}, 4)
 	if closed {
 		t.Fatalf("window closed early")
 	}
-	closed, _, _ = m.add(true, []byte{0xFF, 0xFF})
+	closed, _, _ = m.addG711(true, []byte{0xFF, 0xFF}, 4)
 	if !closed {
 		t.Fatalf("window did not close at rate samples")
 	}
 	if m.n != 0 {
 		t.Fatalf("window not reset: n=%d", m.n)
+	}
+}
+
+func TestAudioLevelMeterPCMSamples(t *testing.T) {
+	// Interleaved PCM path (AAC): a 16k-sample window of a half-scale sine at
+	// 8kHz mono must close exactly at 8000 samples and land near the
+	// analytic level 20·log10(0.5·0.707) ≈ -9 dBFS → loud under any threshold.
+	m := &audioLevelMeter{minDBFS: -45}
+	var loudWindow bool
+	var level float64
+	s := make([]int16, 2000)
+	for i := range s {
+		s[i] = int16(16384 * math.Sin(float64(i)*2*math.Pi/100)) // 80Hz at 8kHz
+	}
+	for range 4 { // 4×2000 = 8000 samples = exactly one window
+		closed, dbfs, loud := m.addSamples(s, 8000)
+		if closed {
+			loudWindow, level = loud, dbfs
+		}
+	}
+	if !loudWindow {
+		t.Fatalf("half-scale sine not flagged loud: level=%f", level)
+	}
+	if level < -11 || level > -8 {
+		t.Fatalf("sine level = %f dBFS, want ~[-9]", level)
 	}
 }
 
@@ -275,7 +301,7 @@ func TestAudioTriggerRuntimeLoudPath(t *testing.T) {
 	payload := make([]byte, 2000) // µ-law 0x00 ≈ full scale
 	now := time.Now()
 	for i := range 4 { // 4×2000 = 8000 samples = exactly one window
-		rt.Ingest(true, payload, 250*time.Millisecond, now.Add(time.Duration(i)*250*time.Millisecond), func(time.Time) {
+		rt.Ingest(true, payload, 8000, now.Add(time.Duration(i)*250*time.Millisecond), func(time.Time) {
 			loudCalls++
 			g.AudioLoud(now, 0)
 		})

@@ -2037,7 +2037,7 @@
   "cameras.adaptiveVideoExitHint": "Uncheck = resident timelapse: rain/glare/foliage never trigger full-rate; only audio or external semantic triggers resume it",
   "cameras.adaptiveParamsHint": "Leave blank for defaults (60s / 30s / 5.0 / 16MB).",
   "cameras.audioTrigger": "Audio-triggered recording",
-  "cameras.audioTriggerHint": "Abnormal sounds (glass breaking, shouting, alarms) instantly resume full-rate recording and keep the audio track. G.711 cameras only (inactive for AAC/Opus).",
+  "cameras.audioTriggerHint": "Abnormal sounds (glass breaking, shouting, alarms) instantly resume full-rate recording and keep the audio track. G.711/AAC cameras (inactive for Opus).",
   "cameras.pixgate": "Pixel fine gate (sub-stream sampling)",
   "cameras.pixgateHint": "Classic CV (background model + blob area + persistence) over a sampled sub-stream decode: rain/glare no longer false-trigger; confirmed person/large-target motion resumes full-rate. Needs a camera sub-stream + ffmpeg.",
   "cameras.pixgateFPS": "Sample (fps)",
