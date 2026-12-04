@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/codec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 )
@@ -326,4 +327,134 @@ func (b *boundedBuf) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return strings.TrimSpace(b.buf.String())
+}
+
+// ErrPureGoDecode marks a keyframe the pure-Go decoder cannot handle:
+// sampleFramesHubAuto treats it as the signal to fall back to the FFmpeg
+// batch. Probe-window/camera-offline errors do NOT carry it — falling back
+// would just double the wait on an offline camera.
+var ErrPureGoDecode = errors.New("pixgate: pure-Go keyframe decode failed")
+
+// pureGoProbeBudget caps the probe-frame decode time for the pure-Go hub
+// path. High-resolution HEVC keyframes can take >1.5s per frame on ARM —
+// fine for snapshots but enough to pin a core at 1 fps sampling — so a
+// camera whose probe exceeds the budget hands its batch back to the FFmpeg
+// decoder when one exists. Without FFmpeg the pure-Go path runs regardless:
+// a slow gate beats no gate (the previous behavior was no gate at all).
+const pureGoProbeBudget = 500 * time.Millisecond
+
+// sampleFramesHubPureGo is the in-process sibling of sampleFramesHub: same
+// hub subscription, probe and batch-window cadence, but keyframes decode via
+// internal/codec — no subprocess, no stdin pipe, and no EOF-flush batching
+// (#688 does not apply: frames surface as soon as they decode).
+func sampleFramesHubPureGo(ctx context.Context, cfg Config, src HubSource, fps float64, fn func([]byte) bool, frame []byte) (int, error) {
+	hub := src.Hub()
+	if hub == nil {
+		return 0, errors.New("pixgate: hub source carries no hub")
+	}
+	id := fmt.Sprintf("pixgate-hubgo-%d", hubSubSeq.Add(1))
+	auCh := make(chan model.FrameMsg, 8)
+	if err := hub.SubscribeMsg(id, func(m model.FrameMsg) {
+		// Never block the hub's drain goroutine — overflow drops (the next
+		// keyframe is never far).
+		select {
+		case auCh <- m:
+		default:
+		}
+	}); err != nil {
+		return 0, fmt.Errorf("pixgate: hub subscribe: %w", err)
+	}
+	defer hub.Unsubscribe(id)
+
+	// Probe phase: wait for the first keyframe and validate it decodes. The
+	// decoded grid is kept so the seed sample does not decode twice.
+	var firstGrid []byte
+	probeCtx, probeCancel := context.WithTimeout(ctx, probeWindow)
+	defer probeCancel()
+probe:
+	for {
+		select {
+		case m := <-auCh:
+			if !m.IsKeyframe || probeCodec(m.AU) == "" {
+				continue
+			}
+			t0 := time.Now()
+			grid, err := codec.DecodeLumaGrid(m.AU, GridW, GridH)
+			if err != nil {
+				return 0, fmt.Errorf("%w: %w", ErrPureGoDecode, err)
+			}
+			if dt := time.Since(t0); dt > pureGoProbeBudget && cfg.FFmpegPath != "" {
+				return 0, fmt.Errorf("%w: probe decode took %s (budget %s)", ErrPureGoDecode, dt, pureGoProbeBudget)
+			}
+			firstGrid = grid
+			break probe
+		case <-probeCtx.Done():
+			return 0, fmt.Errorf("pixgate: no keyframe within %s (camera offline?)", probeWindow)
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+
+	batchWindow := cfg.HubBatchWindow
+	if batchWindow <= 0 {
+		batchWindow = defaultHubBatchWindow
+	}
+	interval := time.Duration(float64(time.Second) / fps)
+	if interval <= 0 {
+		interval = time.Second
+	}
+
+	// A mid-batch decode failure drops that sample (the next keyframe
+	// retries); sustained breakage surfaces at the next batch's probe as
+	// ErrPureGoDecode, where sampleFramesHubAuto switches to FFmpeg.
+	emit := func(m model.FrameMsg) bool {
+		grid, err := codec.DecodeLumaGrid(m.AU, GridW, GridH)
+		if err != nil {
+			return true
+		}
+		copy(frame, grid)
+		return fn(frame)
+	}
+
+	n := 0
+	copy(frame, firstGrid)
+	if !fn(frame) {
+		return 1, nil
+	}
+	n++
+	last := time.Now()
+	batch := time.NewTimer(batchWindow)
+	defer batch.Stop()
+	for {
+		select {
+		case m := <-auCh:
+			if !m.IsKeyframe || time.Since(last) < interval {
+				continue
+			}
+			last = time.Now()
+			if !emit(m) {
+				return n, nil
+			}
+			n++
+		case <-batch.C:
+			return n, nil
+		case <-ctx.Done():
+			return n, ctx.Err()
+		}
+	}
+}
+
+// sampleFramesHubAuto picks the hub decode path: pure-Go first when enabled,
+// falling back to the FFmpeg batch only when the pure-Go decoder rejects the
+// keyframe (ErrPureGoDecode). Probe-window/offline/ctx errors and
+// ErrHubUnsupportedCodec (MJPEG subs) pass through unchanged.
+func sampleFramesHubAuto(ctx context.Context, cfg Config, src HubSource, fps float64, fn func([]byte) bool, frame []byte) (int, error) {
+	if !cfg.HubDecodePureGo {
+		return sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+	}
+	n, err := sampleFramesHubPureGo(ctx, cfg, src, fps, fn, frame)
+	if errors.Is(err, ErrPureGoDecode) && cfg.FFmpegPath != "" {
+		return sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+	}
+	return n, err
 }

@@ -3,13 +3,16 @@
 // Capture order (mirrors the issues' capability ladder):
 //  1. JPEG-family recorders implementing LatestFrame() — direct, no network
 //  2. H.264/H.265 cameras: one-shot StreamHub subscribe (the IDR cache replays
-//     the cached param-sets+IDR access unit immediately — no GOP wait) decoded
-//     to JPEG through the OPTIONAL FFmpeg subprocess (DecodeFunc)
+//     the cached param-sets+IDR access unit immediately — no GOP wait)
+//     decoded to JPEG in pure Go (internal/codec via DecodeFunc), with the
+//     OPTIONAL FFmpeg subprocess as per-frame fallback for streams the
+//     pure-Go decoders reject
 //  3. cameras with a configured snapshot URL (ONVIF GetSnapshotUri): direct
 //     HTTP fetch with the camera's credentials
 //
-// FFmpeg stays optional: when absent, path 2 fails and the caller degrades
-// (API keeps 404, MQTT logs unsupported).
+// FFmpeg stays optional: when absent, the pure-Go path still serves most
+// streams; anything it rejects fails and the caller degrades (API keeps 404,
+// MQTT logs unsupported).
 
 package snapshot
 

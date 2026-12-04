@@ -1,10 +1,12 @@
-// FFmpeg-gated single-frame snapshot decoding (#657).
+// FFmpeg fallback for single-frame snapshot decoding (#657).
 //
-// H.264/H.265 cameras have no pure-Go decoder (verified — see AGENTS.md), so
-// latest-frame snapshots for them decode one cached IDR access unit through
-// the OPTIONAL FFmpeg subprocess. This stays inside the transcoding package
-// (the sanctioned FFmpeg zone); callers treat ErrFFmpegUnavailable as "not
-// supported here" and degrade gracefully — the NVR runs fully without FFmpeg.
+// The primary path is the pure-Go decoder in internal/codec (H.264 IDRs via
+// hi264, HEVC IRAPs via gen2brain/h265). This file keeps the FFmpeg
+// subprocess path as the per-frame fallback for streams those decoders
+// reject (10-bit, 4:2:2/4:4:4, exotic profiles). It stays inside the
+// transcoding package (the sanctioned FFmpeg zone); callers treat
+// ErrFFmpegUnavailable as "not supported here" and degrade gracefully — the
+// NVR runs fully without FFmpeg.
 
 package transcoding
 

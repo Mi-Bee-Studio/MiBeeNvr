@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ulikunitz/xz"
 )
 
 // getDownloadURL returns the FFmpeg static build URL for the platform.
@@ -351,20 +353,12 @@ func (d *Downloader) extractArchive(archivePath, toolsDir, url string) error {
 		defer gzr.Close()
 		tarReader = tar.NewReader(gzr)
 	} else if strings.HasSuffix(url, ".tar.xz") {
-		// Use xz command for decompression (pure Go xz not in stdlib)
-		cmd := exec.CommandContext(context.Background(), "xz", "-dc", archivePath)
-		stdout, err := cmd.StdoutPipe()
+		// Pure-Go xz reader — no external xz process on the install path.
+		xzr, err := xz.NewReader(f)
 		if err != nil {
-			return fmt.Errorf("xz stdout pipe: %w", err)
+			return fmt.Errorf("xz decompression failed (corrupt archive?): %w", err)
 		}
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("xz start failed: %w", err)
-		}
-		tarReader = tar.NewReader(stdout)
-		defer func() {
-			// Wait for xz to finish after tar reading completes
-			_ = cmd.Wait()
-		}()
+		tarReader = tar.NewReader(xzr)
 	} else {
 		// Not an archive — treat as raw binary (legacy behavior)
 		if err := os.Rename(archivePath, d.FFmpegPath()); err != nil {

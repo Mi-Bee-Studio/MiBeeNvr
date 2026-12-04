@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/codec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/dlna"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/doorbell"
@@ -184,13 +185,14 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		mgr.SetSourceRecordingDeleter(tlSourceDeleter)
 	}
 
-	// Shared snapshot capturer (#657): FFmpeg-gated hub-IDR decode for
-	// H.264/H.265 cameras + device snapshot-URL fallback. Wired into the
-	// latest-frame API below and the MQTT snapshot runner (Step 9). Every
-	// consumer degrades gracefully when FFmpeg is absent — the decode just
-	// fails and callers fall back / answer 404.
+	// Shared snapshot capturer (#657): pure-Go hub-IDR decode for H.264/H.265
+	// cameras (internal/codec) with the FFmpeg subprocess as per-frame
+	// fallback for streams the pure-Go decoders reject, plus device
+	// snapshot-URL fallback. Wired into the latest-frame API below and the
+	// MQTT snapshot runner (Step 9). Every consumer degrades gracefully when
+	// both decode paths fail — callers fall back / answer 404.
 	snapCapturer := &snapshot.Capturer{
-		Decode:   transcoding.DecodeAUToJPEG,
+		Decode:   decodeAUToJPEGHybrid,
 		Client:   http.DefaultClient,
 		Recorder: deps.camMgr,
 		Config:   deps.camMgr,
@@ -338,4 +340,17 @@ func buildNotifyService(cfg *config.Config, deps *appDeps) (*notify.Service, err
 			APIKey:  cfg.Notifications.APIKey,
 		},
 	})
+}
+
+// decodeAUToJPEGHybrid decodes one hub-IDR access unit for the shared
+// snapshot capturer: the pure-Go decoder (internal/codec) runs first and the
+// FFmpeg subprocess stays as the per-frame fallback for streams it rejects
+// (10-bit, 4:2:2, exotic profiles). When FFmpeg is absent the second call
+// just reports ErrFFmpegUnavailable and the capturer's snapshot-URL / 404
+// ladder proceeds unchanged.
+func decodeAUToJPEGHybrid(au [][]byte) ([]byte, error) {
+	if jpegBytes, err := codec.DecodeAUToJPEG(au); err == nil {
+		return jpegBytes, nil
+	}
+	return transcoding.DecodeAUToJPEG(au)
 }
