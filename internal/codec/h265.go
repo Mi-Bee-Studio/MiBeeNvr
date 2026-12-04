@@ -27,6 +27,10 @@ func decodeH265IRAP(au [][]byte) (*hevc.Picture, error) {
 		}
 		pics = append(pics, ps...)
 	}
+	if len(pics) == 0 {
+		// A single-AU stream completes its picture only at flush time.
+		pics = d.Flush()
+	}
 	for i := len(pics) - 1; i >= 0; i-- {
 		if pics[i] != nil && !pics[i].Corrupt {
 			return pics[i], nil
