@@ -2037,7 +2037,7 @@
   "cameras.adaptiveVideoExitHint": "取消勾选=常驻延时:雨/反光/树影不再触发全速,仅声音或外部语义触发(触发 API/精细门控)可恢复全速",
   "cameras.adaptiveParamsHint": "留空使用默认值（60s / 30s / 5.0 / 16MB）。",
   "cameras.audioTrigger": "音频触发录像",
-  "cameras.audioTriggerHint": "异常声音（玻璃破碎/呼喊/警报）立即恢复全速录像并保留音频轨。仅支持 G.711 音频相机（AAC/Opus 相机不生效）。",
+  "cameras.audioTriggerHint": "异常声音（玻璃破碎/呼喊/警报）立即恢复全速录像并保留音频轨。支持 G.711/AAC 音频相机（Opus 相机不生效）。",
   "cameras.pixgate": "像素精细门控(子码流采样)",
   "cameras.pixgateHint": "按采样频率解码子码流做经典运动分析(背景建模+连通域+持久确认):雨/积水反光不再误触发,确认有人/大目标才恢复全速。需相机子码流 + ffmpeg。",
   "cameras.pixgateFPS": "采样 (fps)",
