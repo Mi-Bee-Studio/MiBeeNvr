@@ -73,7 +73,7 @@ var (
 )
 
 func init() {
-	for v := 0; v < 256; v++ {
+	for v := range 256 {
 		identityLUT[v] = uint8(v)
 		y := (v - 16) * 255 / 219
 		if y < 0 {
