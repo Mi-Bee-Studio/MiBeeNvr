@@ -66,6 +66,8 @@ github.com/fclairamb/ftpserverlib v0.34.0/go.mod h1:kvHAaE6wFlfEzI4RwCViiNJrZb2D
 github.com/fsnotify/fsnotify v1.4.7/go.mod h1:jwhsz4b93w/PPRr/qN1Yymfu8t87LnFCMoQvtojpjFo=
 github.com/fsnotify/fsnotify v1.4.9 h1:hsms1Qyu0jgnwNXIxa+/V/PDsU6CfLf6CNO8H7IWoS4=
 github.com/fsnotify/fsnotify v1.4.9/go.mod h1:znqG4EE+3YCdAaPaxE2ZRY/06pZUdp0tY4IgpuI1SZQ=
+github.com/gen2brain/aac v0.2.1 h1:78tHHVZUbwgMuLkaq3CgGvTaLIVDpqt9IJGQ8vEka30=
+github.com/gen2brain/aac v0.2.1/go.mod h1:Q5tQ+5Y6Cly+OjwCEumjLqV7WHcV0b0Y95RPK9L1bfc=
 github.com/gen2brain/h265 v0.3.2 h1:VRrTZx+BrFO4yCnweOmdvCN7wQKr/65c1IajIBEjUZI=
 github.com/gen2brain/h265 v0.3.2/go.mod h1:xR/WG8zUmzFC4GpeiRwBX/ERtlu3hamQcAgD76/8rcI=
 github.com/ghettovoice/gosip v0.0.0-20260919124345-798b72cc95a2 h1:t4lr+ZXZzqOzzd0zLqR2Y87p6AnwFyuDSsJqbGsidf0=

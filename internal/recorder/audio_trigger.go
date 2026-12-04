@@ -6,9 +6,10 @@
 // reach the disk — sparse (timelapse) segments otherwise carry neither the
 // frames nor the audio track.
 //
-// Signal path (G.711 only — µ-law/A-law decode is a table lookup, keeping the
-// CGO-free static build; AAC and Opus have no pure-Go decoder, cameras
-// streaming those codecs log that the trigger is inactive):
+// Signal path (G.711 µ-law/A-law is a table lookup; AAC access units decode
+// through the pure-Go gen2brain/aac decoder — both keep the CGO-free static
+// build. Opus still has no pure-Go decoder; cameras streaming it log that
+// the trigger is inactive):
 //
 //	audio RTP callback → decode → 1s RMS window → dBFS ≥ MinDBFS
 //	  → tracker.audioLoud (mutex-guarded cross-thread input)
@@ -16,18 +17,23 @@
 //	    as a spike burst); timelapse entry additionally requires the audio
 //	    to have been quiet for CalmThreshold.
 //
-// Pre-event audio: while armed, decoded G.711 packets are also retained in a
-// small ring (PreCapture deep, default 3s). The timelapse-exit flush writes
+// Pre-event audio: while armed, packets are also retained in a
+// small ring (PreCapture deep, default 3s) — G.711 bytes for G.711 cameras,
+// raw AAC access units for AAC cameras (the muxer track stores AUs verbatim,
+// so the back-fill keeps the undecoded bytes). The timelapse-exit flush writes
 // the unwritten ring samples into the segment before live audio resumes, so
 // the recording starts PreCapture seconds before the trigger — the 1s RMS
 // window alone would otherwise eat the onset of the very event that fired.
 package recorder
 
 import (
+	"fmt"
 	"log/slog"
 	"math"
 	"sync"
 	"time"
+
+	"github.com/gen2brain/aac"
 )
 
 // AudioTriggerConfig is the resolved per-camera audio-trigger configuration
@@ -99,10 +105,11 @@ func DecodeALaw(a byte) int16 {
 	return -int16(t)
 }
 
-// audioLevelMeter turns a G.711 byte stream into 1-second loudness windows.
-// Owned by the audio callback goroutine — not safe for concurrent use.
+// audioLevelMeter turns a decoded sample stream into 1-second loudness
+// windows. The window target is the interleaved samples-per-second of the
+// negotiated codec, passed per call (8000/16000 for G.711; rate×channels for
+// AAC). Owned by the audio callback goroutine — not safe for concurrent use.
 type audioLevelMeter struct {
-	rate    int // samples (bytes) per 1s window; 0 → 8000
 	minDBFS float64
 
 	sumSq    float64
@@ -110,13 +117,10 @@ type audioLevelMeter struct {
 	lastDBFS float64
 }
 
-// add accumulates one packet's samples. It reports windowClosed=true when a
+// addG711 accumulates one G.711 packet. It reports windowClosed=true when a
 // full 1-second window completed, with its dBFS level and whether the level
 // was at or above the threshold.
-func (m *audioLevelMeter) add(muLaw bool, payload []byte) (windowClosed bool, dbfs float64, loud bool) {
-	if m.rate <= 0 {
-		m.rate = 8000
-	}
+func (m *audioLevelMeter) addG711(muLaw bool, payload []byte, sampleRate int) (windowClosed bool, dbfs float64, loud bool) {
 	for _, b := range payload {
 		var s int16
 		if muLaw {
@@ -126,8 +130,25 @@ func (m *audioLevelMeter) add(muLaw bool, payload []byte) (windowClosed bool, db
 		}
 		m.sumSq += float64(s) * float64(s)
 	}
-	m.n += len(payload)
-	if m.n < m.rate {
+	return m.closeWindow(len(payload), sampleRate)
+}
+
+// addSamples accumulates one packet of already-decoded interleaved PCM
+// samples (the AAC path).
+func (m *audioLevelMeter) addSamples(samples []int16, samplesPerSec int) (windowClosed bool, dbfs float64, loud bool) {
+	for _, s := range samples {
+		m.sumSq += float64(s) * float64(s)
+	}
+	return m.closeWindow(len(samples), samplesPerSec)
+}
+
+// closeWindow advances the sample count and reports a completed window.
+func (m *audioLevelMeter) closeWindow(n, samplesPerSec int) (windowClosed bool, dbfs float64, loud bool) {
+	if samplesPerSec <= 0 {
+		samplesPerSec = 8000
+	}
+	m.n += n
+	if m.n < samplesPerSec {
 		return false, m.lastDBFS, false
 	}
 	dbfs = 20 * math.Log10(math.Sqrt(m.sumSq/float64(m.n))/32768)
@@ -136,8 +157,12 @@ func (m *audioLevelMeter) add(muLaw bool, payload []byte) (windowClosed bool, db
 	return true, dbfs, dbfs >= m.minDBFS
 }
 
-// AudioSample is one retained G.711 packet for pre-trigger back-fill.
+// AudioSample is one retained audio packet for pre-trigger back-fill.
 type AudioSample struct {
+	// Codec identifies the payload: "g711" (MuLaw selects the law) or "aac"
+	// (Data is one raw access unit — exactly what the muxer's AAC track
+	// stores). Empty is treated as G.711.
+	Codec string
 	MuLaw bool
 	Data  []byte
 	Dur   time.Duration
@@ -148,7 +173,13 @@ type AudioSample struct {
 	Written bool
 }
 
-// audioRing retains the last max worth of G.711 packets. append/markWritten
+// Codec values stored in AudioSample.
+const (
+	AudioCodecG711 = "g711"
+	AudioCodecAAC  = "aac"
+)
+
+// audioRing retains the last max worth of audio packets. append/markWritten
 // run on the audio callback goroutine, drain on the video goroutine at a
 // timelapse exit — hence the mutex.
 type audioRing struct {
@@ -164,13 +195,13 @@ func newAudioRing(depth time.Duration) *audioRing {
 	return &audioRing{max: depth}
 }
 
-// append retains a deep copy of the packet and trims samples older than max.
-func (r *audioRing) append(muLaw bool, data []byte, dur time.Duration, at time.Time) {
-	cp := append([]byte(nil), data...)
+// push retains a deep copy and trims samples older than max (ring mu held).
+func (r *audioRing) push(s AudioSample) {
+	s.Data = append([]byte(nil), s.Data...)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.s = append(r.s, AudioSample{MuLaw: muLaw, Data: cp, Dur: dur, At: at})
-	limit := at.Add(-r.max)
+	r.s = append(r.s, s)
+	limit := s.At.Add(-r.max)
 	drop := 0
 	for drop < len(r.s) && r.s[drop].At.Before(limit) {
 		drop++
@@ -179,6 +210,16 @@ func (r *audioRing) append(muLaw bool, data []byte, dur time.Duration, at time.T
 		n := copy(r.s, r.s[drop:])
 		r.s = r.s[:n]
 	}
+}
+
+// append retains one G.711 packet.
+func (r *audioRing) append(muLaw bool, data []byte, dur time.Duration, at time.Time) {
+	r.push(AudioSample{Codec: AudioCodecG711, MuLaw: muLaw, Data: data, Dur: dur, At: at})
+}
+
+// appendAAC retains one raw AAC access unit for pre-trigger back-fill.
+func (r *audioRing) appendAAC(au []byte, dur time.Duration, at time.Time) {
+	r.push(AudioSample{Codec: AudioCodecAAC, Data: au, Dur: dur, At: at})
 }
 
 // markWritten flags the newest retained packet as already on disk.
@@ -213,8 +254,8 @@ func (r *audioRing) drain() []AudioSample {
 
 // AudioTriggerRuntime bundles the per-connection audio-trigger state shared
 // by the built-in recorders (via baseRecorder) and plugin recorders (Xiaomi).
-// Ingest/MarkWritten run on the audio goroutine; Drain runs on the video
-// goroutine at a timelapse-exit flush.
+// Ingest/IngestAAC/MarkWritten run on the audio goroutine; Drain runs on the
+// video goroutine at a timelapse-exit flush.
 type AudioTriggerRuntime struct {
 	cfg   AudioTriggerConfig
 	meter audioLevelMeter
@@ -229,39 +270,130 @@ type AudioTriggerRuntime struct {
 func NewAudioTriggerRuntime(cfg AudioTriggerConfig, camID string, log *slog.Logger) *AudioTriggerRuntime {
 	return &AudioTriggerRuntime{
 		cfg:   cfg,
-		meter: audioLevelMeter{rate: 8000, minDBFS: cfg.MinDBFS},
+		meter: audioLevelMeter{minDBFS: cfg.MinDBFS},
 		ring:  newAudioRing(cfg.PreCapture),
 		log:   log.With("component", "audio-trigger", "camera_id", camID),
 	}
 }
 
-// Ingest feeds one decoded G.711 packet. A loud completed window invokes
-// onLoud(at) — the caller forwards it into the adaptive gate
-// (tracker.audioLoud / AdaptiveGate.AudioLoud). Every packet is retained in
-// the ring regardless of loudness: the trigger decision lags the signal by
-// up to one window, so the onset must be recoverable from history.
-func (rt *AudioTriggerRuntime) Ingest(muLaw bool, payload []byte, dur time.Duration, at time.Time, onLoud func(at time.Time)) {
+// Ingest feeds one G.711 packet (µ-law or A-law at sampleRate). A loud
+// completed window invokes onLoud(at) — the caller forwards it into the
+// adaptive gate (tracker.audioLoud / AdaptiveGate.AudioLoud). Every packet
+// is retained in the ring regardless of loudness: the trigger decision lags
+// the signal by up to one window, so the onset must be recoverable from
+// history.
+func (rt *AudioTriggerRuntime) Ingest(muLaw bool, payload []byte, sampleRate int, at time.Time, onLoud func(at time.Time)) {
 	if len(payload) == 0 {
 		return
 	}
-	closed, dbfs, loud := rt.meter.add(muLaw, payload)
-	if closed {
-		rt.windows++
-		if loud && !rt.prevLoud {
-			rt.log.Info("audio trigger: loud window started",
-				"dbfs", math.Round(dbfs*10)/10, "min_dbfs", rt.cfg.MinDBFS)
-		} else if !loud && rt.prevLoud {
-			rt.log.Info("audio trigger: loud window ended",
-				"dbfs", math.Round(dbfs*10)/10)
-		} else if rt.windows%10 == 0 {
-			rt.log.Debug("audio level", "dbfs", math.Round(dbfs*10)/10)
-		}
-		rt.prevLoud = loud
-	}
+	dur := time.Duration(len(payload)) * time.Second / time.Duration(max(sampleRate, 1))
+	closed, dbfs, loud := rt.meter.addG711(muLaw, payload, sampleRate)
+	rt.noteWindow(closed, dbfs, loud)
 	if loud && onLoud != nil {
 		onLoud(at)
 	}
 	rt.ring.append(muLaw, payload, dur, at)
+}
+
+// IngestAAC feeds one AAC access unit: the decoded interleaved PCM samples
+// drive the loudness meter while the raw AU goes into the pre-trigger ring
+// (the muxer's AAC track stores AUs verbatim, so the back-fill writes the
+// undecoded bytes). Same loud-window semantics as Ingest.
+func (rt *AudioTriggerRuntime) IngestAAC(pcm []int16, outRate, channels int, rawAU []byte, at time.Time, onLoud func(at time.Time)) {
+	if len(pcm) == 0 || len(rawAU) == 0 {
+		return
+	}
+	if channels <= 0 {
+		channels = 1
+	}
+	perSec := max(outRate, 1) * channels
+	dur := time.Duration(len(pcm)) * time.Second / time.Duration(perSec)
+	closed, dbfs, loud := rt.meter.addSamples(pcm, perSec)
+	rt.noteWindow(closed, dbfs, loud)
+	if loud && onLoud != nil {
+		onLoud(at)
+	}
+	rt.ring.appendAAC(rawAU, dur, at)
+}
+
+// noteWindow logs the loud-window edges (called on the audio goroutine only).
+func (rt *AudioTriggerRuntime) noteWindow(closed bool, dbfs float64, loud bool) {
+	if !closed {
+		return
+	}
+	rt.windows++
+	if loud && !rt.prevLoud {
+		rt.log.Info("audio trigger: loud window started",
+			"dbfs", math.Round(dbfs*10)/10, "min_dbfs", rt.cfg.MinDBFS)
+	} else if !loud && rt.prevLoud {
+		rt.log.Info("audio trigger: loud window ended",
+			"dbfs", math.Round(dbfs*10)/10)
+	} else if rt.windows%10 == 0 {
+		rt.log.Debug("audio level", "dbfs", math.Round(dbfs*10)/10)
+	}
+	rt.prevLoud = loud
+}
+
+// aacTriggerDecoder wraps the pure-Go AAC decoder (github.com/gen2brain/aac,
+// MIT — no CGO, the static build stays CGO-free) for the loudness path: raw
+// access units in — exactly what the RTP depacketizer yields and what the
+// muxer's AAC track stores — interleaved 16-bit PCM out. Owned by the audio
+// RTP callback goroutine, not safe for concurrent use.
+type aacTriggerDecoder struct {
+	dec *aac.Decoder
+	dst []float32 // decode scratch, reused across AUs
+	pcm []int16   // converted samples, reused across AUs
+
+	rate     int // output sample rate per channel (SBR doubles the core rate)
+	channels int // output channel count (PS expands mono HE-AAC v2 to stereo)
+}
+
+// newAACTriggerDecoder arms the AAC loudness path from the stream's
+// AudioSpecificConfig (the SDP fmtp config, already marshaled by the caller).
+func newAACTriggerDecoder(asc []byte) (*aacTriggerDecoder, error) {
+	cfg, err := aac.ParseConfig(asc)
+	if err != nil {
+		return nil, fmt.Errorf("parse AudioSpecificConfig: %w", err)
+	}
+	dec, err := aac.NewDecoder(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create decoder: %w", err)
+	}
+	return &aacTriggerDecoder{dec: dec}, nil
+}
+
+// decode converts one access unit. Output rate/channels settle only once
+// SBR/PS have signalled (HE-AAC doubles the rate, HE-AAC v2 expands mono to
+// stereo), so they are re-read per call. The returned slice is owned by the
+// decoder and valid until the next call.
+func (d *aacTriggerDecoder) decode(au []byte) ([]int16, error) {
+	f, err := d.dec.Decode(d.dst[:0], au)
+	if err != nil {
+		return nil, err
+	}
+	d.dst = f
+	c := d.dec.Config()
+	rate := c.SampleRate
+	if c.SBR && c.ExtSampleRate > 0 {
+		rate = c.ExtSampleRate
+	}
+	d.rate, d.channels = rate, max(c.Channels, 1)
+	if cap(d.pcm) < len(f) {
+		d.pcm = make([]int16, len(f))
+	} else {
+		d.pcm = d.pcm[:len(f)]
+	}
+	for i, s := range f {
+		v := int32(s * 32767)
+		switch {
+		case v > 32767:
+			v = 32767
+		case v < -32768:
+			v = -32768
+		}
+		d.pcm[i] = int16(v)
+	}
+	return d.pcm, nil
 }
 
 // MarkWritten flags the newest retained packet as written by the live path.

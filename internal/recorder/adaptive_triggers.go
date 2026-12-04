@@ -27,15 +27,15 @@ func (b *baseRecorder) resetAdaptive() {
 		b.log.Info("audio trigger armed",
 			"min_dbfs", b.cfg.AudioTrigger.MinDBFS,
 			"pre_capture", b.cfg.AudioTrigger.PreCapture.String(),
-			"codec", "g711")
+			"codec", "g711+aac")
 	} else {
 		b.audioTrig = nil
 	}
 }
 
-// audioTriggerIngest feeds one decoded G.711 packet (audio RTP callback
-// goroutine) into the loudness meter + pre-trigger ring; a loud window
-// pokes the tracker's cross-thread audio input.
+// audioTriggerIngest feeds one G.711 packet (audio RTP callback goroutine)
+// into the loudness meter + pre-trigger ring; a loud window pokes the
+// tracker's cross-thread audio input.
 func (b *baseRecorder) audioTriggerIngest(muLaw bool, payload []byte, sampleRate int, at time.Time) {
 	if b.audioTrig == nil || b.adaptive == nil {
 		return
@@ -43,8 +43,31 @@ func (b *baseRecorder) audioTriggerIngest(muLaw bool, payload []byte, sampleRate
 	if sampleRate <= 0 {
 		sampleRate = 8000
 	}
-	dur := time.Duration(len(payload)) * time.Second / time.Duration(sampleRate)
-	b.audioTrig.Ingest(muLaw, payload, dur, at, func(loudAt time.Time) {
+	b.audioTrig.Ingest(muLaw, payload, sampleRate, at, func(loudAt time.Time) {
+		b.adaptive.audioLoud(loudAt, 0)
+	})
+}
+
+// audioTriggerIngestAAC feeds one AAC access unit into the loudness trigger:
+// the pure-Go decoder turns the AU into interleaved PCM for the meter while
+// the raw AU is retained in the pre-trigger ring (the muxer's AAC track
+// stores AUs verbatim, so the back-fill needs the undecoded bytes). A
+// corrupted frame only skips the loudness sample — the live write path
+// still records it.
+func (b *baseRecorder) audioTriggerIngestAAC(d *aacTriggerDecoder, au []byte, at time.Time) {
+	if b.audioTrig == nil || b.adaptive == nil {
+		return
+	}
+	pcm, err := d.decode(au)
+	if err != nil {
+		b.log.Debug("audio trigger: AAC decode failed, loudness sample skipped",
+			"camera_id", b.cfg.CameraID, "error", err)
+		return
+	}
+	if len(pcm) == 0 {
+		return
+	}
+	b.audioTrig.IngestAAC(pcm, d.rate, d.channels, au, at, func(loudAt time.Time) {
 		b.adaptive.audioLoud(loudAt, 0)
 	})
 }

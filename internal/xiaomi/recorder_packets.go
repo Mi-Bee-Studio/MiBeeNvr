@@ -466,11 +466,11 @@ func (r *XiaomiRecorder) forwardAudio(codecID uint32, payload []byte) {
 		if codecID == missCodecPCMU || codecID == missCodecPCMA {
 			gate := r.adaptive
 			trig := r.audioTrig
-			trig.Ingest(codecID == missCodecPCMU, payload, 20*time.Millisecond, time.Now(),
+			trig.Ingest(codecID == missCodecPCMU, payload, 8000, time.Now(),
 				func(at time.Time) { gate.AudioLoud(at, 0) })
 		} else if codecID == missCodecOPUS && !r.opusTrigWarned {
 			r.opusTrigWarned = true
-			xiaomiLogger.Warn("audio_trigger enabled but camera audio is Opus - trigger stays inactive (G.711 required)", "camera_id", r.cfg.CameraID)
+			xiaomiLogger.Warn("audio_trigger enabled but camera audio is Opus - trigger stays inactive (G.711/AAC supported)", "camera_id", r.cfg.CameraID)
 		}
 	}
 
