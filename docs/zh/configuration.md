@@ -706,7 +706,7 @@ cameras:
 ### `cameras[].audio_trigger`
 
 - **类型**: object
-- **可选**: 是（仅 `recording_mode: "adaptive"` 的 G.711 音频相机生效）
+- **可选**: 是（仅 `recording_mode: "adaptive"` 的 G.711/AAC 音频相机生效）
 - **描述**: 响度触发录像——异常声音让相机退出稀疏模式并回填预触发音频（详见[自适应录制 · 音频触发](adaptive-recording.md#音频触发)）
 - **字段**:
   - `enabled` (boolean, required) — 启用响度输入

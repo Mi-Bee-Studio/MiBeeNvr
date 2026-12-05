@@ -28,7 +28,7 @@ Five activity signals can pull a camera back to full rate — any one of them su
 | Signal | Notes |
 |--------|-------|
 | Video spike | P-frame size deviation above `spike_factor`× baseline (the default path; works for every H.264/H.265 camera) |
-| [Audio trigger](#audio-trigger) | A loud 1-second window — breaking glass, shouting, alarms (needs G.711 audio) |
+| [Audio trigger](#audio-trigger) | A loud 1-second window — breaking glass, shouting, alarms (needs G.711 or AAC audio) |
 | [Pixel-domain gating](#pixel-domain-gating-pixgate) | "Real foreground movement" as judged by classic CV over a ~1fps sampled decode of the sub-stream — lets constant-bitrate smart-codec cameras tell motion from stillness |
 | Camera-side motion detection | With `motion_source: camera:onvif`, subscribes to the camera's ONVIF MotionAlarm events (`reason=onvif_motion`) — see the [ONVIF guide](onvif-guide.md) |
 | External semantic trigger | `POST /api/cameras/{id}/adaptive/trigger` — called by MiBeeVision when a target is detected, or by home automation, an AI backend, any external system (e.g. "person detected") |
@@ -192,7 +192,7 @@ Caveats:
 
 ## Audio Trigger
 
-Scenes that are visually static but **audibly abnormal** (intercom chatter, breaking glass) may not trip the video gate. The audio trigger decodes G.711 in pure Go and computes loudness (dBFS) over 1-second windows:
+Scenes that are visually static but **audibly abnormal** (intercom chatter, breaking glass) may not trip the video gate. The audio trigger decodes G.711 and AAC in pure Go and computes loudness (dBFS) over 1-second windows:
 
 - **Entering sparse mode additionally requires** the audio to stay quiet for `calm_threshold`
 - **Any loud window while sparse**: flushes the GOP and exits sparse immediately (`reason=audio`), back-filling `pre_capture_s` seconds of pre-trigger audio — the abnormal sound is recorded with its visual lead-in
@@ -209,7 +209,7 @@ cameras:
 
 Caveats:
 
-- Only cameras with **G.711 (µ-law / A-law)** audio — AAC/Opus have no decoder in the static build (the trigger stays inactive, logged)
+- Cameras with **G.711 (µ-law / A-law)** or **AAC (incl. HE-AAC)** audio — both decode in pure Go; Opus has no pure-Go decoder yet and such cameras keep the trigger inactive (logged)
 - **Ambient noise sets the threshold**: a camera next to a server room or a busy road may idle at -38dBFS, already above the -45 default — measure and raise per camera (e.g. -35)
 - Live audio preview and the trigger are independent; `audio_enabled` must be on (the audio path needs data)
 
@@ -269,7 +269,7 @@ Two scorer enhancements since v0.13:
 | Item | Notes |
 |------|--------|
 | Codec | H.264 / H.265 cameras only (MJPEG has no compressed-domain differential signal) |
-| Audio-trigger codec | G.711 only; AAC/Opus cameras unaffected |
+| Audio-trigger codec | G.711 and AAC (pure-Go decode); Opus cameras not covered |
 | Mode changes | Take effect on recorder restart (the UI prompts; toggle the camera or restart it) |
 | Disk usage didn't drop? | Most likely `spike_factor` too small so the camera never goes sparse — check the dashboard storage trend, raise the sensitivity threshold |
 | Timelapse "wrong duration" | See [Playback Semantics](#playback-semantics) — compressed timeline is by design |

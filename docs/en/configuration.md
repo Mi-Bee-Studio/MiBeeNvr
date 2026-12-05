@@ -763,7 +763,7 @@ cameras:
 ### `cameras[].audio_trigger`
 
 - **Type**: object
-- **Optional**: yes (only effective for `recording_mode: "adaptive"` cameras with G.711 audio)
+- **Optional**: yes (only effective for `recording_mode: "adaptive"` cameras with G.711 or AAC audio)
 - **Description**: Loudness-triggered recording — abnormal sounds exit sparse mode with pre-trigger audio back-fill (see [Adaptive Recording · Audio Trigger](adaptive-recording.md#audio-trigger))
 - **Fields**:
   - `enabled` (boolean, required) — arm the loudness input

@@ -120,6 +120,7 @@ func (b *baseRecorder) connectAndRecordShared(ctx context.Context, h rtspConnect
 	var opusDec *rtpsimpleaudio.Decoder
 	var opusForma *format.Opus
 	var audioMedi *description.Media
+	var aacTrig *aacTriggerDecoder
 	if b.cfg.AudioEnabled {
 		// Try AAC first
 		audioMedi = desc.FindFormat(&audioForma)
@@ -151,10 +152,19 @@ func (b *baseRecorder) connectAndRecordShared(ctx context.Context, h rtspConnect
 						muxerConfig: enc,
 					})
 					h.log.Info("AAC audio track detected", "camera_id", b.cfg.CameraID)
+					// issue #478 follow-up: AAC streams get the loudness trigger
+					// too — the pure-Go gen2brain/aac decoder turns access units
+					// into PCM for the 1s RMS window. Without a decodable
+					// AudioSpecificConfig the trigger stays inactive.
 					if b.cfg.AudioTrigger != nil && b.cfg.AudioTrigger.Enabled {
-						// issue #478: no pure-Go AAC decoder in the static build — the
-						// loudness trigger only supports G.711 (mu/A-law).
-						h.log.Warn("audio_trigger enabled but camera audio is AAC - trigger stays inactive (G.711 required)", "camera_id", b.cfg.CameraID)
+						if len(enc) == 0 {
+							h.log.Warn("audio_trigger enabled but the AAC track has no AudioSpecificConfig - trigger stays inactive", "camera_id", b.cfg.CameraID)
+						} else if d, derr := newAACTriggerDecoder(enc); derr != nil {
+							h.log.Warn("audio_trigger enabled but the AAC decoder failed to init - trigger stays inactive", "camera_id", b.cfg.CameraID, "error", derr)
+						} else {
+							aacTrig = d
+							h.log.Info("audio trigger armed for AAC", "camera_id", b.cfg.CameraID)
+						}
 					}
 				}
 			}
@@ -220,8 +230,8 @@ func (b *baseRecorder) connectAndRecordShared(ctx context.Context, h rtspConnect
 					})
 					h.log.Info("Opus audio track detected", "camera_id", b.cfg.CameraID, "rate", rate, "channels", ch)
 					if b.cfg.AudioTrigger != nil && b.cfg.AudioTrigger.Enabled {
-						// issue #478: the loudness trigger decodes G.711 only.
-						h.log.Warn("audio_trigger enabled but camera audio is Opus - trigger stays inactive (G.711 required)", "camera_id", b.cfg.CameraID)
+						// G.711 and AAC decode in pure Go; Opus still has none.
+						h.log.Warn("audio_trigger enabled but camera audio is Opus - trigger stays inactive (G.711/AAC supported)", "camera_id", b.cfg.CameraID)
 					}
 				}
 			}
@@ -319,6 +329,12 @@ func (b *baseRecorder) connectAndRecordShared(ctx context.Context, h rtspConnect
 				if b.Hub != nil {
 					b.Hub.BroadcastAudio(int64(pkt.Timestamp), model.AudioAAC, aacData)
 				}
+				// Audio-trigger input: decoded PCM drives the loudness meter,
+				// the raw AU is retained for pre-trigger back-fill. Runs in
+				// sparse mode too — that is the whole point.
+				if aacTrig != nil {
+					b.audioTriggerIngestAAC(aacTrig, aacData, time.Now())
+				}
 				b.mu.Lock()
 				m := b.muxer
 				aid := b.audioTrackID
@@ -331,6 +347,8 @@ func (b *baseRecorder) connectAndRecordShared(ctx context.Context, h rtspConnect
 						if !errors.Is(err, muxer.ErrClosed) {
 							h.log.Error("failed to write audio sample", "camera_id", b.cfg.CameraID, "error", err)
 						}
+					} else {
+						b.audioTriggerMarkWritten()
 					}
 				}
 			}

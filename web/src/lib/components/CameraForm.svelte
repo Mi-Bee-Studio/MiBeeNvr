@@ -158,7 +158,7 @@
   let formPixgateHold = $state('');
   let formPixgateWasEnabled = false;
   // Audio trigger (#478): loudness input on top of the adaptive gate. Only
-  // meaningful (and only sent) for adaptive + G.711 cameras.
+  // meaningful (and only sent) for adaptive + G.711/AAC cameras.
   let formAudioTriggerEnabled = $state(false);
   let formAudioMinDBFS = $state('');
   let formAudioPreCaptureS = $state('');
