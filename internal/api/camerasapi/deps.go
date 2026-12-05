@@ -46,6 +46,9 @@ type Deps struct {
 	Onboarding OnboardingService
 	// TimeSync is the camera time-sync service. Nil → 503.
 	TimeSync TimeSyncOps
+	// RTPClockJumps reports the recorder's per-camera RTP clock-discontinuity
+	// counter (GB observation payload). Nil → 0.
+	RTPClockJumps func(cameraID string) int64
 	// TriggerDispatcher maps a trigger action (record/stop/snapshot) to
 	// camera lifecycle ops (#709) — shared with the MQTT client.
 	TriggerDispatcher func(cameraID, action string, duration time.Duration)

@@ -17,6 +17,9 @@ type TimeSyncOps interface {
 	Status(ctx context.Context, cameraID string) (*timesync.CameraTimeStatus, error)
 	CorrectCameraTime(ctx context.Context, cameraID, tz string) (*timesync.CorrectResult, error)
 	PointCameraAtNTP(ctx context.Context, cameraID, server string) (string, error)
+	// SNTPEnabled reports whether the NVR's built-in SNTP server is running —
+	// the GB observation payload surfaces it as the remedy hint.
+	SNTPEnabled() bool
 }
 
 // --- Camera time-sync endpoints (#time-sync) ---
@@ -25,9 +28,32 @@ type TimeSyncOps interface {
 // Reports the camera's clock vs the NVR's. Never 500s on device trouble —
 // an unreadable clock is a status (available:false + error), not a server
 // failure, so the UI can render it.
+//
+// GB cameras get an OBSERVATION payload instead of the old flat 400: GB/T 28181
+// has no platform→device time control, so the clock is device-managed — the
+// honest answer is "not correctable, here's the observed health" (the recorder
+// counts RTP clock-domain discontinuities per camera; a chronic jumper is a
+// device-side clock problem) plus the remedy hint.
 func (s *server) handleCameraTimeStatus(w http.ResponseWriter, r *http.Request) {
 	cameraID := chi.URLParam(r, "id")
-	if !s.requireTimeSyncCamera(w, r, cameraID) {
+	if !s.requireTimeSyncSurface(w, r, cameraID) {
+		return
+	}
+	if s.deps.Cam.GetCameraConfig(cameraID).Protocol == "gb28181" {
+		jumps := int64(0)
+		if s.deps.RTPClockJumps != nil {
+			jumps = s.deps.RTPClockJumps(cameraID)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"camera_id":       cameraID,
+			"available":       false,
+			"gb_camera":       true,
+			"reason":          "device_managed_time",
+			"rtp_clock_jumps": jumps,
+			"sntp_enabled":    s.deps.TimeSync.SNTPEnabled(),
+			// The device points its own NTP; the NVR cannot write the clock.
+			"hint": "GB cameras keep their own time (the GB spec has no platform time control). Configure the device NTP at the NVR, or adopt via zero-touch onboarding to auto-configure.",
+		})
 		return
 	}
 	st, err := s.deps.TimeSync.Status(r.Context(), cameraID)
@@ -105,6 +131,19 @@ func (s *server) handleCameraTimeNTP(w http.ResponseWriter, r *http.Request) {
 // three endpoints: service wired, camera manager present, camera exists and
 // is ONVIF. Writes the error response and returns false on failure.
 func (s *server) requireTimeSyncCamera(w http.ResponseWriter, r *http.Request, cameraID string) bool {
+	if !s.requireTimeSyncSurface(w, r, cameraID) {
+		return false
+	}
+	if s.deps.Cam.GetCameraConfig(cameraID).Protocol != "onvif" {
+		WriteError(w, http.StatusBadRequest, "time sync is only available for ONVIF cameras")
+		return false
+	}
+	return true
+}
+
+// requireTimeSyncSurface checks the same wiring WITHOUT the ONVIF-only gate —
+// the status endpoint additionally serves GB cameras an observation payload.
+func (s *server) requireTimeSyncSurface(w http.ResponseWriter, r *http.Request, cameraID string) bool {
 	if s.deps.TimeSync == nil {
 		WriteError(w, http.StatusServiceUnavailable, "time sync service not available")
 		return false
@@ -113,13 +152,8 @@ func (s *server) requireTimeSyncCamera(w http.ResponseWriter, r *http.Request, c
 		WriteError(w, http.StatusInternalServerError, "camera manager not available")
 		return false
 	}
-	cam := s.deps.Cam.GetCameraConfig(cameraID)
-	if cam == nil {
+	if s.deps.Cam.GetCameraConfig(cameraID) == nil {
 		WriteError(w, http.StatusNotFound, "camera not found")
-		return false
-	}
-	if cam.Protocol != "onvif" {
-		WriteError(w, http.StatusBadRequest, "time sync is only available for ONVIF cameras")
 		return false
 	}
 	return true

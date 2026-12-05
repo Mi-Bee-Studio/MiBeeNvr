@@ -83,9 +83,23 @@
     <p class="text-xs th-text-muted">{t('cameras.timeSyncAutoHint')}</p>
 
     {#if timeStatus}
-      {#if timeStatus.available}
+      {#if timeStatus.gb_camera}
+        <!-- GB camera: the clock is device-managed (GB spec has no platform
+             time control). Honest observation surface instead of an error. -->
+        <div class="text-sm space-y-1">
+          <p class="text-amber-500">{t('cameras.timeSyncGBTitle')}</p>
+          <p class="text-xs th-text-muted">{t('cameras.timeSyncGBHint')}</p>
+          <div class="text-xs th-text-muted flex flex-wrap gap-x-4 gap-y-1">
+            <span>{t('cameras.timeSyncGBJumps', { values: { n: String(timeStatus.rtp_clock_jumps ?? 0) } })}</span>
+            <span>{timeStatus.sntp_enabled ? t('cameras.timeSyncSNTPOn') : t('cameras.timeSyncSNTPOff')}</span>
+          </div>
+          {#if (timeStatus.rtp_clock_jumps ?? 0) > 10}
+            <p class="text-xs text-amber-500">{t('cameras.timeSyncGBJumpsHigh')}</p>
+          {/if}
+        </div>
+      {:else if timeStatus.available}
         <div class="text-sm th-text-muted flex flex-wrap gap-x-4 gap-y-1">
-          <span>{t('cameras.timeSyncSkew')}: <span class="font-mono">{fmtSkew(timeStatus.skew_seconds)}</span></span>
+          <span>{t('cameras.timeSyncSkew')}: <span class="font-mono">{fmtSkew(timeStatus.skew_seconds ?? 0)}</span></span>
           {#if timeStatus.datetime_type}
             <span>{t('cameras.timeSyncMode')}: {timeStatus.datetime_type}</span>
           {/if}
@@ -97,13 +111,14 @@
       {:else}
         <p class="text-sm text-amber-500">{t('cameras.timeSyncUnavailable')}{timeStatus.error ? ` (${timeStatus.error})` : ''}</p>
       {/if}
-      {#if !timeStatus.credentials}
+      {#if !timeStatus.gb_camera && !timeStatus.credentials}
         <p class="text-xs th-text-muted">{t('cameras.timeSyncNoCreds')}</p>
       {/if}
     {/if}
     {#if timeMsg}
       <p class="text-sm th-text-muted">{timeMsg}</p>
     {/if}
+    {#if !timeStatus?.gb_camera}
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn btn-sm" disabled={timeBusy} onclick={refreshTimeStatus}>
         {t('cameras.timeSyncRefresh')}
@@ -115,5 +130,12 @@
         {t('cameras.timeSyncNTP')}
       </button>
     </div>
+    {:else}
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn btn-sm" disabled={timeBusy} onclick={refreshTimeStatus}>
+        {t('cameras.timeSyncRefresh')}
+      </button>
+    </div>
+    {/if}
   </div>
 </details>
