@@ -17,7 +17,20 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/merge"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/procctl"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 )
+
+// killMergeProcess terminates a merge subprocess and its process group —
+// kept from the retired FFmpegMerger (the ffmpeg concat strategy here still
+// spawns children).
+func killMergeProcess(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	if err := procctl.KillProcessGroup(cmd); err != nil {
+		slog.Warn("failed to kill ffmpeg merge process group", "pid", cmd.Process.Pid, "error", err)
+	}
+}
 
 // goConcatMerge merges MP4 segments losslessly using the pure-Go merge package
 // (equivalent to `ffmpeg -f concat -c copy`). Requires all segments to share
@@ -104,11 +117,14 @@ func (m *PeriodicMergeManager) ffmpegConcatMerge(ctx context.Context, segments [
 	}
 	listFile.Close()
 
-	ffmpegPath := "ffmpeg"
-	if m.merger != nil {
-		if fm, ok := m.merger.(*FFmpegMerger); ok && fm.caps != nil && fm.caps.FFmpegPath != "" {
-			ffmpegPath = fm.caps.FFmpegPath
-		}
+	// Resolve FFmpeg like the rest of the app (#73): configured path first,
+	// then PATH — the old code only consulted the (never-instantiated)
+	// FFmpegMerger and otherwise ran the bare name, ignoring a configured
+	// ffmpeg_path. The "ffmpeg" fallback keeps the legacy failure mode
+	// (exec errors visibly when nothing is installed).
+	ffmpegPath := transcoding.LookupFFmpeg()
+	if ffmpegPath == "" {
+		ffmpegPath = "ffmpeg"
 	}
 
 	args := []string{
