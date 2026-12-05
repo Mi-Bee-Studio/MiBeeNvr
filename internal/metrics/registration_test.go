@@ -27,6 +27,12 @@ func TestNewMetrics_RegistersRecentCollectors(t *testing.T) {
 	m.HLSRetiredMuxerServes.WithLabelValues("cam").Inc()
 	m.P2PICESessions.WithLabelValues("host").Set(1)
 	m.P2PICERTTMillis.WithLabelValues("host").Observe(20)
+	m.CodecDecodeTotal.WithLabelValues("h264", "purego_ok").Inc()
+	m.CodecDecodeSeconds.WithLabelValues("h264").Observe(0.1)
+	m.SnapshotCaptureTotal.WithLabelValues("frame").Inc()
+	m.PixgateDecodePathTotal.WithLabelValues("purego").Inc()
+	m.PixgateProbeBudgetExceeded.Inc()
+	m.PixgateFallbackCameras.WithLabelValues("cam").Inc()
 
 	fams, err := m.Registry.Gather()
 	require.NoError(t, err)
@@ -45,6 +51,12 @@ func TestNewMetrics_RegistersRecentCollectors(t *testing.T) {
 		"nvr_hls_retired_muxer_serves_total",
 		"nvr_p2p_ice_sessions",
 		"nvr_p2p_ice_rtt_milliseconds",
+		"nvr_codec_decode_total",
+		"nvr_codec_decode_seconds",
+		"nvr_snapshot_capture_total",
+		"nvr_pixgate_decode_path_total",
+		"nvr_pixgate_probe_budget_exceeded_total",
+		"nvr_pixgate_fallback_cameras_total",
 	} {
 		require.True(t, registered[name],
 			"%s carries data but is absent from the served registry — registration missing", name)
