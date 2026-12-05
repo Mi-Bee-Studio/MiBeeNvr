@@ -102,7 +102,11 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.config.Auth.Users = append(users, config.AuthUser{Username: name, PasswordHash: hash, Role: role})
+	// Copy-then-append: never alias materializedUsers' backing array.
+	next := make([]config.AuthUser, len(users), len(users)+1)
+	copy(next, users)
+	next = append(next, config.AuthUser{Username: name, PasswordHash: hash, Role: role})
+	h.config.Auth.Users = next
 	if err := h.saveUsers(w, r); err != nil {
 		return
 	}
@@ -210,7 +214,12 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusConflict, "cannot delete the last admin")
 		return
 	}
-	h.config.Auth.Users = append(users[:idx], users[idx+1:]...)
+	// Copy-based removal: keeps the stored list independent of the
+	// materializedUsers backing array.
+	next := make([]config.AuthUser, 0, len(users)-1)
+	next = append(next, users[:idx]...)
+	next = append(next, users[idx+1:]...)
+	h.config.Auth.Users = next
 	if err := h.saveUsers(w, r); err != nil {
 		return
 	}
