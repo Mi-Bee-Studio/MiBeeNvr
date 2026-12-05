@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/dlna"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/doorbell"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ftp"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mqtt"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/notify"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/objectstore"
@@ -190,12 +192,16 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// fallback for streams the pure-Go decoders reject, plus device
 	// snapshot-URL fallback. Wired into the latest-frame API below and the
 	// MQTT snapshot runner (Step 9). Every consumer degrades gracefully when
-	// both decode paths fail — callers fall back / answer 404.
+	// both decode paths fail — callers fall back / answer 404. The decoder
+	// counts purego/ffmpeg outcomes (#73 — the FFmpeg fallback rate) and the
+	// capturer grades the ladder.
+	snapDecoder := &snapshotDecoder{metrics: deps.metrics}
 	snapCapturer := &snapshot.Capturer{
-		Decode:   decodeAUToJPEGHybrid,
+		Decode:   snapDecoder.decodeAUToJPEG,
 		Client:   http.DefaultClient,
 		Recorder: deps.camMgr,
 		Config:   deps.camMgr,
+		Metrics:  deps.metrics,
 	}
 
 	// Step 9: Optional MQTT client + shared trigger dispatcher. The dispatcher
@@ -342,15 +348,34 @@ func buildNotifyService(cfg *config.Config, deps *appDeps) (*notify.Service, err
 	})
 }
 
-// decodeAUToJPEGHybrid decodes one hub-IDR access unit for the shared
-// snapshot capturer: the pure-Go decoder (internal/codec) runs first and the
-// FFmpeg subprocess stays as the per-frame fallback for streams it rejects
+// snapshotDecoder decodes one hub-IDR access unit for the shared snapshot
+// capturer: the pure-Go decoder (internal/codec) runs first and the FFmpeg
+// subprocess stays as the per-frame fallback for streams it rejects
 // (10-bit, 4:2:2, exotic profiles). When FFmpeg is absent the second call
 // just reports ErrFFmpegUnavailable and the capturer's snapshot-URL / 404
-// ladder proceeds unchanged.
-func decodeAUToJPEGHybrid(au [][]byte) ([]byte, error) {
-	if jpegBytes, err := codec.DecodeAUToJPEG(au); err == nil {
+// ladder proceeds unchanged. Every attempt is counted (#73) — the
+// purego_ok/ffmpeg_ok share per codec is the FFmpeg fallback rate.
+type snapshotDecoder struct {
+	metrics *metrics.Metrics
+}
+
+func (d *snapshotDecoder) decodeAUToJPEG(au [][]byte) ([]byte, error) {
+	start := time.Now()
+	name := codec.Codec(au)
+	jpegBytes, err := codec.DecodeAUToJPEG(au)
+	if err == nil {
+		d.metrics.RecordCodecDecode(name, "purego_ok", time.Since(start))
 		return jpegBytes, nil
 	}
-	return transcoding.DecodeAUToJPEG(au)
+	jpegBytes, err = transcoding.DecodeAUToJPEG(au)
+	if err != nil {
+		result := "error"
+		if errors.Is(err, transcoding.ErrFFmpegUnavailable) {
+			result = "unsupported"
+		}
+		d.metrics.RecordCodecDecode(name, result, time.Since(start))
+		return nil, err
+	}
+	d.metrics.RecordCodecDecode(name, "ffmpeg_ok", time.Since(start))
+	return jpegBytes, nil
 }

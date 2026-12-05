@@ -128,6 +128,57 @@ func (m *Metrics) RecordPixgateTrigger(cameraID string) {
 	m.PixgateTriggersTotal.WithLabelValues(cameraID).Inc()
 }
 
+// RecordCodecDecode records one single-frame decode attempt: result is
+// purego_ok, ffmpeg_ok, unsupported or error — the purego_ok/ffmpeg_ok share
+// per codec is the FFmpeg fallback rate, the headline metric of the
+// FFmpeg-free roadmap (#72/#73).
+func (m *Metrics) RecordCodecDecode(codec, result string, d time.Duration) {
+	if m == nil || m.CodecDecodeTotal == nil {
+		return
+	}
+	m.CodecDecodeTotal.WithLabelValues(codec, result).Inc()
+	if m.CodecDecodeSeconds != nil {
+		m.CodecDecodeSeconds.WithLabelValues(codec).Observe(d.Seconds())
+	}
+}
+
+// RecordSnapshotCapture records one snapshot capture by ladder outcome:
+// latest_frame (JPEG recorder fast path), decode (hub AU), device_url or
+// none (#73).
+func (m *Metrics) RecordSnapshotCapture(path string) {
+	if m == nil || m.SnapshotCaptureTotal == nil {
+		return
+	}
+	m.SnapshotCaptureTotal.WithLabelValues(path).Inc()
+}
+
+// RecordPixgateDecodePath records one hub sampling batch by decode path:
+// purego or ffmpeg (#73).
+func (m *Metrics) RecordPixgateDecodePath(path string) {
+	if m == nil || m.PixgateDecodePathTotal == nil {
+		return
+	}
+	m.PixgateDecodePathTotal.WithLabelValues(path).Inc()
+}
+
+// RecordPixgateProbeBudgetExceeded increments the counter for pure-Go probe
+// decodes that blew the 500ms budget (#73).
+func (m *Metrics) RecordPixgateProbeBudgetExceeded() {
+	if m == nil || m.PixgateProbeBudgetExceeded == nil {
+		return
+	}
+	m.PixgateProbeBudgetExceeded.Inc()
+}
+
+// RecordPixgateFallbackCamera records that a camera's pixgate sampling fell
+// back to FFmpeg — the caller dedups so each camera counts once (#73).
+func (m *Metrics) RecordPixgateFallbackCamera(cameraID string) {
+	if m == nil || m.PixgateFallbackCameras == nil {
+		return
+	}
+	m.PixgateFallbackCameras.WithLabelValues(cameraID).Inc()
+}
+
 // RecordRollingBucketFinalized records a rolling bucket leaving the retained
 // set (#764) — reason is a bounded enum (idle_ttl/capacity_lru/size_limit),
 // lifetime is the wall time from bucket creation to finalize.

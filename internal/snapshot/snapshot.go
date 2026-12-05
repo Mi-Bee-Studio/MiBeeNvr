@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 )
@@ -134,6 +135,9 @@ type Capturer struct {
 	Client   HTTPClient
 	Recorder CameraSource
 	Config   ConfigSource
+	// Metrics grades the ladder outcome (#73): frame / device_url / none.
+	// Optional — nil skips the counting.
+	Metrics *metrics.Metrics
 }
 
 // fetchSnapshotURL is the injectable HTTP fetch (production: real transport).
@@ -145,18 +149,33 @@ func (c *Capturer) Capture(cameraID string) ([]byte, error) {
 	if rec := c.Recorder.GetRecorder(cameraID); rec != nil {
 		jpeg, err := FrameFromRecorder(rec, c.Decode)
 		if err == nil {
+			c.countCapture("frame")
 			return jpeg, nil
 		}
 		if !errors.Is(err, ErrNoFrame) {
 			// A real decode failure is worth surfacing, but the snapshot-URL
 			// fallback may still save us.
 			if jpeg, urlErr := c.trySnapshotURL(cameraID); urlErr == nil {
+				c.countCapture("device_url")
 				return jpeg, nil
 			}
+			c.countCapture("none")
 			return nil, err
 		}
 	}
-	return c.trySnapshotURL(cameraID)
+	jpeg, err := c.trySnapshotURL(cameraID)
+	if err == nil {
+		c.countCapture("device_url")
+		return jpeg, nil
+	}
+	c.countCapture("none")
+	return nil, err
+}
+
+func (c *Capturer) countCapture(path string) {
+	if c.Metrics != nil {
+		c.Metrics.RecordSnapshotCapture(path)
+	}
 }
 
 func (c *Capturer) trySnapshotURL(cameraID string) ([]byte, error) {

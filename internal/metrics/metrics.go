@@ -123,6 +123,19 @@ type Metrics struct {
 	PixgateLastAreaPct         *prometheus.GaugeVec   // labels: camera_id
 	PixgateLastSampleTimestamp *prometheus.GaugeVec   // labels: camera_id (unix seconds)
 
+	// Decode-path telemetry (#73 closeout): the FFmpeg fallback rate per
+	// subsystem is the headline metric of the FFmpeg-free roadmap (#72) —
+	// without it a silent fallback could hide that most cameras still run
+	// the subprocess. CodecDecodeTotal's result label carries the split
+	// (purego_ok vs ffmpeg_ok); the pixgate and snapshot counters grade the
+	// ladder outcome per consumer.
+	CodecDecodeTotal           *prometheus.CounterVec   // labels: codec, result (purego_ok|ffmpeg_ok|unsupported|error)
+	CodecDecodeSeconds         *prometheus.HistogramVec // labels: codec
+	SnapshotCaptureTotal       *prometheus.CounterVec   // labels: path (frame|device_url|none)
+	PixgateDecodePathTotal     *prometheus.CounterVec   // labels: path (purego|ffmpeg)
+	PixgateProbeBudgetExceeded prometheus.Counter
+	PixgateFallbackCameras     *prometheus.CounterVec // labels: camera_id (recorded once per camera)
+
 	// Memory self-discipline (#756): the GOMEMLIMIT installed at startup
 	// (0 = not set — env var won, disabled by config, or unknown host).
 	MemorySoftLimitBytes prometheus.Gauge
@@ -591,6 +604,31 @@ func NewMetrics() *Metrics {
 		Name: "nvr_pixgate_last_sample_timestamp_seconds",
 		Help: "Unix time of the most recent sample per camera — the sampler heartbeat; staleness separates a dead sampler from a quiet scene (#699).",
 	}, []string{"camera_id"})
+	codecDecodeTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_codec_decode_total",
+		Help: "In-process single-frame decodes, partitioned by codec and result — the purego_ok/ffmpeg_ok share per codec is the FFmpeg fallback rate (#72/#73).",
+	}, []string{"codec", "result"})
+	codecDecodeSeconds := prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "nvr_codec_decode_seconds",
+		Help:    "Single-frame decode duration, partitioned by codec (#73).",
+		Buckets: []float64{0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5},
+	}, []string{"codec"})
+	snapshotCaptureTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_snapshot_capture_total",
+		Help: "Snapshot captures by ladder outcome: frame (recorder frame — JPEG fast path or hub AU decode), device_url, or none (#73; the purego/ffmpeg decode split lives in nvr_codec_decode_total).",
+	}, []string{"path"})
+	pixgateDecodePathTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_pixgate_decode_path_total",
+		Help: "Pixgate hub sampling batches by decode path: purego or ffmpeg (#73).",
+	}, []string{"path"})
+	pixgateProbeBudgetExceeded := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "nvr_pixgate_probe_budget_exceeded_total",
+		Help: "Pure-Go probe decodes over the 500ms budget — those cameras hand their batch to FFmpeg (#73).",
+	})
+	pixgateFallbackCameras := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_pixgate_fallback_cameras_total",
+		Help: "Cameras whose pixgate sampling fell back to FFmpeg — recorded once per camera (dedup at the manager, #73).",
+	}, []string{"camera_id"})
 
 	// Auth metrics — track login attempts for security monitoring
 	authAttemptsTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -941,6 +979,12 @@ func NewMetrics() *Metrics {
 		PixgateTriggersTotal:           pixgateTriggersTotal,
 		PixgateLastAreaPct:             pixgateLastAreaPct,
 		PixgateLastSampleTimestamp:     pixgateLastSampleTimestamp,
+		CodecDecodeTotal:               codecDecodeTotal,
+		CodecDecodeSeconds:             codecDecodeSeconds,
+		SnapshotCaptureTotal:           snapshotCaptureTotal,
+		PixgateDecodePathTotal:         pixgateDecodePathTotal,
+		PixgateProbeBudgetExceeded:     pixgateProbeBudgetExceeded,
+		PixgateFallbackCameras:         pixgateFallbackCameras,
 		AuthAttemptsTotal:              authAttemptsTotal,
 		AuthRateLimitedTotal:           authRateLimitedTotal,
 		AIEventsReceivedTotal:          aiEventsReceivedTotal,
