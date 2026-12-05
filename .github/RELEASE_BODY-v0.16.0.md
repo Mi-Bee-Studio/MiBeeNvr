@@ -45,8 +45,11 @@
 
 - 单帧快照与基于 hub 的像素运动门控改为**进程内解码**，FFmpeg 退为兜底路径。
 - **未安装 FFmpeg 也能出快照、跑 hub 像素门控**；特殊格式在安装 FFmpeg 时会自动回退，行为不回退。
+- **音频触发支持 AAC 相机**（#1318）：响度触发此前仅支持 G.711，现在 AAC（含 HE-AAC / HE-AAC v2）同样生效——纯 Go 解码，静态构建保持零 CGO；Opus 相机暂不生效。
+- 同相机并发的快照请求**共享一次解码**并带 1 秒缓存；有 FFmpeg 时 HEVC 相机走 FFmpeg 优先（#1319）。
+- 新增解码路径遥测（`nvr_codec_decode_total` 等）——纯 Go 与 FFmpeg 的占比首次可观测（#1319）。
 - 安装包解压不再依赖外部 `xz`；新增真机跑分工具，便于每次上游库升级后复验。
-- 低端四核 ARM 上 HEVC 快照明显慢于 H.264——如遇客户端超时，可为这些相机配置快照 URL 或保留 FFmpeg。
+- 低端四核 ARM 上 HEVC 快照明显慢于 H.264——同相机并发现已合并、有 FFmpeg 时 HEVC 走 FFmpeg 优先；如仍遇客户端超时，可为这些相机配置快照 URL 或保留 FFmpeg。
 
 ## 🐛 修复
 
@@ -91,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/v0.16.0/inst
 - **One-click LAN HTTPS** (#1262) and first-run setup wizard (#1264).
 - **Tier-based resource budgets** (#1237, #1259) with a tiny-tier CI guardrail.
 - **GB28181 catalog-driven channel retirement** (#1304) and per-camera PTZ overrides (#1312).
-- **FFmpeg-free snapshots and hub pixel gating** (#1316): both work in-process; FFmpeg stays as fallback.
+- **FFmpeg-free snapshots and hub pixel gating** (#1316): both work in-process; FFmpeg stays as fallback. The loudness audio trigger now covers AAC cameras too (#1318), concurrent snapshot requests share one decode, and the pure-Go/FFmpeg split is measurable (#1319).
 - **Upgrades:** database/storage migration is automatic; RBAC, resource tiers and GB28181 defaults need review. Source builds require Go 1.27.
 
 **Full Changelog**: https://github.com/Mi-Bee-Studio/MiBeeNvr/compare/v0.15.0...v0.16.0

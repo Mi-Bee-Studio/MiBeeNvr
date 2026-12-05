@@ -40,7 +40,9 @@ v0.16.0 is a feature release: multi-user roles and an audit trail, consistent ba
 ### 🟡 Snapshots and pixel gating without FFmpeg
 
 - Single-frame snapshots and hub-based pixel motion gating now decode in-process, with FFmpeg kept as a fallback (#1316). Installations without FFmpeg can still serve snapshots and run hub-based gates; exotic formats fall back to FFmpeg when it is installed.
-- On low-end 4-core ARM boards, HEVC snapshots are noticeably slower than H.264 ones. If a snapshot request times out in your client, configure a camera snapshot URL or keep FFmpeg installed for those cameras.
+- The adaptive-recording audio trigger now covers AAC cameras (incl. HE-AAC, #1318) - previously G.711 only; Opus cameras remain unsupported.
+- Concurrent snapshot requests for the same camera share one decode behind a 1-second cache; with FFmpeg installed, HEVC cameras decode FFmpeg-first (#1319).
+- On low-end 4-core ARM boards, pure-Go HEVC snapshots are slower than H.264 ones. Coalescing and FFmpeg-first decoding mitigate this; if a snapshot request still times out in your client, configure a camera snapshot URL or keep FFmpeg installed for those cameras.
 
 ### Build and deployment
 
