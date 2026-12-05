@@ -1,6 +1,6 @@
 # Docker Deployment
 
-> Applies to MiBeeNvr v0.15.0
+> Applies to MiBeeNvr v0.16.0
 
 Deploy MiBee NVR quickly using Docker Compose.
 

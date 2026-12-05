@@ -1,11 +1,18 @@
 # Feature Overview
 
-> Applies to MiBeeNvr v0.15.0
+> Applies to MiBeeNvr v0.16.0
 
 Everything MiBee NVR can do, on one page. Each section links to its dedicated guide — treat this as the map, and dive into the spots that interest you.
 
 ![Surveillance grid](images/surveillance.webp)
 
+## v0.16.0 Highlights
+
+- **Multi-user roles + audit trail** — role-based access is enforced; mutating requests are logged asynchronously.
+- **Pure-Go clip sharing with expiring links** — no transcode needed; clips can span multiple recordings by wall-clock range.
+- **One-click LAN HTTPS and a first-run wizard** — simpler secure deployment and onboarding.
+- **Tier-based resource budgets** — cache/buffer sizing follows the selected device tier, with an overridable config.
+- **Snapshots and hub pixel gating without FFmpeg** — decoded in-process; FFmpeg remains as a fallback for exotic formats.
 ## Camera Ingest
 
 | Ingest method | Suitable devices | Highlights |
@@ -19,7 +26,7 @@ Everything MiBee NVR can do, on one page. Each section links to its dedicated gu
 | HTTP JPEG / MJPEG | ESP32-class low-power DIY cams | Snapshot and MJPEG streams; pairs with MiBeeCam firmware |
 | Raspberry Pi cameras | USB / CSI modules | Via an RTSP service (rpi-cam) |
 
-Zero-config discovery: ONVIF WS-Discovery scanning + mDNS/DNS-SD service advertisement + UDP broadcast responder — open the web UI in your LAN and both the NVR and cameras show up. v0.15.0 also adds **zero-touch camera onboarding**: a temporary alias reaches cameras still on their factory-default subnet, ONVIF or Hikvision ISAPI rewrites their network settings, and serial matching relocates and enrolls them. It needs Linux `CAP_NET_ADMIN`, one broadcast domain, and camera HTTP port 80. The feature is off by default; see [Zero-Touch Camera Onboarding](#zero-touch-camera-onboarding) and the [dedicated guide](onboarding.md).
+Zero-config discovery: ONVIF WS-Discovery scanning + mDNS/DNS-SD service advertisement + UDP broadcast responder — open the web UI in your LAN and both the NVR and cameras show up. The NVR also adds **zero-touch camera onboarding**: a temporary alias reaches cameras still on their factory-default subnet, ONVIF or Hikvision ISAPI rewrites their network settings, and serial matching relocates and enrolls them. It needs Linux `CAP_NET_ADMIN`, one broadcast domain, and camera HTTP port 80. The feature is off by default; see [Zero-Touch Camera Onboarding](#zero-touch-camera-onboarding) and the [dedicated guide](onboarding.md).
 
 ## Live Viewing
 
@@ -164,7 +171,7 @@ Zero-touch onboarding is for cameras still on the vendor's factory-default subne
 3. Call `POST /api/onboarding/scan`, then `POST /api/onboarding/adopt` with credentials and the target address. Per-camera overrides are `mode`, `static_ip`, and `prefix_len`; static mode is recommended.
 4. Confirm the camera appears at its new address on the Cameras page; recording behaves exactly like a manually added camera.
 
-Scan results distinguish activated, factory-unactivated, and credentials-required devices. Activate an unactivated device in its web UI or the vendor tool first. Hikvision static mode falls back to ISAPI when ONVIF rejects network writes. Concurrent scans/adopts return `409`. DHCP mode refuses to guess when the serial is not unique; retry in static mode. For full endpoints, see the product repository's `docs/en/api/onboarding.md` at v0.15.0.
+Scan results distinguish activated, factory-unactivated, and credentials-required devices. Activate an unactivated device in its web UI or the vendor tool first. Hikvision static mode falls back to ISAPI when ONVIF rejects network writes. Concurrent scans/adopts return `409`. DHCP mode refuses to guess when the serial is not unique; retry in static mode. For full endpoints, see the product repository's `docs/en/api/onboarding.md` at v0.16.0.
 
 ## Performance & Reliability
 
