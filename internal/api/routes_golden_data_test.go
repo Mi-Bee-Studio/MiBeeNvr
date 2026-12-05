@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (309 entries, 2026-12-02).
+// goldenRoutes returns the pinned route surface (314 entries, 2026-12-06).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -8,6 +8,7 @@ func goldenRoutes() []string {
 		"DELETE /api/ai/zones/{id}",
 		"DELETE /api/archives/{id}",
 		"DELETE /api/archives/{id}/recordings/{recordingID}",
+		"DELETE /api/auth/users/{username}",
 		"DELETE /api/cameras/groups/{name}",
 		"DELETE /api/cameras/{id}",
 		"DELETE /api/cameras/{id}/merge-config",
@@ -39,6 +40,8 @@ func goldenRoutes() []string {
 		"GET /api/audit",
 		"GET /api/audit/export.csv",
 		"GET /api/auth/gateway-session",
+		"GET /api/auth/me",
+		"GET /api/auth/users",
 		"GET /api/backup",
 		"GET /api/backups",
 		"GET /api/cameras",
@@ -199,6 +202,7 @@ func goldenRoutes() []string {
 		"POST /api/ai/zones",
 		"POST /api/auth/login",
 		"POST /api/auth/password",
+		"POST /api/auth/users",
 		"POST /api/backup",
 		"POST /api/backup/restore",
 		"POST /api/cameras",
@@ -294,6 +298,7 @@ func goldenRoutes() []string {
 		"PUT /api/ai/config",
 		"PUT /api/ai/zones/{id}",
 		"PUT /api/archives/{id}/retention",
+		"PUT /api/auth/users/{username}",
 		"PUT /api/cameras/groups/order",
 		"PUT /api/cameras/groups/{name}",
 		"PUT /api/cameras/{id}",

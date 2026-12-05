@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { settingsForm } from '$lib/settings/settings-form.svelte';
@@ -19,7 +19,11 @@
     Save,
     RotateCcw,
     Globe,
+    Users,
+    ScrollText,
+    DatabaseBackup,
   } from 'lucide-svelte';
+  import { getMe } from '$lib/api';
 
   import GeneralPanel from './settings/GeneralPanel.svelte';
   import TLSPanel from './settings/TLSPanel.svelte';
@@ -34,8 +38,23 @@
   import ProcessingPanel from './settings/ProcessingPanel.svelte';
   import UpdatePanel from './settings/UpdatePanel.svelte';
   import P2pPanel from './settings/P2pPanel.svelte';
+  import UsersPanel from './settings/UsersPanel.svelte';
+  import AuditPanel from './settings/AuditPanel.svelte';
+  import BackupPanel from './settings/BackupPanel.svelte';
 
   let activeCategory = $state('general');
+
+  // Account management, audit history and backup/restore are admin surfaces
+  // (the backend enforces this independently — hiding is UX only).
+  let isAdmin = $state(false);
+  onMount(async () => {
+    try {
+      const me = await getMe();
+      isAdmin = me.role === 'admin';
+    } catch {
+      isAdmin = false;
+    }
+  });
 
   let categories = $derived([
     { id: 'general', label: t('settings.sidebar.general'), icon: Settings },
@@ -49,6 +68,13 @@
     { id: 'p2p', label: t('settings.sidebar.p2p'), icon: Globe },
     { id: 'ai', label: t('settings.sidebar.ai'), icon: BrainCircuit },
     { id: 'processing', label: t('settings.sidebar.processing'), icon: Film },
+    ...(isAdmin
+      ? [
+          { id: 'users', label: t('settings.sidebar.users'), icon: Users },
+          { id: 'audit', label: t('settings.sidebar.audit'), icon: ScrollText },
+          { id: 'backup', label: t('settings.sidebar.backup'), icon: DatabaseBackup },
+        ]
+      : []),
     { id: 'about', label: t('settings.sidebar.about'), icon: Info },
   ]);
 
@@ -223,6 +249,17 @@
         <div class={activeCategory === 'processing' ? '' : 'hidden'}>
           <ProcessingPanel />
         </div>
+        {#if isAdmin}
+          <div class={activeCategory === 'users' ? '' : 'hidden'}>
+            <UsersPanel />
+          </div>
+          <div class={activeCategory === 'audit' ? '' : 'hidden'}>
+            <AuditPanel />
+          </div>
+          <div class={activeCategory === 'backup' ? '' : 'hidden'}>
+            <BackupPanel />
+          </div>
+        {/if}
         <div class={activeCategory === 'about' ? '' : 'hidden'}>
           <UpdatePanel />
         </div>

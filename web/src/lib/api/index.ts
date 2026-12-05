@@ -435,6 +435,18 @@ export type {
 // Offload — remote object-storage archive (issue #874)
 export * from './offload';
 
+// Multi-user account management (#1323)
+export { getMe, listUsers, createUser, updateUser, deleteUser } from './users';
+export type { ManagedUser, MeResponse, UserRole } from './users';
+
+// Consistency backup/restore (#1325)
+export { downloadBackup, restoreBackup } from './backup';
+export type { BackupRestoreResult } from './backup';
+
+// Audit log read surface (#1324)
+export { listAudit, auditCsvUrl } from './audit';
+export type { AuditEntry, AuditQuery } from './audit';
+
 // P2P external access + license
 export {
   getP2pSettings,

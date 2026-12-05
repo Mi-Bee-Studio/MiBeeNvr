@@ -343,6 +343,14 @@ func (h *Handler) Routes() http.Handler {
 		// Audit surface (#1223): admin-only by virtue of the authed group.
 		r.Get("/api/audit", h.handleListAudit)
 		r.Get("/api/audit/export.csv", h.handleAuditCSV)
+		// Multi-user account management (#1323): reads are admin via the RBAC
+		// adminReadPrefixes entry for /api/auth/users; /api/auth/me is
+		// deliberately viewer-readable — every role needs its own identity.
+		r.Get("/api/auth/me", h.handleMe)
+		r.Get("/api/auth/users", h.handleListUsers)
+		r.Post("/api/auth/users", h.handleCreateUser)
+		r.Put("/api/auth/users/{username}", h.handleUpdateUser)
+		r.Delete("/api/auth/users/{username}", h.handleDeleteUser)
 		recordingsapi.Register(r, recordingsDeps(h))
 		camerasapi.Register(r, camerasDeps(h))
 		streamsapi.Register(r, streamsDeps(h))

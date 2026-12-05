@@ -49,6 +49,7 @@ func parseAuditFilter(r *http.Request) storage.AuditFilter {
 	f := storage.AuditFilter{
 		Actor:  r.URL.Query().Get("actor"),
 		Action: r.URL.Query().Get("action"),
+		Result: r.URL.Query().Get("result"),
 	}
 	if v := r.URL.Query().Get("from"); v != "" {
 		if t, err := time.Parse(time.RFC3339, v); err == nil {
