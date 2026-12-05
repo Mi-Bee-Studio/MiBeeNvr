@@ -890,6 +890,12 @@ func NewMetrics() *Metrics {
 		pixgateTriggersTotal,
 		pixgateLastAreaPct,
 		pixgateLastSampleTimestamp,
+		codecDecodeTotal,
+		codecDecodeSeconds,
+		snapshotCaptureTotal,
+		pixgateDecodePathTotal,
+		pixgateProbeBudgetExceeded,
+		pixgateFallbackCameras,
 	)
 
 	return &Metrics{
