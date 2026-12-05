@@ -118,7 +118,7 @@ func TestISAPITimeHardening_InSyncSkipsWrite(t *testing.T) {
 }
 
 func TestResolveSNTPAdvertise_ExplicitWins(t *testing.T) {
-	if got := resolveSNTPAdvertise(" 192.168.63.30 ", "1.2.3.4"); got != "192.168.63.30" {
+	if got := resolveSNTPAdvertise(" 198.51.100.30 ", "192.0.2.200"); got != "198.51.100.30" {
 		t.Errorf("explicit advertise = %q", got)
 	}
 	// Loopback device + derived source must not produce a loopback address.
