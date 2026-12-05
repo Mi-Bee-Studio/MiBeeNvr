@@ -2536,5 +2536,9 @@
   "backup.confirmTitle": "Confirm restore",
   "backup.confirmMessage": "Restore from {name}? This replaces the current database and config at the next restart. Continue?",
   "common.save": "Save",
-  "common.delete": "Delete"
+  "common.delete": "Delete",
+  "cameras.timeSyncGBTitle": "GB camera — device-managed clock",
+  "cameras.timeSyncGBHint": "GB/T 28181 has no platform time control; the camera keeps its own time via its device NTP. Point the device NTP at the NVR, or adopt via zero-touch onboarding to auto-configure.",
+  "cameras.timeSyncGBJumps": "Observed RTP clock jumps: {n} (this process)",
+  "cameras.timeSyncGBJumpsHigh": "Frequent jumps — this device's clock looks broken; check its NTP/clock source."
 }

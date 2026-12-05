@@ -360,6 +360,7 @@ func (r *GB28181Recorder) WriteNALU(au [][]byte, ptsTicks int64, isIDR bool) {
 	// (observed 41h). Close the segment at the discontinuity; the next IDR
 	// re-anchors ptsBase in the new clock domain.
 	if r.muxer != nil && ptsTicks-r.lastPtsTicks > maxClockJumpTicks {
+		RecordRTPClockJump(r.cfg.CameraID)
 		gb28181Logger.Warn("gb28181: RTP clock jumped — closing segment at discontinuity",
 			"camera_id", r.cfg.CameraID,
 			"gap", ticksToDuration(ptsTicks-r.lastPtsTicks))

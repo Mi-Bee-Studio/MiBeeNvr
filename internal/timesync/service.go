@@ -459,3 +459,7 @@ func posixLocalTZ(now time.Time) string {
 	}
 	return fmt.Sprintf("%s%d:%02d", name, h, m)
 }
+
+// SNTPEnabled reports whether the built-in SNTP server is running (the GB
+// camera observation payload surfaces it as the remedy hint).
+func (s *Service) SNTPEnabled() bool { return s.sntpEnabled() }

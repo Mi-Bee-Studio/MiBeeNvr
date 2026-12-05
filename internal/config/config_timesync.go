@@ -32,6 +32,13 @@ type SNTPServerConfig struct {
 	// privileges on some hosts — systemd root or docker host-network/ mapped
 	// port both work; docker bridge requires the port to be published).
 	Listen string `yaml:"listen,omitempty" json:"listen,omitempty"`
+	// Advertise is the address written into DEVICES' NTP-server field when the
+	// NVR configures their time (zero-touch onboarding hardening). The bind
+	// above is a local address; devices need one that routes back to this
+	// host. Empty = derive from the outbound interface toward each device;
+	// when even that fails the NTP step is skipped and only the one-shot
+	// time write runs.
+	Advertise string `yaml:"advertise,omitempty" json:"advertise,omitempty"`
 }
 
 // EnabledOrDefault resolves the three-state enabled flag.

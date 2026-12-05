@@ -6,6 +6,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/camerasapi"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/recorder"
 )
 
 // camerasDeps adapts the Handler's fields to the camera-management domain.
@@ -28,6 +29,7 @@ func camerasDeps(h *Handler) camerasapi.Deps {
 		CloudProxy:        h.cloudProxy,
 		Onboarding:        h.onboarding,
 		TimeSync:          h.timeSync,
+		RTPClockJumps:     recorder.RTPClockJumpCount,
 		TriggerDispatcher: h.triggerDispatcher,
 		XiaomiPTZMotor:    h.xiaomiPTZMotor,
 		ShutdownSignaled:  func() <-chan struct{} { return streamShutdown },

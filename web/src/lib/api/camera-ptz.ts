@@ -513,15 +513,21 @@ export interface CameraPixgateConfig {
 export interface CameraTimeStatus {
   camera_id: string;
   available: boolean;
-  checked_at: string;
-  skew_seconds: number;
+  checked_at?: string;
+  skew_seconds?: number;
   device_utc?: string;
   datetime_type?: string;
   timezone?: string;
   error?: string;
-  auto_managed: boolean;
-  sntp_enabled: boolean;
-  credentials: boolean;
+  auto_managed?: boolean;
+  sntp_enabled?: boolean;
+  credentials?: boolean;
+  /** GB cameras: the clock is device-managed (GB spec has no platform time control). */
+  gb_camera?: boolean;
+  reason?: string;
+  /** RTP clock-domain discontinuities the recorder counted for this camera. */
+  rtp_clock_jumps?: number;
+  hint?: string;
 }
 
 export interface CameraTimeSyncResult {
