@@ -362,13 +362,30 @@ type snapshotDecoder struct {
 func (d *snapshotDecoder) decodeAUToJPEG(au [][]byte) ([]byte, error) {
 	start := time.Now()
 	name := codec.Codec(au)
-	jpegBytes, err := codec.DecodeAUToJPEG(au)
-	if err == nil {
-		d.metrics.RecordCodecDecode(name, "purego_ok", time.Since(start))
-		return jpegBytes, nil
+	// Codec split (#73): HEVC is the slow pure-Go path on ARM — a 1080p IRAP
+	// can take ~1.5s, enough to punch through typical 3-5s client timeouts —
+	// so when FFmpeg exists it serves HEVC first and the pure-Go decoder
+	// becomes the fallback. H.264 keeps pure-Go first (fast, and FFmpeg-free
+	// installs keep working).
+	hevcFFmpegFirst := name == "h265" && transcoding.LookupFFmpeg() != ""
+	if !hevcFFmpegFirst {
+		jpegBytes, err := codec.DecodeAUToJPEG(au)
+		if err == nil {
+			d.metrics.RecordCodecDecode(name, "purego_ok", time.Since(start))
+			return jpegBytes, nil
+		}
 	}
-	jpegBytes, err = transcoding.DecodeAUToJPEG(au)
+	jpegBytes, err := transcoding.DecodeAUToJPEG(au)
 	if err != nil {
+		if hevcFFmpegFirst {
+			// The subprocess rejected it — give the pure-Go decoder its chance
+			// before giving up (a genuinely broken AU fails both, quickly).
+			jpegBytes, perr := codec.DecodeAUToJPEG(au)
+			if perr == nil {
+				d.metrics.RecordCodecDecode(name, "purego_ok", time.Since(start))
+				return jpegBytes, nil
+			}
+		}
 		result := "error"
 		if errors.Is(err, transcoding.ErrFFmpegUnavailable) {
 			result = "unsupported"
