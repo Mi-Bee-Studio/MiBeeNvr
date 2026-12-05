@@ -26,6 +26,7 @@ var adminReadPrefixes = []string{
 	"/api/p2p",
 	"/api/license",
 	"/api/diagnostics",
+	"/api/auth/users", // account management surface (#1323); /api/auth/me stays viewer-readable
 }
 
 // RequiredRole classifies one request. Read methods are viewer-readable except

@@ -9,15 +9,15 @@ import (
 
 // AuditEntry is one append-only record of a mutating request (#1223).
 type AuditEntry struct {
-	ID     int64
-	TS     time.Time
-	Actor  string
-	Role   string
-	Action string
-	Target string
-	Result string
-	IP     string
-	Detail string
+	ID     int64     `json:"id"`
+	TS     time.Time `json:"ts"`
+	Actor  string    `json:"actor"`
+	Role   string    `json:"role"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	Result string    `json:"result"`
+	IP     string    `json:"ip"`
+	Detail string    `json:"detail,omitempty"`
 }
 
 // AuditFilter selects entries for the admin API. Zero fields mean "any".
@@ -26,6 +26,7 @@ type AuditFilter struct {
 	To     time.Time
 	Actor  string
 	Action string
+	Result string // exact match ("success" / "denied"); empty = any
 	Limit  int
 }
 
@@ -79,6 +80,10 @@ func (d *DB) ListAuditEntries(ctx context.Context, f AuditFilter) ([]AuditEntry,
 	if f.Action != "" {
 		where = append(where, "action LIKE ?")
 		args = append(args, f.Action+"%")
+	}
+	if f.Result != "" {
+		where = append(where, "result = ?")
+		args = append(args, f.Result)
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 5000 {
