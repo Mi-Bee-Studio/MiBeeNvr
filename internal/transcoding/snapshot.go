@@ -23,14 +23,11 @@ import (
 // their legacy behavior (e.g. the latest-frame endpoint stays 404).
 var ErrFFmpegUnavailable = errors.New("transcoding: ffmpeg not available")
 
-// snapshotFFmpegPath resolves the ffmpeg binary ("" = unavailable). Injectable
-// for tests — hermetic fake-script fixtures per the anti-flaky test rules.
-var snapshotFFmpegPath = func() string {
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
-		return p
-	}
-	return ""
-}
+// snapshotFFmpegPath resolves the ffmpeg binary ("" = unavailable): the
+// configured `transcoding.ffmpeg_path` first, then PATH (#73 — the snapshot
+// path used to ignore the config). Injectable for tests — hermetic
+// fake-script fixtures per the anti-flaky test rules.
+var snapshotFFmpegPath = LookupFFmpeg
 
 const (
 	// snapshotDecodeTimeout bounds one frame decode; a hung pipe (broken AU,

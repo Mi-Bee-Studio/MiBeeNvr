@@ -14,9 +14,11 @@
 // KEY FINDING (updated): hi264's encode package is a test-pattern generator
 // with 44x worse compression than MJPEG — it cannot encode real video. That
 // conclusion covers the hi264-class intra generators only; inter-frame pure
-// Go encoders now exist (e.g. oops1/go.264, measured ~0.63x realtime at
-// 1080p with 16 slices) but remain far from transcode-grade throughput on
-// ARM. Decoding is a different story: pure Go H.264/HEVC IDR decoding is
+// Go encoders now exist (e.g. oops1/go.264, re-run 14.8–15.0 fps = 0.49–0.50x
+// realtime at 1080p with 16 slices — the earlier 0.63x reading was an
+// optimistic first run; ≤480p is the stable zone, see the research issue's
+// re-run table) but remain far from transcode-grade throughput on ARM.
+// Decoding is a different story: pure Go H.264/HEVC IDR decoding is
 // production-ready (internal/codec). See the codec feasibility notes in the
 // engineering knowledge base for the full picture.
 

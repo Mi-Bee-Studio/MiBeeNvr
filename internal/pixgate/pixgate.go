@@ -532,7 +532,7 @@ func (m *Manager) runCamera(ctx context.Context, cameraID string, cfg CameraConf
 			var src HubSource
 			src, err = m.acquireHub(ctx, cameraID)
 			if err == nil {
-				n, err = sampleFramesHubAuto(ctx, m.cfg, src, cfg.SampleFPS, sample, frame)
+				n, err = sampleFramesHubAuto(ctx, m.cfg, src, cfg.SampleFPS, sample, frame, cameraID)
 				src.Release()
 			}
 			if errors.Is(err, ErrHubUnsupportedCodec) {

@@ -384,6 +384,9 @@ probe:
 				return 0, fmt.Errorf("%w: %w", ErrPureGoDecode, err)
 			}
 			if dt := time.Since(t0); dt > pureGoProbeBudget && cfg.FFmpegPath != "" {
+				if cfg.Metrics != nil {
+					cfg.Metrics.RecordPixgateProbeBudgetExceeded()
+				}
 				return 0, fmt.Errorf("%w: probe decode took %s (budget %s)", ErrPureGoDecode, dt, pureGoProbeBudget)
 			}
 			firstGrid = grid
@@ -447,14 +450,31 @@ probe:
 // sampleFramesHubAuto picks the hub decode path: pure-Go first when enabled,
 // falling back to the FFmpeg batch only when the pure-Go decoder rejects the
 // keyframe (ErrPureGoDecode). Probe-window/offline/ctx errors and
-// ErrHubUnsupportedCodec (MJPEG subs) pass through unchanged.
-func sampleFramesHubAuto(ctx context.Context, cfg Config, src HubSource, fps float64, fn func([]byte) bool, frame []byte) (int, error) {
+// ErrHubUnsupportedCodec (MJPEG subs) pass through unchanged. cameraID feeds
+// the per-camera fallback counter (deduped once per camera, #73).
+func sampleFramesHubAuto(ctx context.Context, cfg Config, src HubSource, fps float64, fn func([]byte) bool, frame []byte, cameraID string) (int, error) {
 	if !cfg.HubDecodePureGo {
-		return sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+		n, err := sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+		if err == nil && cfg.Metrics != nil {
+			cfg.Metrics.RecordPixgateDecodePath("ffmpeg")
+		}
+		return n, err
 	}
 	n, err := sampleFramesHubPureGo(ctx, cfg, src, fps, fn, frame)
-	if errors.Is(err, ErrPureGoDecode) && cfg.FFmpegPath != "" {
-		return sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+	if errors.Is(err, ErrPureGoDecode) {
+		if cfg.Metrics != nil {
+			cfg.Metrics.RecordPixgateFallbackCamera(cameraID)
+		}
+		if cfg.FFmpegPath != "" {
+			n, err = sampleFramesHub(ctx, cfg, src, fps, fn, frame)
+			if err == nil && cfg.Metrics != nil {
+				cfg.Metrics.RecordPixgateDecodePath("ffmpeg")
+			}
+			return n, err
+		}
+	}
+	if err == nil && cfg.Metrics != nil {
+		cfg.Metrics.RecordPixgateDecodePath("purego")
 	}
 	return n, err
 }

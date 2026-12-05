@@ -36,11 +36,20 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 )
 
-// ffmpegLookup resolves the ffmpeg binary path. Var seam for tests — a stub
-// exercises the unify plumbing deterministically on hosts without ffmpeg.
-var ffmpegLookup = func() (string, error) { return exec.LookPath("ffmpeg") }
+// ffmpegLookup resolves the ffmpeg binary path: the configured
+// `transcoding.ffmpeg_path` first, then PATH (#73 — the raw LookPath ignored
+// the config). Var seam for tests — a stub exercises the unify plumbing
+// deterministically on hosts without ffmpeg.
+var ffmpegLookup = func() (string, error) {
+	if p := transcoding.LookupFFmpeg(); p != "" {
+		return p, nil
+	}
+	return "", exec.ErrNotFound
+}
 
 // transcodeCommandTimeout bounds one unify run — re-encoding a full window
 // must not pin the per-camera merge lock forever; a hung ffmpeg is abandoned
