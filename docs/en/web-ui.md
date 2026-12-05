@@ -1,6 +1,6 @@
 # Web UI Tour
 
-> Applies to MiBeeNvr v0.15.0
+> Applies to MiBeeNvr v0.16.0
 
 The MiBee NVR web interface is organized into five top-level pages plus the single-camera live page. This page is a feature cheat sheet; step-by-step configuration lives in the dedicated guides.
 
