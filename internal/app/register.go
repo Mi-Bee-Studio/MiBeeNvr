@@ -14,7 +14,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
@@ -29,12 +28,18 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/substream"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/tierrec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timelapse"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 )
 
 // registerServices registers all services on the App in start/stop order,
 // reading constructed managers from deps. Returns an error if any registration
 // fails (the caller invokes deps' cleanup func on failure).
 func registerServices(a *App, deps *appDeps) error {
+	// Seed the shared FFmpeg resolver (#73): the snapshot fallback, the merge
+	// transcode-unify and the periodic-merge concat consult
+	// transcoding.LookupFFmpeg, which honors the configured ffmpeg_path
+	// instead of each doing a bare PATH lookup.
+	transcoding.SetConfiguredFFmpegPath(deps.cfg.Transcoding.FFmpegPath)
 	if err := registerCoreServices(a, deps); err != nil {
 		return err
 	}
@@ -735,16 +740,14 @@ func registerValues(a *App, deps *appDeps) error {
 	return nil
 }
 
-// resolveFFmpegPath returns the configured ffmpeg binary, falls back to PATH,
-// or "" (deep check disabled) when ffmpeg is absent — FFmpeg is optional.
+// resolveFFmpegPath returns the configured ffmpeg binary (seeded into the
+// shared resolver at registerServices), falls back to PATH, or "" (deep
+// check disabled) when ffmpeg is absent — FFmpeg is optional.
 func resolveFFmpegPath(configured string) string {
 	if configured != "" {
 		return configured
 	}
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
-		return p
-	}
-	return ""
+	return transcoding.LookupFFmpeg()
 }
 
 // pixgateCameras extracts the resolved pixgate config per enabled camera
