@@ -40,6 +40,13 @@ func deepCheckPureGo(ctx context.Context, path string) (result, detail string) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "vanished", ""
 		}
+		if errors.Is(err, mediaprobe.ErrNoVideoTrack) {
+			// Audio-only channel (pickup/mic over GB28181): there is no
+			// video track to decode — "unsupported", not decode_error
+			// (field case 2026-12-06: gb-…13600000003 audio-only segments
+			// were scoring decode_error every hour).
+			return "unsupported", "no video track"
+		}
 		// A moov that no longer parses is structure-probe territory
 		// (probe_error), but at decode level it is also a hard failure —
 		// ffmpeg would fail to open it all the same.
