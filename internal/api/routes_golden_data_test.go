@@ -112,6 +112,7 @@ func goldenRoutes() []string {
 		"GET /api/license",
 		"GET /api/merge/pending",
 		"GET /api/merge/status",
+		"GET /api/metrics",
 		"GET /api/notifications/status",
 		"GET /api/offload/objects/{id}",
 		"GET /api/offload/recordings",

@@ -346,6 +346,8 @@ func (h *Handler) Routes() http.Handler {
 		// Multi-user account management (#1323): reads are admin via the RBAC
 		// adminReadPrefixes entry for /api/auth/users; /api/auth/me is
 		// deliberately viewer-readable — every role needs its own identity.
+		// Prometheus scrape endpoint over the shared registry (admin read).
+		r.Get("/api/metrics", h.handlePrometheusMetrics)
 		r.Get("/api/auth/me", h.handleMe)
 		r.Get("/api/auth/users", h.handleListUsers)
 		r.Post("/api/auth/users", h.handleCreateUser)
