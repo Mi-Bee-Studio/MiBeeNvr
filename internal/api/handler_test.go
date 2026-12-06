@@ -1856,6 +1856,95 @@ func TestHandleUpdateCamera_ResponseIncludesYAMLFields(t *testing.T) {
 	}
 }
 
+// TestHandleCamera_AudioInRecordingsRoundTrip guards the edit-form round trip
+// for audio_in_recordings: the value was persisted to YAML but never returned
+// on any response surface, so the edit form repopulated unchecked and the next
+// save silently flipped a stored true back to false. All response surfaces
+// (POST/GET list/GET single/PUT) must carry the stored value.
+func TestHandleCamera_AudioInRecordingsRoundTrip(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestCamHandler(t)
+
+	body := strings.NewReader(`{"name":"AudioCam","protocol":"rtsp","encoding":"h264","url":"rtsp://cam/stream","audio_enabled":true,"audio_in_recordings":true}`)
+	rr := doRequest(t, h.Routes(), "POST", "/api/cameras", body, "", "")
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("setup: expected 201, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var created config.CameraConfig
+	parseJSON(t, rr, &created)
+
+	assertAudioInRecordings := func(surface string, resp map[string]any) {
+		t.Helper()
+		v, ok := resp["audio_in_recordings"]
+		if !ok {
+			t.Fatalf("%s: audio_in_recordings missing from response (round-trip break)", surface)
+		}
+		if b, _ := v.(bool); !b {
+			t.Fatalf("%s: expected audio_in_recordings=true, got %v", surface, v)
+		}
+	}
+
+	// POST response echoes the stored value.
+	var postResp map[string]any
+	rr = doRequest(t, h.Routes(), "GET", "/api/cameras/"+created.ID, nil, "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("get single: expected 200, got %d", rr.Code)
+	}
+	parseJSON(t, rr, &postResp)
+	assertAudioInRecordings("GET single", postResp)
+
+	// GET list carries it too (the edit form reads the list entry).
+	rr = doRequest(t, h.Routes(), "GET", "/api/cameras", nil, "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("get list: expected 200, got %d", rr.Code)
+	}
+	var listResp []map[string]any
+	parseJSON(t, rr, &listResp)
+	for _, row := range listResp {
+		if row["id"] == created.ID {
+			assertAudioInRecordings("GET list", row)
+			break
+		}
+	}
+
+	// PUT with an explicit true (form repopulated from GET) keeps it.
+	rr = doRequest(t, h.Routes(), "PUT", "/api/cameras/"+created.ID,
+		strings.NewReader(`{"name":"AudioCam","audio_enabled":true,"audio_in_recordings":true}`), "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put keep: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var putResp map[string]any
+	parseJSON(t, rr, &putResp)
+	assertAudioInRecordings("PUT keep", putResp)
+
+	// PUT omitting the field (nil = unchanged) must not clear it.
+	rr = doRequest(t, h.Routes(), "PUT", "/api/cameras/"+created.ID,
+		strings.NewReader(`{"name":"AudioCam2"}`), "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put untouched: expected 200, got %d", rr.Code)
+	}
+	rr = doRequest(t, h.Routes(), "GET", "/api/cameras/"+created.ID, nil, "", "")
+	parseJSON(t, rr, &postResp)
+	assertAudioInRecordings("PUT omitted then GET", postResp)
+
+	// Explicit false un-sets it.
+	rr = doRequest(t, h.Routes(), "PUT", "/api/cameras/"+created.ID,
+		strings.NewReader(`{"audio_in_recordings":false}`), "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put clear: expected 200, got %d", rr.Code)
+	}
+	// Fresh map: false + omitempty drops the key from the response body, and
+	// unmarshalling into the reused postResp would merge the stale true back in.
+	var clearedResp map[string]any
+	rr = doRequest(t, h.Routes(), "GET", "/api/cameras/"+created.ID, nil, "", "")
+	parseJSON(t, rr, &clearedResp)
+	if v, ok := clearedResp["audio_in_recordings"]; ok {
+		if b, _ := v.(bool); b {
+			t.Fatalf("expected audio_in_recordings=false after explicit clear, got %v", v)
+		}
+	}
+}
+
 func TestHandleDeleteCamera(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestCamHandler(t)

@@ -85,7 +85,9 @@ export interface Camera {
   /** #637: ""/"single" (default) or "tiered" — continuous sub-stream recording.
    *  Applies on NVR restart. */
   recording_tier?: string;
-  // Xiaomi two-way audio enable flag
+  // Xiaomi two-way audio flag — no backend storage yet, so GET never
+  // returns it and the LiveView talk button stays hidden until the full
+  // chain (config/CRUD/response) is wired.
   two_way_audio_enabled?: boolean;
   // Push/ingest fields (SRT/RTMP cameras)
   stream_key?: string;
@@ -235,6 +237,15 @@ export interface CreateCameraRequest {
   stream_encoding?: string;
   transcoding?: CameraTranscodingConfig;
   channel?: string;
+  // Record audio alongside video. HTTP JPEG sources have no audio source;
+  // the backend force-disables the flag for them on startup.
+  audio_enabled?: boolean;
+  /** Keep the real audio track in recorded segments (default off). */
+  audio_in_recordings?: boolean;
+  /** Sub-stream source URL override (#556). Empty = drop the override. */
+  sub_stream_url?: string;
+  /** ONVIF sub-stream profile token (#556). Empty = drop. */
+  sub_profile_token?: string;
   // Recording gate: false = live-only (no segments written). Omit = record.
   recording_enabled?: boolean | null;
   // Cascade gate: false = hidden from the GB28181 cascade catalog. Omit = exposed.
@@ -265,6 +276,12 @@ export interface CreateCameraRequest {
   // recording_mode 'adaptive'.
   audio_trigger?: CameraAudioTriggerConfig;
   pixgate?: CameraPixgateConfig;
+  /** Dark frame filter (night scenes). Omit = off. */
+  dark_frame_filter_enabled?: boolean;
+  /** Dark frame detection threshold 0-100 (default 15). */
+  dark_frame_threshold?: number;
+  /** Recording schedule (#958): time-range gate. Omit = 24/7. */
+  recording_schedule?: CameraRecordingScheduleConfig;
   // Push/ingest fields (SRT/RTMP)
   stream_key?: string;
   srt_passphrase?: string;
@@ -276,8 +293,6 @@ export interface CreateCameraRequest {
   // self-healable after IP changes, without waiting for async ensureStableID).
   stable_id?: string;
   subnet_hints?: string[];
-  // Xiaomi two-way audio
-  two_way_audio_enabled?: boolean;
   // GB28181 SIP-registered device/channel binding
   gb28181?: {
     device_id: string;
@@ -309,6 +324,17 @@ export interface UpdateCameraRequest {
   stream_encoding?: string;
   transcoding?: CameraTranscodingConfig;
   channel?: string;
+  // Record audio alongside video. HTTP JPEG sources have no audio source;
+  // the backend force-disables the flag for them on startup.
+  audio_enabled?: boolean;
+  /** Keep the real audio track in recorded segments (default off). */
+  audio_in_recordings?: boolean;
+  /** Sub-stream source URL override (#556). Empty = drop the override. */
+  sub_stream_url?: string;
+  /** ONVIF sub-stream profile token (#556). Empty = drop. */
+  sub_profile_token?: string;
+  /** IP self-healing: candidate CIDRs scanned when this camera's IP changes. */
+  subnet_hints?: string[];
   // Recording gate: false = live-only (no segments written). Omit = unchanged.
   recording_enabled?: boolean | null;
   // Cascade gate: false = hidden from the GB28181 cascade catalog. Omit = unchanged.
@@ -339,6 +365,12 @@ export interface UpdateCameraRequest {
   // recording_mode 'adaptive'.
   audio_trigger?: CameraAudioTriggerConfig;
   pixgate?: CameraPixgateConfig;
+  /** Dark frame filter (night scenes). Omit = unchanged. */
+  dark_frame_filter_enabled?: boolean;
+  /** Dark frame detection threshold 0-100 (default 15). */
+  dark_frame_threshold?: number;
+  /** Recording schedule (#958): time-range gate. Omit = unchanged. */
+  recording_schedule?: CameraRecordingScheduleConfig;
   // Push/ingest fields (SRT/RTMP)
   stream_key?: string;
   srt_passphrase?: string;
@@ -346,9 +378,6 @@ export interface UpdateCameraRequest {
   // Push-out relay (replace whole list when set)
   push_targets?: PushTargetConfig[];
   push_retention_days?: number | null;
-  // Xiaomi two-way audio
-  // Xiaomi two-way audio
-  two_way_audio_enabled?: boolean;
   // GB28181 SIP-registered device/channel binding
   gb28181?: {
     device_id: string;
@@ -356,6 +385,15 @@ export interface UpdateCameraRequest {
     manufacturer?: string;
     ptz_type?: number;
   };
+}
+
+export interface CameraRecordingScheduleConfig {
+  time_ranges: Array<{
+    start: string;
+    end: string;
+    /** 0-6 (0 = Sunday); omit = every day. */
+    days_of_week?: number[];
+  }>;
 }
 
 export interface DiscoveredDevice {

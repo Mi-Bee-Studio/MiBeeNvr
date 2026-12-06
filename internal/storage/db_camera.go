@@ -53,6 +53,10 @@ type CameraRow struct {
 	Channel string `json:"channel,omitempty"`
 	// AudioEnabled injected from YAML at API response time
 	AudioEnabled bool `json:"audio_enabled"`
+	// AudioInRecordings injected from YAML at API response time — the edit
+	// form repopulates from this, so without it the checkbox comes back
+	// unchecked and the next save silently clears the stored value.
+	AudioInRecordings bool `json:"audio_in_recordings,omitempty"`
 	// Push/ingest fields injected from YAML at API response time (SRT/RTMP).
 	// Persisted via UpsertCameraIngest (separate from UpsertCamera).
 	StreamKey     string `json:"stream_key,omitempty"`
