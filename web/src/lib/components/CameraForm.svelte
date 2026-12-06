@@ -973,8 +973,10 @@ async function performCameraSave() {
       onCascadeTouched={() => (formCascadeTouched = true)}
     />
 
-    <!-- Time sync (#time-sync): clock status + corrections; ONVIF + existing cameras only -->
-    {#if formProtocol === 'onvif' && editingCamera}
+    <!-- Time sync (#time-sync): clock status + corrections. ONVIF cameras get
+         the full surface; GB cameras get the observation payload (device-managed
+         clock, jump counter — the spec has no platform time control). -->
+    {#if (formProtocol === 'onvif' || formProtocol === 'gb28181') && editingCamera}
       <TimeSyncSection cameraId={editingCamera.id} bind:formAutoTimeSync />
     {/if}
 

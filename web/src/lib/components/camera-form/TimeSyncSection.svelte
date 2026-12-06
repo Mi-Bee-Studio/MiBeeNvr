@@ -74,13 +74,16 @@
     {/if}
   </summary>
   <div class="space-y-2 px-3 pb-3">
-    <div class="flex items-center gap-2">
-      <input id="cam-auto-time-sync" type="checkbox" class="checkbox" bind:checked={formAutoTimeSync} />
-      <label for="cam-auto-time-sync" class="input-label cursor-pointer">
-        {t('cameras.timeSyncAuto')}
-      </label>
-    </div>
-    <p class="text-xs th-text-muted">{t('cameras.timeSyncAutoHint')}</p>
+    {#if !cameraId.startsWith('gb-')}
+      <!-- auto_time_sync is an ONVIF-loop opt-in; GB cameras are not in the loop -->
+      <div class="flex items-center gap-2">
+        <input id="cam-auto-time-sync" type="checkbox" class="checkbox" bind:checked={formAutoTimeSync} />
+        <label for="cam-auto-time-sync" class="input-label cursor-pointer">
+          {t('cameras.timeSyncAuto')}
+        </label>
+      </div>
+      <p class="text-xs th-text-muted">{t('cameras.timeSyncAutoHint')}</p>
+    {/if}
 
     {#if timeStatus}
       {#if timeStatus.gb_camera}
