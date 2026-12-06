@@ -50,7 +50,7 @@ func buildH265SegmentReal(t *testing.T, dir string) string {
 	const w, h = 64, 64
 	var vps, sps, pps []byte
 	var slices [][]byte
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		frame := hevc.Frame{
 			Y:       make([]byte, w*h),
 			Cb:      make([]byte, (w/2)*(h/2)),

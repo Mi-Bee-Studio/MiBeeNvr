@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/gen2brain/h265/hevc"
@@ -16,7 +17,7 @@ func multiFrameH265AUs(t *testing.T, n int) [][][]byte {
 	}
 	w, h := 64, 64
 	aus := make([][][]byte, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		frame := hevc.Frame{
 			Y:       make([]byte, w*h),
 			Cb:      make([]byte, (w/2)*(h/2)),
@@ -84,7 +85,7 @@ func TestH265StreamChecker_CorruptSliceIsDecodeError(t *testing.T) {
 	if err == nil {
 		t.Fatal("structurally corrupted slice decoded without error")
 	}
-	if err == ErrUnsupported {
+	if errors.Is(err, ErrUnsupported) {
 		t.Fatal("corruption must not be classified ErrUnsupported")
 	}
 }
