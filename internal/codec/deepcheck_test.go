@@ -57,9 +57,11 @@ func TestH265StreamChecker_SessionDecodes(t *testing.T) {
 	}
 }
 
-// TestH265StreamChecker_CorruptSliceIsDecodeError flips payload bytes in the
-// second AU's slice — the session must surface a decode failure (not
-// ErrUnsupported, which means "cannot judge").
+// TestH265StreamChecker_CorruptSliceIsDecodeError wipes a payload chunk in
+// the second AU's slice — structural damage (broken slice data / CTU gaps)
+// must surface as a decode failure, not ErrUnsupported ("cannot judge").
+// A single flipped entropy byte is deliberately NOT asserted: CABAC decodes
+// *something* from it and neither this decoder nor ffmpeg -v error flags it.
 func TestH265StreamChecker_CorruptSliceIsDecodeError(t *testing.T) {
 	aus := multiFrameH265AUs(t, 2)
 	chk := NewH265StreamChecker()
@@ -67,16 +69,18 @@ func TestH265StreamChecker_CorruptSliceIsDecodeError(t *testing.T) {
 		t.Fatalf("FeedAU 0: %v", err)
 	}
 	last := len(aus[1]) - 1
-	if len(aus[1][last]) < 5 {
-		t.Fatalf("slice NAL too short to corrupt")
+	if len(aus[1][last]) < 72 {
+		t.Fatalf("slice NAL too short to corrupt (%d bytes)", len(aus[1][last]))
 	}
 	au := make([][]byte, len(aus[1]))
 	copy(au, aus[1])
 	au[last] = append([]byte{}, aus[1][last]...)
-	au[last][3] ^= 0xFF
+	for i := 8; i < 72; i++ {
+		au[last][i] = 0x00
+	}
 	err := chk.FeedAU(au)
 	if err == nil {
-		t.Fatal("corrupted slice decoded without error")
+		t.Fatal("structurally corrupted slice decoded without error")
 	}
 	if err == ErrUnsupported {
 		t.Fatal("corruption must not be classified ErrUnsupported")
