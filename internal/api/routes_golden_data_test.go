@@ -38,6 +38,7 @@ func goldenRoutes() []string {
 		"GET /api/archives/cleanup-status",
 		"GET /api/archives/{id}/recordings",
 		"GET /api/audit",
+		"GET /api/metrics",
 		"GET /api/audit/export.csv",
 		"GET /api/auth/gateway-session",
 		"GET /api/auth/me",
