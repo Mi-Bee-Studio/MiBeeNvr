@@ -19,6 +19,7 @@ func RoleAtLeast(have, need string) bool {
 // audit history, configuration, backups, remote-access state or licensing, so a
 // viewer must not read them even though they are GETs (#1223).
 var adminReadPrefixes = []string{
+	"/api/metrics",
 	"/api/audit",
 	"/api/settings",
 	"/api/backups",
