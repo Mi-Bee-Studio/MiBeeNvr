@@ -60,10 +60,12 @@ func (f *fakeISAPIDevice) handler() http.Handler {
 }
 
 func TestISAPITimeHardening_CorrectsAndPointsNTP(t *testing.T) {
-	// Device clock an hour behind ( drifted between sparse NTP syncs — the
-	// field failure this exists for).
+	// Device clock an hour behind (drifted between sparse NTP syncs — the
+	// field failure this exists for). The wall clock MUST be built in the
+	// zone the doc claims (+08:00): formatting a UTC runner's wall clock
+	// with a hardcoded "+08:00" suffix silently shifts the fake 8h.
 	dev := &fakeISAPIDevice{
-		timeDoc: timeDocXML("+08:00", time.Now().Add(-time.Hour)),
+		timeDoc: timeDocXML("+08:00", time.Now().In(time.FixedZone("CST", 8*3600)).Add(-time.Hour)),
 		ntpDoc:  ntpDocXML("pool.ntp.example"),
 	}
 	ts := httptest.NewServer(dev.handler())
@@ -99,7 +101,7 @@ func TestISAPITimeHardening_CorrectsAndPointsNTP(t *testing.T) {
 
 func TestISAPITimeHardening_InSyncSkipsWrite(t *testing.T) {
 	dev := &fakeISAPIDevice{
-		timeDoc: timeDocXML("+08:00", time.Now().Add(300*time.Millisecond)),
+		timeDoc: timeDocXML("+08:00", time.Now().In(time.FixedZone("CST", 8*3600)).Add(300*time.Millisecond)),
 		ntpDoc:  ntpDocXML("pool.ntp.example"),
 	}
 	ts := httptest.NewServer(dev.handler())
