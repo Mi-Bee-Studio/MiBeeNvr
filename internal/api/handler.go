@@ -324,6 +324,7 @@ func (h *Handler) Close() {
 // Routes returns a chi.Router with all routes registered.
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Use(middleware.NoStoreAPIHeaders)
 
 	// Public routes (rate-limited health/readyz/capabilities/events)
 	h.registerPublicRoutes(r)
