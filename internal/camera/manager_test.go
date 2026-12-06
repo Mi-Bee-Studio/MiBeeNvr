@@ -168,6 +168,40 @@ func TestStart_HTTPJPEGRecorderCreated(t *testing.T) {
 	assert.True(t, hasJPEG, "should have http_jpeg recorder")
 }
 
+func TestStart_SkipsArchivedResidualInConfig(t *testing.T) {
+	// Gitea #70: ArchiveCamera normally removes the yaml entry too, but if
+	// that removal ever fails midway the residual entry would re-dial on
+	// every boot. Start() must skip DB-archived rows (and must not let the
+	// boot-time upsert resurrect them).
+	cfg := &config.Config{
+		Storage: config.StorageConfig{
+			SegmentDuration: "1m",
+		},
+		Cameras: []config.CameraConfig{
+			{ID: "cam-live", Protocol: "http", Encoding: "jpeg"},
+			{ID: "cam-archived", Protocol: "http", Encoding: "jpeg"},
+		},
+	}
+	mgr, _, db, _ := newTestManagerWithCfg(t, cfg)
+
+	ctx := context.Background()
+	require.NoError(t, db.UpsertCamera(ctx, "cam-archived", "old-name", "http", "jpeg", "rtsp://127.0.0.1:1/none", "", "", "", "", "", ""))
+	require.NoError(t, db.ArchiveCameraDB(ctx, "cam-archived"))
+
+	require.NoError(t, mgr.Start(ctx))
+
+	assert.Equal(t, 1, mgr.RecorderCount())
+	statuses := mgr.Status()
+	assert.Contains(t, statuses, "cam-live")
+	assert.NotContains(t, statuses, "cam-archived", "archived residual must not dial")
+
+	// The archived row must stay archived after boot (no resurrection).
+	archivedRows, err := db.ListArchivedCameras(ctx)
+	require.NoError(t, err)
+	require.Len(t, archivedRows, 1)
+	assert.Equal(t, "cam-archived", archivedRows[0].ID)
+}
+
 func TestStart_InvalidSegmentDuration(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := &config.Config{
