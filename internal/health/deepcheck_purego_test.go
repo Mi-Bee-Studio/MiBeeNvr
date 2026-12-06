@@ -301,3 +301,29 @@ func TestRecordingAuditor_DeepCheckPureGoWithoutFFmpeg(t *testing.T) {
 	require.Eventually(t, func() bool { return deepCheckResult(t, m, "ok") }, 3*time.Second, 20*time.Millisecond,
 		"pure-Go engine must deep-check without any external binary")
 }
+
+// TestDeepCheckPureGo_AudioOnlyIsUnsupported: audio-only GB channels (pickup
+// over GB28181) produce segments with no video track — the deep check must
+// score them unsupported (nothing to decode), not decode_error (2026-12-06
+// field case).
+func TestDeepCheckPureGo_AudioOnlyIsUnsupported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audio_only.mp4")
+	m := muxer.NewMP4Muxer(path)
+	trackID, err := m.AddAudioTrack("g711", []byte{1, 0x00, 0x00, 0x1F, 0x40})
+	if err != nil {
+		t.Fatalf("add audio track: %v", err)
+	}
+	for i := range 3 {
+		if err := m.WriteSample(trackID, []byte{0xD5, 0x2C, 0x45, 0x7F}, time.Duration(i)*20*time.Millisecond, 20*time.Millisecond); err != nil {
+			t.Fatalf("write sample %d: %v", i, err)
+		}
+	}
+	if err := m.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	res, detail := deepCheckPureGo(context.Background(), path)
+	if res != "unsupported" {
+		t.Fatalf("result = %q detail=%q, want unsupported", res, detail)
+	}
+}
