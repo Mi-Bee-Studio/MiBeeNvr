@@ -54,9 +54,35 @@ func (cm *CameraManager) Start(ctx context.Context) error {
 	// Periodic exporter of hub per-consumer atomics to Prometheus (#469).
 	cm.startHubStatsFlusher()
 
+	// Boot defense against archived-but-still-configured residuals (Gitea #70,
+	// same lineage as the cascade-side #546 fix): ArchiveCamera removes the
+	// yaml entry and marks the DB row archived; if the yaml removal ever fails
+	// midway, a residual entry would re-dial its address on every boot and
+	// feed the health engine fake anomalies. Skip DB-archived rows here.
+	// Fail-open: if the lookup errors, start everything as before.
+	archived := make(map[string]bool)
+	if cm.db != nil {
+		rows, err := cm.db.ListArchivedCameras(ctx)
+		if err != nil {
+			logger.Warn("camera manager: archived lookup failed — starting all configured cameras", "error", err)
+		} else {
+			for _, row := range rows {
+				archived[row.ID] = true
+			}
+		}
+	}
+	cams := make([]config.CameraConfig, 0, len(cm.cfg.Cameras))
+	for _, cam := range cm.cfg.Cameras {
+		if archived[cam.ID] {
+			logger.Warn("camera manager: skipping camera archived in DB but still present in config — remove the yaml entry to silence", "camera_id", cam.ID)
+			continue
+		}
+		cams = append(cams, cam)
+	}
+
 	// DB upserts stay serial: they are quick, and ordered writes keep the
 	// boot log legible. Only the slow network bring-up fans out (#48).
-	for _, cam := range cm.cfg.Cameras {
+	for _, cam := range cams {
 		if err := cm.db.UpsertCamera(ctx, cam.ID, cam.Name, string(cam.Protocol), cam.Encoding, cam.URL, cam.Username, cam.Password, cam.ONVIFEndpoint, cam.ProfileToken, cam.StreamEncoding, cam.StableID); err != nil {
 			logger.Error("failed to insert camera record", "camera_id", cam.ID, "error", err)
 		} else {
@@ -64,20 +90,20 @@ func (cm *CameraManager) Start(ctx context.Context) error {
 		}
 	}
 
-	jobs := make([]func(), 0, len(cm.cfg.Cameras))
-	for _, cam := range cm.cfg.Cameras {
+	jobs := make([]func(), 0, len(cams))
+	for _, cam := range cams {
 		jobs = append(jobs, func() { cm.bringUpCamera(ctx, cam) })
 	}
 	runBounded(startupBringupConcurrency, jobs)
 
 	// Camera-side ONVIF motion subscriptions (#711): async like the relay
 	// replay below — Subscribe dials the camera and must not delay boot.
-	for _, cam := range cm.cfg.Cameras {
+	for _, cam := range cams {
 		c := cam
 		go cm.EnsureMotionSubscription(ctx, c)
 	}
 	// Start recording schedule monitors for cameras with a recording_schedule configured.
-	for _, cam := range cm.cfg.Cameras {
+	for _, cam := range cams {
 		if cam.RecordingSchedule != nil && len(cam.RecordingSchedule.TimeRanges) > 0 {
 			cm.startRecordingScheduleMonitor(ctx, cam.ID)
 		}
@@ -88,7 +114,7 @@ func (cm *CameraManager) Start(ctx context.Context) error {
 	// (push-status returns [] and no "relay target started" is ever logged).
 	// Run in a goroutine per camera so Start isn't blocked on relay-engine init.
 	if cm.relayMgr != nil {
-		for _, cam := range cm.cfg.Cameras {
+		for _, cam := range cams {
 			if len(cam.PushTargets) == 0 {
 				continue
 			}
