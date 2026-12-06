@@ -2536,5 +2536,9 @@
   "backup.confirmTitle": "确认恢复备份",
   "backup.confirmMessage": "将使用 {name} 覆盖当前系统数据（数据库与配置），恢复在重启后生效。确定继续？",
   "common.save": "保存",
-  "common.delete": "删除"
+  "common.delete": "删除",
+  "cameras.timeSyncGBTitle": "GB 相机——设备自管时间",
+  "cameras.timeSyncGBHint": "GB/T 28181 没有平台校时命令，相机时钟由设备自身 NTP 管理；建议在设备侧把 NTP 指向 NVR，或经零接触纳管自动配置。",
+  "cameras.timeSyncGBJumps": "已观测 RTP 时钟跳变：{n} 次（本进程内）",
+  "cameras.timeSyncGBJumpsHigh": "跳变频繁——该设备时钟有问题，建议检查设备 NTP/时钟源。"
 }

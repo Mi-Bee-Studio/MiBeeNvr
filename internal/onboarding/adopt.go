@@ -43,6 +43,10 @@ type AdoptRequest struct {
 	// StaticIP overrides the config static target in static mode.
 	StaticIP  string `json:"static_ip,omitempty"`
 	PrefixLen int    `json:"prefix_len,omitempty"`
+	// TimeHarden opts out of the post-adoption ISAPI time hardening (one-shot
+	// clock write + NTP pointing). Default true — the camera must not spend
+	// its first days on a drifted RTC.
+	TimeHarden *bool `json:"time_harden,omitempty"`
 }
 
 // AdoptResult reports what the flow did.
@@ -51,6 +55,10 @@ type AdoptResult struct {
 	NewIP        string `json:"new_ip"`
 	CameraID     string `json:"camera_id"`
 	RebootNeeded bool   `json:"reboot_needed"`
+	// TimeHarden is the post-adoption ISAPI time result (nil = not attempted,
+	// e.g. opted out). Failures live in its Detail — adoption already
+	// succeeded and is never rolled back over time-hardening trouble.
+	TimeHarden *TimeHardenOutcome `json:"time_harden,omitempty"`
 }
 
 // adopt budget bounds: the DHCP rediscovery sweep dominates.
@@ -212,7 +220,33 @@ func (m *Manager) Adopt(ctx context.Context, req AdoptRequest) (*AdoptResult, er
 		return nil, fmt.Errorf("adopt: enroll: %w", err)
 	}
 
-	return &AdoptResult{Serial: serial, NewIP: newIP, CameraID: cameraID, RebootNeeded: reboot}, nil
+	res := &AdoptResult{Serial: serial, NewIP: newIP, CameraID: cameraID, RebootNeeded: reboot}
+	res.TimeHarden = m.hardenTime(ctx, cfg, req, newIP)
+	return res, nil
+}
+
+// hardenTime runs the post-adoption ISAPI time hardening (one-shot clock
+// write + NTP pointing at the NVR's SNTP server). Non-fatal by contract:
+// every failure path logs and returns a Detail outcome instead of an error —
+// the camera is already enrolled and recording.
+func (m *Manager) hardenTime(ctx context.Context, cfg *config.Config, req AdoptRequest, newIP string) *TimeHardenOutcome {
+	if req.TimeHarden != nil && !*req.TimeHarden {
+		return nil
+	}
+	if !cfg.TimeSync.SNTP.EnabledOrDefault() && cfg.TimeSync.SNTP.Advertise == "" {
+		// SNTP server off AND no advertise address: the NTP leg has no target;
+		// the one-shot write alone is still worth doing.
+		logger.Debug("adopt: time hardening without SNTP server — one-shot write only")
+	}
+	ntpServer := resolveSNTPAdvertise(cfg.TimeSync.SNTP.Advertise, newIP)
+
+	hctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out := isapiTimeHardening(hctx, net.JoinHostPort(newIP, "80"), req.Username, req.Password, ntpServer)
+	logger.Info("adopt: time hardening done",
+		"ip", newIP, "corrected", out.TimeCorrected, "skew_s", out.SkewSeconds,
+		"ntp", out.NTPConfigured, "ntp_server", out.NTPServer, "detail", out.Detail)
+	return &out
 }
 
 // findAdoptedCamera locates the camera after the network change: static

@@ -40,6 +40,8 @@ func (f *fakeTimeSync) PointCameraAtNTP(ctx context.Context, id, server string) 
 	return server, f.ntpE
 }
 
+func (f *fakeTimeSync) SNTPEnabled() bool { return true }
+
 // newTimeSyncHandler builds a handler with one pre-seeded ONVIF camera
 // ("cam-1") plus the fake time-sync service. No recorder starts — the camera
 // exists only in config/DB.
