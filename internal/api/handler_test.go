@@ -3191,3 +3191,15 @@ func TestHandleCreateCamera_ValidURLs(t *testing.T) {
 		})
 	}
 }
+
+// The no-store middleware must stay mounted on the shared router: without it
+// the browser HTTP cache heuristically retains list responses (the list ETag
+// does not cover config fields) and edited values "revert" on reopen.
+func TestRoutesAPINoStore(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestCamHandler(t)
+	rr := doRequest(t, h.Routes(), "GET", "/api/health", nil, "", "")
+	if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("GET /api/health Cache-Control = %q, want no-store", got)
+	}
+}
