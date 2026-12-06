@@ -193,3 +193,47 @@ func TestGatewayMiddlewareViaGatewayMarker(t *testing.T) {
 		t.Fatalf("WSOriginAllowed() = true on TCP-listener path without identity/marker, want false")
 	}
 }
+
+// Regression for #1335: the gateway-admin branch passed the request through
+// without stampIdentity, so RBACMiddleware saw an empty role and rejected
+// every gateway-authenticated request with 403.
+func TestGatewayAdminPassesRBAC(t *testing.T) {
+	t.Helper()
+	hash, err := HashPassword("test-password-1")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	authMW, _ := NewAuthMiddleware(AuthProvider{
+		GetUsername: func() string { return "admin" },
+		GetHash:     func() string { return hash },
+	}, "", AuthRateLimitConfig{})
+
+	var gotIdentity Identity
+	h := authMW(RBACMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotIdentity, _ = IdentityFrom(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})))
+
+	cases := []struct {
+		name, method, path string
+	}{
+		{"gateway admin reads viewer surface", http.MethodGet, "/api/cameras"},
+		{"gateway admin reads admin surface", http.MethodGet, "/api/settings"},
+		{"gateway admin writes", http.MethodPost, "/api/cameras/x/start"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req = req.WithContext(context.WithValue(req.Context(), gatewayContextKey{},
+				&GatewayIdentity{Username: "nas-admin", Admin: true}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if gotIdentity.Username != "gateway:nas-admin" || gotIdentity.Role != "admin" {
+				t.Fatalf("identity = %+v, want gateway:nas-admin/admin", gotIdentity)
+			}
+		})
+	}
+}

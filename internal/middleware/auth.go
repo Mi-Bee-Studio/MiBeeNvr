@@ -268,7 +268,13 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 							return
 						}
 						recordAuthAttempt("success")
-						next.ServeHTTP(w, r.WithContext(WithViewer(r.Context(), sess)))
+						// RBAC (#1223) needs a role on the context; surface and
+						// camera scope are already enforced above, so stamping
+						// the viewer role only unlocks the read matrix — it
+						// cannot widen what this session may touch. Without the
+						// stamp every shared-view request failed with 403.
+						vr := r.WithContext(WithViewer(r.Context(), sess))
+						next.ServeHTTP(w, stampIdentity(vr, "share:"+sess.AccountID, "viewer"))
 						return
 					}
 				}
@@ -283,7 +289,11 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 			// fall through to the normal auth path (rejected by default).
 			if gi := GatewayIdentityFromContext(r.Context()); gi != nil && gi.Admin {
 				recordAuthAttempt("success")
-				next.ServeHTTP(w, r)
+				// The identity must be stamped: RBAC reads the role from the
+				// request context, and an unstamped request carries no role,
+				// so every gateway-authenticated request was rejected with 403
+				// (#1335). Same contract as the API-key branch above.
+				next.ServeHTTP(w, stampIdentity(r, "gateway:"+gi.Username, "admin"))
 				return
 			}
 
