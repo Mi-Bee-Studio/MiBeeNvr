@@ -24,6 +24,9 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
 )
 
+// cloudResponseCap bounds Xiaomi cloud HTTP responses (peer-controlled size).
+const cloudResponseCap = 2 << 20
+
 var cloudLogger = slogx.Component("xiaomi-cloud")
 
 // pendingClouds stores Cloud objects that are awaiting captcha/verify continuation.
@@ -673,9 +676,13 @@ func (c *Cloud) Request(baseURL, apiURL, params string, headers map[string]strin
 		return nil, errors.New(res.Status)
 	}
 
-	body, err := io.ReadAll(res.Body)
+	// Bounded read: the response size is peer-controlled (login service).
+	body, err := io.ReadAll(io.LimitReader(res.Body, cloudResponseCap+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > cloudResponseCap {
+		return nil, fmt.Errorf("login response exceeds %d bytes", cloudResponseCap)
 	}
 
 	ciphertext, err := base64.StdEncoding.DecodeString(string(body))
@@ -711,9 +718,13 @@ func (c *Cloud) getCaptcha(captchaURL string) error {
 	}
 	defer res.Body.Close()
 
-	body, err := io.ReadAll(res.Body)
+	// Bounded read: the response size is peer-controlled (captcha endpoint).
+	body, err := io.ReadAll(io.LimitReader(res.Body, cloudResponseCap+1))
 	if err != nil {
 		return err
+	}
+	if len(body) > cloudResponseCap {
+		return fmt.Errorf("captcha response exceeds %d bytes", cloudResponseCap)
 	}
 
 	c.auth["ick"] = findCookie(res, "ick")
