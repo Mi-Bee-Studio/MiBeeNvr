@@ -306,8 +306,12 @@ func main() {
 	var tlsSrv *http.Server
 	if strings.TrimSpace(cfg.Server.TLSListen) != "" {
 		tlsSrv = &http.Server{
-			Addr:    cfg.Server.TLSListen,
-			Handler: httpSrv.Handler,
+			Addr:              cfg.Server.TLSListen,
+			Handler:           httpSrv.Handler,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			// WriteTimeout intentionally not set (SSE / streaming), matching
+			// the plaintext server.
 		}
 		tlsSrv.RegisterOnShutdown(api.CloseStreams)
 		go func() {

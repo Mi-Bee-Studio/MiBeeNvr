@@ -20,6 +20,10 @@ import (
 
 var snapshotCapturerLogger = slogx.Component("snapshot-capturer")
 
+// snapshotResponseCap bounds one camera snapshot response (peer-controlled
+// size); aligned with snapshot.snapshotBodyCap.
+const snapshotResponseCap = 8 << 20
+
 // SnapshotCapturerConfig holds configuration for the HTTP snapshot capturer.
 type SnapshotCapturerConfig struct {
 	CameraID    string
@@ -344,8 +348,14 @@ func (r *SnapshotCapturer) fetchSnapshot(ctx context.Context) ([]byte, error) {
 			continue
 		}
 
-		data, err := io.ReadAll(resp.Body)
+		// Cap the body: the response size is fully peer-controlled, and an
+		// abnormal camera must not be able to OOM the NVR (mirrors
+		// snapshot.snapshotBodyCap).
+		data, err := io.ReadAll(io.LimitReader(resp.Body, snapshotResponseCap+1))
 		resp.Body.Close()
+		if err == nil && len(data) > snapshotResponseCap {
+			err = fmt.Errorf("snapshot response exceeds %d bytes", snapshotResponseCap)
+		}
 		if err != nil {
 			lastErr = fmt.Errorf("read body: %w", err)
 			continue
