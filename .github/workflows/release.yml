@@ -127,7 +127,12 @@ jobs:
           set -euo pipefail
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           PKGVER="${GITHUB_REF_NAME#v}"
-          PKGVER="${PKGVER//-/~}"
+          # ${var//-/~} tilde-expands the ~ REPLACEMENT (to $HOME — bit for real
+          # on v0.16.2-preview.1: PKGVER became 0.16.2//home/runnerpreview.1 and
+          # the sed below died on the stray delimiter). Route the literal through
+          # a quoted variable; tilde expansion does not touch assigned values.
+          DASH_TO_TILDE='~'
+          PKGVER="${PKGVER//-/${DASH_TO_TILDE}}"
           mkdir -p pkgstage
           for ARCH in amd64 arm64; do
             cp "mibee-nvr-${ARCH}" pkgstage/mibee-nvr
