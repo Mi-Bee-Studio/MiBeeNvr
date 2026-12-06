@@ -8,12 +8,16 @@ package health
 //     sequential I/O) on every (rate-spaced) segment →
 //     nvr_recording_audit_total{camera,result}. Catches zero-duration and
 //     unparseable moov.
-//  2. Decode-level DEEP CHECK (ffmpeg -v error … -f null -) at most once per
-//     deepCheckInterval per camera → nvr_recording_deepcheck_total{camera,result}.
-//     Catches reference-chain corruption (missing/duplicate POC, broken
-//     slices) that structure probing cannot see — found in the wild by manual
-//     ffmpeg sampling (#488), automated here (#489). FFmpeg is OPTIONAL:
-//     with no binary configured the deep check is silently disabled.
+//  2. Decode-level DEEP CHECK at most once per deepCheckInterval per camera →
+//     nvr_recording_deepcheck_total{camera,result}. Catches reference-chain
+//     corruption (missing/duplicate POC, broken slices) that structure
+//     probing cannot see — found in the wild by manual ffmpeg sampling
+//     (#488), automated here (#489). Engine priority: the in-process pure-Go
+//     decoders run first (deepcheck_purego.go — full-chain H.265, keyframes
+//     for H.264, #72 terminal line); ffmpeg (`-v error -f null -`) remains
+//     the fallback for streams they reject. FFmpeg is OPTIONAL: with no
+//     binary configured, H.265 segments still deep-check, the unsupported
+//     remainder scores "unsupported".
 //
 // Resource discipline (design baseline A53/1GB): the auditor NEVER competes
 // with recording writes for the disk. Probes are serialized on one goroutine,
@@ -75,10 +79,14 @@ type RecordingAuditor struct {
 	started atomic.Bool // set before the run goroutine exists
 	stopped atomic.Bool // Stop() was called — Start becomes a no-op
 
-	// ffmpegPath enables the decode-level deep check when non-empty. The
+	// ffmpegPath enables the FFmpeg deep-check FALLBACK when non-empty. The
 	// caller (register.go) resolves the configured path or a PATH fallback —
 	// the auditor itself never probes the environment, keeping tests hermetic.
 	ffmpegPath string
+	// pureGoDeepCheck runs the in-process deep-check engine first (full-chain
+	// H.265 decode, keyframes for H.264 — see deepcheck_purego.go). FFmpeg
+	// (when configured) only sees what the pure-Go decoders reject.
+	pureGoDeepCheck bool
 	// baseCancel cancels in-flight deep checks on Stop.
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -95,10 +103,17 @@ type RecordingAuditor struct {
 // Option configures a RecordingAuditor.
 type Option func(*RecordingAuditor)
 
-// WithFFmpegPath enables the decode-level deep check using the given binary
-// (resolved by the caller; empty = deep check disabled).
+// WithFFmpegPath enables the FFmpeg deep-check fallback using the given
+// binary (resolved by the caller). With the pure-Go engine on (default),
+// empty only disables the fallback — the deep check itself stays active.
 func WithFFmpegPath(path string) Option {
 	return func(a *RecordingAuditor) { a.ffmpegPath = path }
+}
+
+// WithPureGoDeepCheck toggles the in-process deep-check engine (default on).
+// Embeddings and tests that want the legacy ffmpeg-only behavior pass false.
+func WithPureGoDeepCheck(enabled bool) Option {
+	return func(a *RecordingAuditor) { a.pureGoDeepCheck = enabled }
 }
 
 // NewRecordingAuditor creates an auditor. Nil bus or nil metrics disables it
@@ -117,6 +132,7 @@ func NewRecordingAuditor(bus *event.EventBus, m *metrics.Metrics, opts ...Option
 	}
 	a.baseCtx, a.baseCancel = context.WithCancel(context.Background())
 	a.deepCheckNow = a.runFFmpegDeepCheck
+	a.pureGoDeepCheck = true
 	for _, opt := range opts {
 		opt(a)
 	}
@@ -211,8 +227,10 @@ func (a *RecordingAuditor) run() {
 // probe — deep checks therefore serialize with everything else and never add
 // a second IO/CPU consumer.
 func (a *RecordingAuditor) maybeDeepCheck(seg event.SegmentCompleted) {
-	if a.ffmpegPath == "" || a.deepCheckNow == nil {
-		return // deep check disabled (no ffmpeg)
+	// Disabled only when BOTH engines are unavailable: the pure-Go engine
+	// needs nothing, the FFmpeg fallback needs its binary.
+	if !a.pureGoDeepCheck && (a.ffmpegPath == "" || a.deepCheckNow == nil) {
+		return // deep check disabled (no engine)
 	}
 	if last, ok := a.lastDeepCheck[seg.CameraID]; ok && time.Since(last) < deepCheckInterval {
 		return
@@ -232,6 +250,42 @@ func (a *RecordingAuditor) maybeDeepCheck(seg event.SegmentCompleted) {
 
 	ctx, cancel := context.WithTimeout(a.baseCtx, deepCheckTimeout)
 	defer cancel()
+
+	// In-process engine first: full-chain decode for H.265, keyframes for
+	// H.264 — no external binary on the hot path. FFmpeg (when configured)
+	// only sees the streams the pure-Go decoders reject.
+	if a.pureGoDeepCheck {
+		res, detail := deepCheckPureGo(ctx, seg.FilePath)
+		switch res {
+		case "":
+			return // ctx canceled (shutdown/timeout) — never scored
+		case "vanished":
+			a.metrics.IncRecordingDeepCheck(seg.CameraID, "vanished")
+			slog.Debug("recording deep check skipped: source file already consumed",
+				"camera_id", seg.CameraID, "file", seg.FilePath)
+			return
+		case "ok":
+			a.metrics.IncRecordingDeepCheck(seg.CameraID, "ok")
+			return
+		case "decode_error":
+			a.metrics.IncRecordingDeepCheck(seg.CameraID, "decode_error")
+			slog.Warn("recording deep check found decode errors",
+				"camera_id", seg.CameraID, "file", seg.FilePath, "stderr", firstLine(detail))
+			return
+		case "unsupported":
+			if a.ffmpegPath == "" {
+				a.metrics.IncRecordingDeepCheck(seg.CameraID, "unsupported")
+				slog.Debug("recording deep check: stream outside pure-Go coverage (no ffmpeg fallback)",
+					"camera_id", seg.CameraID, "file", seg.FilePath, "detail", detail)
+				return
+			}
+			slog.Debug("recording deep check: pure-Go unsupported — falling back to ffmpeg",
+				"camera_id", seg.CameraID, "file", seg.FilePath, "detail", detail)
+		}
+	}
+	if a.deepCheckNow == nil {
+		return
+	}
 	stderr, err := a.deepCheckNow(ctx, seg.FilePath)
 	switch {
 	case ctx.Err() != nil:

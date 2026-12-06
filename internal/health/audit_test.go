@@ -130,7 +130,7 @@ func deepCheckMetricSum(t *testing.T, m *metrics.Metrics) float64 {
 func TestRecordingAuditor_DeepCheckOK(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	// Inject a fake decoder: clean exit, no stderr.
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) { return "", nil }
@@ -151,7 +151,7 @@ func TestRecordingAuditor_DeepCheckOK(t *testing.T) {
 func TestRecordingAuditor_DeepCheckDecodeError(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	// Two failure shapes on two cameras (avoids resetting lastDeepCheck from
 	// the test goroutine, which would race the run loop): camera A's decoder
@@ -204,7 +204,7 @@ func newValidMP4Path(t *testing.T, name string) string {
 func TestRecordingAuditor_DeepCheckRateLimited(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	runs := 0
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) {
@@ -228,10 +228,13 @@ func TestRecordingAuditor_DeepCheckRateLimited(t *testing.T) {
 	require.Equal(t, 1, runs, "deep check must run at most once per deepCheckInterval per camera")
 }
 
-func TestRecordingAuditor_DeepCheckDisabledWithoutFFmpeg(t *testing.T) {
+func TestRecordingAuditor_DeepCheckDisabledLegacyOptOut(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m) // no WithFFmpegPath → disabled
+	// Legacy opt-out: WithPureGoDeepCheck(false) + no ffmpeg = fully disabled
+	// (pre-#72 semantics; without the opt-out the pure-Go engine deep-checks
+	// H.264/H.265 with no binary at all — see DeepCheckPureGoWithoutFFmpeg).
+	a := NewRecordingAuditor(bus, m, WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	require.NoError(t, a.Start(context.Background()))
 	t.Cleanup(func() { _ = a.Stop() })
@@ -245,7 +248,7 @@ func TestRecordingAuditor_DeepCheckDisabledWithoutFFmpeg(t *testing.T) {
 	require.NoError(t, err)
 	for _, f := range families {
 		require.NotEqual(t, "nvr_recording_deepcheck_total", f.GetName(),
-			"deep check must not emit metrics when ffmpeg is not configured")
+			"deep check must not emit metrics when both engines are unavailable")
 	}
 }
 
@@ -305,7 +308,7 @@ func auditResult(t *testing.T, m *metrics.Metrics, result string) bool {
 func TestRecordingAuditor_DeepCheckVanishedBeforeDecode(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	ran := false
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) {
@@ -332,7 +335,7 @@ func TestRecordingAuditor_DeepCheckVanishedBeforeDecode(t *testing.T) {
 func TestRecordingAuditor_DeepCheckVanishedStderr(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) {
 		return "/x/y.mp4: Error opening input: No such file or directory", errors.New("exit status 1")
@@ -358,7 +361,7 @@ func TestRecordingAuditor_DeepCheckVanishedStderr(t *testing.T) {
 func TestRecordingAuditor_DeepCheckBenignDTSIsOK(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) {
 		return "[null @ 0x1] non monotonically increasing dts\n" +
@@ -384,7 +387,7 @@ func TestRecordingAuditor_DeepCheckBenignDTSIsOK(t *testing.T) {
 func TestRecordingAuditor_DeepCheckRealErrorsSurviveFilter(t *testing.T) {
 	bus := event.NewEventBus(16)
 	m := metrics.NewMetrics()
-	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"))
+	a := NewRecordingAuditor(bus, m, WithFFmpegPath("/usr/bin/ffmpeg"), WithPureGoDeepCheck(false))
 	require.NotNil(t, a)
 	a.deepCheckNow = func(_ context.Context, _ string) (string, error) {
 		return "[null @ 0x1] non monotonically increasing dts\n" +
