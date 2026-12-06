@@ -106,3 +106,55 @@ func TestViewerStoreLifecycle(t *testing.T) {
 		t.Fatal("unknown token must fail")
 	}
 }
+
+// Regression: the viewer branch never stamped an identity, so RBACMiddleware
+// saw an empty role and rejected every shared-view request with 403 once RBAC
+// shipped (#1223). The allowlisted read surface must pass RBAC with the viewer
+// role, and the stamped identity must reach the audit trail.
+func TestViewerSessionPassesRBAC(t *testing.T) {
+	sess := &viewer.Session{AccountID: "bob", ExpiresAt: time.Now().Add(time.Hour)}
+	mw, _ := NewAuthMiddleware(AuthProvider{
+		GetUsername: func() string { return "admin" },
+		GetHash:     func() string { return "$2a$10$N9qo8uLOickgx2ZMRZoMye" },
+		VerifyViewer: func(token string) (*viewer.Session, bool) {
+			return sess, true
+		},
+	}, "", AuthRateLimitConfig{})
+
+	cases := []struct {
+		name, method, path string
+		want               int
+	}{
+		{"viewer-surface read passes", http.MethodGet, "/api/cameras/cam-1", 200},
+		{"viewer api read passes", http.MethodGet, "/api/viewer/cameras", 200},
+		{"settings read still denied at auth layer", http.MethodGet, "/api/settings", 403},
+		{"write still denied at auth layer", http.MethodPost, "/api/cameras/cam-1/ptz", 403},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotIdentity Identity
+			var gotViewer *viewer.Session
+			h := mw(RBACMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotIdentity, _ = IdentityFrom(r.Context())
+				gotViewer = ViewerFromContext(r.Context())
+				w.WriteHeader(http.StatusOK)
+			})))
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Authorization", "Bearer "+viewer.TokenPrefix+"abc")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			if gotIdentity.Username != "share:bob" || gotIdentity.Role != "viewer" {
+				t.Fatalf("identity = %+v, want share:bob/viewer", gotIdentity)
+			}
+			if gotViewer == nil {
+				t.Fatalf("viewer session missing from context")
+			}
+		})
+	}
+}
