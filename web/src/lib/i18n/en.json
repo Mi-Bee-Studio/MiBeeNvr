@@ -376,7 +376,6 @@
   "cameras.tutkInterceptMessage": "The camera '{name}' uses a transport protocol MiBee NVR may not fully support. It can be added but may not record.",
   "cameras.tutkInterceptTitle": "Unknown compatibility camera detected",
   "cameras.tutkToastTitle": "Camera compatibility unknown",
-  "cameras.twoWayAudioEnabled": "Two-way audio",
   "cameras.url": "URL",
   "cameras.urlRequired": "URL is required",
   "cameras.username": "Username",

@@ -364,7 +364,6 @@
   "cameras.tutkInterceptMessage": "摄像头 '{name}' 使用的传输协议 MiBee NVR 可能无法完整支持，可以添加但可能无法录像。",
   "cameras.tutkInterceptTitle": "检测到兼容性未知的摄像头",
   "cameras.tutkToastTitle": "摄像头兼容性未知",
-  "cameras.twoWayAudioEnabled": "双向语音",
   "cameras.url": "URL",
   "cameras.urlRequired": "URL 为必填项",
   "cameras.username": "用户名",

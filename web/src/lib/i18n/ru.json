@@ -376,7 +376,6 @@
   "cameras.tutkInterceptMessage": "Камера '{name}' использует транспортный протокол, который MiBee NVR может не полностью поддерживать. Её можно добавить, но запись может не работать.",
   "cameras.tutkInterceptTitle": "Обнаружена камера с неизвестной совместимостью",
   "cameras.tutkToastTitle": "Совместимость камеры неизвестна",
-  "cameras.twoWayAudioEnabled": "Двустороннее аудио",
   "cameras.url": "URL",
   "cameras.urlRequired": "Требуется URL",
   "cameras.username": "Имя пользователя",

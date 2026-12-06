@@ -164,8 +164,6 @@
   let formAudioPreCaptureS = $state('');
   let formAudioTriggerWasEnabled = false;
 
-  // Xiaomi two-way audio
-  let formTwoWayAudioEnabled = $state(false);
   // IP self-healing: candidate CIDRs to scan when this camera's IP changes.
   // One per line in the textarea; backend validates as CIDRs.
   let formSubnetHints = $state('');
@@ -355,7 +353,6 @@ let validationErrors = $state<Record<string, string>>({});
     formCascadeEnabled = false;
     formCascadeTouched = false;
     formCascadeSubStream = false;
-    formTwoWayAudioEnabled = false;
     formSubnetHints = '';
     formDarkFrameFilterEnabled = false;
     formDarkFrameThreshold = 15;
@@ -459,7 +456,6 @@ let validationErrors = $state<Record<string, string>>({});
       typeof camera.audio_trigger?.min_dbfs === 'number' ? String(camera.audio_trigger.min_dbfs) : '';
     formAudioPreCaptureS =
       typeof camera.audio_trigger?.pre_capture_s === 'number' ? String(camera.audio_trigger.pre_capture_s) : '';
-    formTwoWayAudioEnabled = camera.two_way_audio_enabled ?? false;
     formSubnetHints = (camera.subnet_hints ?? []).join('\n');
     formStreamKey = camera.stream_key || '';
     formSRTPassphrase = camera.srt_passphrase || '';
@@ -720,7 +716,6 @@ async function performCameraSave() {
             adaptive: buildAdaptivePayload(),
             audio_trigger: buildAudioTriggerPayload(),
             pixgate: buildPixgatePayload(),
-            two_way_audio_enabled: formProtocol === 'xiaomi' ? formTwoWayAudioEnabled : undefined,
             subnet_hints: formProtocol === 'onvif' ? parseSubnetHints(formSubnetHints) : undefined,
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
             srt_passphrase: formProtocol === 'srt' ? (formSRTPassphrase || undefined) : undefined,
@@ -798,7 +793,6 @@ async function performCameraSave() {
             adaptive: buildAdaptivePayload(),
             audio_trigger: buildAudioTriggerPayload(),
             pixgate: buildPixgatePayload(),
-            two_way_audio_enabled: formProtocol === 'xiaomi' ? formTwoWayAudioEnabled : undefined,
             subnet_hints: formProtocol === 'onvif' ? parseSubnetHints(formSubnetHints) : undefined,
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
             srt_passphrase: formProtocol === 'srt' ? (formSRTPassphrase || undefined) : undefined,
@@ -1012,21 +1006,6 @@ async function performCameraSave() {
         </div>
         <p class="text-xs th-text-muted -mt-1">{t('cameras.audioInRecordingsHint')}</p>
       {/if}
-    {/if}
-
-    <!-- Xiaomi two-way audio toggle -->
-    {#if formProtocol === 'xiaomi'}
-      <div class="flex items-center gap-2">
-        <input
-          id="cam-two-way-audio"
-          type="checkbox"
-          class="checkbox"
-          bind:checked={formTwoWayAudioEnabled}
-        />
-        <label for="cam-two-way-audio" class="input-label cursor-pointer">
-          {t('cameras.twoWayAudioEnabled') || 'Two-way audio'}
-        </label>
-      </div>
     {/if}
 
     <!-- Advanced recording options (dark-frame filter + schedule) — collapsed by

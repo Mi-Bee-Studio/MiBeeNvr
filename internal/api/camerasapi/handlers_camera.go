@@ -59,6 +59,7 @@ func injectYAMLConfigFields(row *storage.CameraRow, cfg *config.Config) {
 			row.Channel = cam.Channel
 		}
 		row.AudioEnabled = cam.AudioEnabled
+		row.AudioInRecordings = cam.AudioInRecordings
 		row.StreamKey = cam.StreamKey
 		row.SRTPassphrase = cam.SRTPassphrase
 		row.SRTStreamID = cam.SRTStreamID
