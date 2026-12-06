@@ -19,7 +19,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.34.0
 	github.com/gen2brain/aac v0.2.1
 	github.com/gen2brain/h265 v0.3.2
-	github.com/ghettovoice/gosip v0.0.0-20260919124345-798b72cc95a2
+	github.com/ghettovoice/gosip v0.0.0-20261205084410-7176fff40126
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
@@ -125,5 +125,3 @@ require (
 // onvif-go is our own maintained continuation of 0x524a/onvif-go
 // (github.com/mickeyzzc/onvif-go/v2, client at /v2/onvif, v2.0.0-rc2+): service-facade API, capability
 // XAddr repair, clock-skew-aware WS-Security digest. No replace needed.
-
-replace github.com/ghettovoice/gosip => github.com/mickeyzzc/gosip v0.0.0-20261205042137-9e08613ca03c

@@ -70,6 +70,8 @@ github.com/gen2brain/aac v0.2.1 h1:78tHHVZUbwgMuLkaq3CgGvTaLIVDpqt9IJGQ8vEka30=
 github.com/gen2brain/aac v0.2.1/go.mod h1:Q5tQ+5Y6Cly+OjwCEumjLqV7WHcV0b0Y95RPK9L1bfc=
 github.com/gen2brain/h265 v0.3.2 h1:VRrTZx+BrFO4yCnweOmdvCN7wQKr/65c1IajIBEjUZI=
 github.com/gen2brain/h265 v0.3.2/go.mod h1:xR/WG8zUmzFC4GpeiRwBX/ERtlu3hamQcAgD76/8rcI=
+github.com/ghettovoice/gosip v0.0.0-20261205084410-7176fff40126 h1:Io8P+iqxFmI3FHEC8EKsf8FMOxH0Tt0F0RYO7YL89ZI=
+github.com/ghettovoice/gosip v0.0.0-20261205084410-7176fff40126/go.mod h1:Cb2Ioas/4d5T9XUMFKLxjMxjmZVBONNrICOyiDdS4Xw=
 github.com/go-chi/chi/v5 v5.5.0 h1:xdKQ1dJmVJsmgahrXSKhUx8NyVPzpwdlyrrQFpMPJgg=
 github.com/go-chi/chi/v5 v5.5.0/go.mod h1:d1IG7GtKPSjPyBP365PH8sAGVHk3qfB/IhjFNRH1wWM=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
@@ -132,8 +134,6 @@ github.com/mgutz/ansi v0.0.0-20200706080929-d51e80ef957d h1:5PJl274Y63IEHC+7izoQ
 github.com/mgutz/ansi v0.0.0-20200706080929-d51e80ef957d/go.mod h1:01TrycV0kFyexm33Z7vhZRXopbI8J3TDReVlkTgMUxE=
 github.com/mickeyzzc/gb28181-go v0.16.2 h1:ly8CE1CYffOXpp3rfiFI7v0E4Ht34PHM94F0RDoUGVE=
 github.com/mickeyzzc/gb28181-go v0.16.2/go.mod h1:BHoRPKNAn9T8uPDFuYGl2ybBNDA5+IHNbyLsb3v230g=
-github.com/mickeyzzc/gosip v0.0.0-20261205042137-9e08613ca03c h1:ym8lwRuzlJDAabwjKl4AfZMtrIjwRVPU8OaqGOinr2U=
-github.com/mickeyzzc/gosip v0.0.0-20261205042137-9e08613ca03c/go.mod h1:Cb2Ioas/4d5T9XUMFKLxjMxjmZVBONNrICOyiDdS4Xw=
 github.com/mickeyzzc/onvif-go/v2 v2.7.6 h1:4sIwoaLki5mov8ew81l6gybQLb004vg+l/Qf+KY13FQ=
 github.com/mickeyzzc/onvif-go/v2 v2.7.6/go.mod h1:Ev+Uh2j6Ii6pJ5JrHm50wv4ZburLr97GZwTYovj0YsU=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
