@@ -676,7 +676,7 @@
                 <!-- Show the equivalent dwell time so users understand maxAge in
                      real seconds rather than abstract "detection cycles" (#183). -->
                 <p class="text-xs th-text-tertiary mt-1">
-                  {t('settings.ai.maxAgeHint', { values: { secs: (aiMaxAge / (30 / aiFrameSkip)).toFixed(1) } })}
+                  {t('settings.ai.maxAgeHint', { secs: (aiMaxAge / (30 / aiFrameSkip)).toFixed(1) })}
                 </p>
               </div>
             </div>

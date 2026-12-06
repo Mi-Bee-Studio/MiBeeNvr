@@ -39,7 +39,7 @@
     try {
       const res = await syncCameraTime(cameraId);
       if (res.changed) {
-        timeMsg = t('cameras.timeSyncSynced', { values: { s: res.after_seconds.toFixed(1) } });
+        timeMsg = t('cameras.timeSyncSynced', { s: res.after_seconds.toFixed(1) });
       } else {
         timeMsg = t('cameras.timeSyncNoChange');
       }
@@ -56,7 +56,7 @@
     timeMsg = '';
     try {
       const res = await pointCameraAtNVR(cameraId);
-      timeMsg = t('cameras.timeSyncNTPDone', { values: { server: res.server || 'NVR' } });
+      timeMsg = t('cameras.timeSyncNTPDone', { server: res.server || 'NVR' });
       await refreshTimeStatus();
     } catch (e) {
       timeMsg = friendlyError(e);
@@ -93,7 +93,7 @@
           <p class="text-amber-500">{t('cameras.timeSyncGBTitle')}</p>
           <p class="text-xs th-text-muted">{t('cameras.timeSyncGBHint')}</p>
           <div class="text-xs th-text-muted flex flex-wrap gap-x-4 gap-y-1">
-            <span>{t('cameras.timeSyncGBJumps', { values: { n: String(timeStatus.rtp_clock_jumps ?? 0) } })}</span>
+            <span>{t('cameras.timeSyncGBJumps', { n: String(timeStatus.rtp_clock_jumps ?? 0) })}</span>
             <span>{timeStatus.sntp_enabled ? t('cameras.timeSyncSNTPOn') : t('cameras.timeSyncSNTPOff')}</span>
           </div>
           {#if (timeStatus.rtp_clock_jumps ?? 0) > 10}
