@@ -23,9 +23,10 @@ func TestMergeSchedulerSetLocationReschedulesNextRun(t *testing.T) {
 	if !ok {
 		t.Fatal("entry missing")
 	}
-	if got := entry.nextRun.In(sh); got.Hour() != 0 || got.Minute() != 0 {
+	if got := entry.nextRun.In(sh); got.Hour() != 8 || got.Minute() != 0 {
 		// Sanity on the fixture itself: with a UTC-aligned scheduler the next
-		// run is UTC midnight, which reads as 08:00 in Shanghai.
+		// run is UTC midnight, which reads as 08:00 in Shanghai — the bug
+		// signature from the report.
 		t.Fatalf("precondition: next run should be UTC midnight (08:00 in Shanghai), got %s", entry.nextRun)
 	}
 
@@ -48,9 +49,12 @@ func TestSchedulerSetLocationChangesScheduleEvaluation(t *testing.T) {
 		t.Skipf("tzdata unavailable: %v", err)
 	}
 	s := NewScheduler(time.UTC)
-	// 2026-12-07 08:30 UTC = 16:30 Shanghai.
-	now := time.Date(2026, 12, 7, 8, 30, 0, 0, time.UTC)
-	s.SetClockForTesting(func() time.Time { return now })
+	// 2026-12-07 08:30 UTC = 16:30 Shanghai. The injected clock mirrors the
+	// production path: getNow converts through the CURRENT location, so the
+	// closure must read s.Loc() at call time (a fixed instant would bypass
+	// the swap entirely — that path is test-only).
+	base := time.Date(2026, 12, 7, 8, 30, 0, 0, time.UTC)
+	s.SetClockForTesting(func() time.Time { return base.In(s.Loc()) })
 
 	cfg := config.CameraTimelapseConfig{
 		Schedule: &config.ScheduleConfig{
