@@ -45,6 +45,18 @@ Currently covering: **v0.16 (v0.16.0 – v0.16.2, latest) · v0.15 (v0.15.0) · 
 - **Affected**: all versions (a GB/T 28181 quirk; older versions are equally affected). Camera timestamps differ from the NVR by tens of seconds and recordings land off-position on the timeline.
 - **Explanation & workaround**: the GB standard has no platform-to-device time-sync channel — configure NTP **on the camera** (available in the web admin of Hikvision and similar devices). Since v0.16.2 the settings page shows each camera's clock offset, making it easy to spot which one drifts.
 
+
+### Daily timelapse spans 08:00 → next-day 08:00 instead of a full day
+
+- **Affected**: all versions. Merge windows align to midnight **in the selected timezone**; the following two situations make that effectively UTC midnight, which reads as 08:00 → next-day 08:00 in UTC+8:
+  1. The timezone is set to "Server timezone" (follow the system) — that follows the **server / container** system timezone, and Docker containers default to UTC;
+  2. The timezone was changed but the service was not restarted — the automatic merge resolves its timezone **at startup**; saving the setting does not re-align running windows.
+- **Workaround**:
+  1. Settings → General: change the timezone to an explicit `Asia/Shanghai` (do not use "Server timezone"), and save;
+  2. Restart the NVR service / container — automatic merges align correctly from the next local midnight;
+  3. Previously merged artifacts are not re-cut automatically: trigger a manual merge per date (the manual merge interprets dates in the currently saved timezone — effective immediately, no restart needed), e.g. `curl -u admin:PASSWORD -X POST "http://NVR_IP:9090/api/timelapse/{CAMERA_ID}/merge?date=2026-12-05"`; delete and re-merge old wrong-boundary artifacts as needed.
+- **Fix**: in progress — the settings page will spell out what "Server timezone" means under Docker and prompt for a restart after the timezone changes.
+
 ## v0.15 line (v0.15.0)
 
 ### Remote access (P2P) occasionally crashes and restarts the service
