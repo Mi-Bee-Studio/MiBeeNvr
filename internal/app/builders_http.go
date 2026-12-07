@@ -65,6 +65,9 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	// periodicMergeManagers map is write-once at startup, so reading it here
 	// is race-free. GB28181 components keep their startup timezone (out of
 	// scope for this hook).
+	if deps.onNotificationsChanged != nil {
+		handler.SetOnNotificationsChanged(deps.onNotificationsChanged)
+	}
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)
@@ -305,13 +308,13 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		handler.SetDownloader(transcoding.NewDownloader(cfg.Storage.RootDir, nil))
 	}
 
-	// WebDAV
-	var davHandler http.Handler
-	if cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled {
-		davSrv := webdav.NewServer(store, cfg.WebDAV.PathPrefix, authMW, db, cfg.WebDAV.ReadWrite)
-		deps.webdavSrv = davSrv
-		davHandler = davSrv.Handler()
-	}
+	// WebDAV: always constructed and mounted — the enabled gate lives inside
+	// the handler (SetEnabled, settings PUT hook) so toggling applies without
+	// a restart. Disabled answers 404, matching an unmounted route.
+	davSrv := webdav.NewServer(store, cfg.WebDAV.PathPrefix, authMW, db, cfg.WebDAV.ReadWrite)
+	davSrv.SetEnabled(cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled)
+	deps.webdavSrv = davSrv
+	davHandler := davSrv.Handler()
 
 	// Upload handler
 	uploadHandler := upload.NewHandler(store, db, 100<<20) // 100MB max

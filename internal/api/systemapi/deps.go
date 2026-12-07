@@ -58,6 +58,10 @@ type Deps struct {
 	// WebDAV is the live WebDAV server. read_write hot-applies via
 	// SetReadWrite; enabled/path_prefix stay boot-bound. Nil in tests.
 	WebDAV *webdav.Server
+	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
+	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
+	// restart). Nil = not wired → the PUT flags a restart instead.
+	OnNotificationsChanged func() error
 	// ListenChange is the listener-swap trigger (bind new → drain old →
 	// serve), injected from main via api.SetListenChangeFunc. When wired the
 	// settings PUT rebinds the Web port live instead of flagging a restart.

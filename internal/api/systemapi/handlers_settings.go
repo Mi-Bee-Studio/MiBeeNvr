@@ -536,17 +536,18 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
-			// read_write gates methods per request — hot-swap it; the handler
-			// construction and route mount (enabled/prefix) stay boot-bound.
-			if s.deps.WebDAV != nil {
+		}
+		// Both gates are per-request atomics — hot-swap them. Only the mount
+		// prefix stays boot-bound (route registration).
+		if s.deps.WebDAV != nil {
+			if body.WebDAV.ReadWrite != nil {
 				s.deps.WebDAV.SetReadWrite(*body.WebDAV.ReadWrite)
-				webdavChanged = body.WebDAV.Enabled != nil || body.WebDAV.PathPrefix != nil
-			} else {
-				webdavChanged = true
 			}
-		} else {
-			// The WebDAV handler + route mount are built at boot — enabled /
-			// prefix changes apply on the next start.
+			if body.WebDAV.Enabled != nil {
+				s.deps.WebDAV.SetEnabled(*body.WebDAV.Enabled)
+			}
+		}
+		if body.WebDAV.PathPrefix != nil || s.deps.WebDAV == nil {
 			webdavChanged = true
 		}
 	}
@@ -903,7 +904,20 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		notificationsChanged = true
+		// Hot-rebuild the dispatcher from the mutated config; on failure roll
+		// the section back and rebuild the previous instance.
+		if s.deps.OnNotificationsChanged != nil {
+			if err := s.deps.OnNotificationsChanged(); err != nil {
+				s.deps.Config.Notifications = prev
+				if rberr := s.deps.OnNotificationsChanged(); rberr != nil {
+					logger.Error("notifications rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "notifications apply failed: "+err.Error())
+				return
+			}
+		} else {
+			notificationsChanged = true
+		}
 	}
 
 	// Persist config to disk
@@ -921,7 +935,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
+	if remoteOffloadChanged || doorbellChanged || dlnaChanged ||
 		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
 		// are constructed and bound at boot (remote offload, doorbell, DLNA,
