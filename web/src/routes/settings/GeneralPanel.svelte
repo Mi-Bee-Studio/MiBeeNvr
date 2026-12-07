@@ -60,10 +60,16 @@
   });
 
   // Dirty only tracks the server-persisted timezone; prefs are instant-save.
+  // The port input is type="number", so Svelte 5 coerces `listenPort` to a
+  // number on every edit — normalize to a string before comparing (#1355).
   let isDirty = $derived.by(() => {
     if (loading) return false;
-    return selectedTimezone !== savedTimezone || listenPort.trim() !== savedListenPort;
+    return selectedTimezone !== savedTimezone || portInputValue() !== savedListenPort;
   });
+
+  function portInputValue(): string {
+    return String(listenPort ?? '').trim();
+  }
 
   // --- Load / save / reset ---
 
@@ -93,7 +99,7 @@
   }
 
   async function performSave() {
-    const port = listenPort.trim();
+    const port = portInputValue();
     const portNum = Number(port);
     if (!/^\d+$/.test(port) || portNum < 1 || portNum > 65535) {
       const msg = t('settings.listenPortInvalid');
