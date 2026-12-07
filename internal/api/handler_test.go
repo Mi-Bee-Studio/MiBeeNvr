@@ -884,10 +884,10 @@ func TestUpdateSettings_Success(t *testing.T) {
 	if resp["status"] != "updated" {
 		t.Fatalf("expected status updated, got %s", resp["status"])
 	}
-	// Cleanup is still applied on the next start (batch B wires the sweeper
-	// to read the config per sweep) — the response must say so.
-	if resp["restart_required"] != true {
-		t.Fatalf("expected restart_required=true for a cleanup save, got %v", resp["restart_required"])
+	// Cleanup went live in batch B (the sweeper adopts the config on its
+	// next sweep) — the response must say so.
+	if resp["restart_required"] != false {
+		t.Fatalf("expected restart_required=false for a cleanup save, got %v", resp["restart_required"])
 	}
 
 	// Verify config was mutated in-memory
