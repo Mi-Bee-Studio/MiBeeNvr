@@ -62,7 +62,7 @@ func (h *Handler) SetOnNotificationsChanged(fn func() error) { h.onNotifications
 
 // SetOnDLNAChanged / SetOnDoorbellChanged wire the hot lifecycle hooks for
 // the DLNA media server and the SIP doorbell ingress (builders_maintenance).
-func (h *Handler) SetOnDLNAChanged(fn func() error)    { h.onDLNAChanged = fn }
+func (h *Handler) SetOnDLNAChanged(fn func() error)     { h.onDLNAChanged = fn }
 func (h *Handler) SetOnDoorbellChanged(fn func() error) { h.onDoorbellChanged = fn }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }
