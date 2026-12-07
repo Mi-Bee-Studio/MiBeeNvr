@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { login, isAuthenticated, tryGatewaySession } from '$lib/api';
+  import { login, isAuthenticated, tryGatewaySession, ApiRequestError } from '$lib/api';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
   import { t } from '$lib/i18n';
@@ -71,7 +71,15 @@
         window.location.hash = '#/setup';
         return;
       }
-      error = e instanceof Error ? e.message : t('login.failed');
+      // Auth lockout: say how long, instead of a bare failure. The server
+      // rejects even correct credentials until the window lifts, so the hint
+      // is what stops the retry spiral that kept the lockout alive.
+      if (e instanceof ApiRequestError && e.code === 'RATE_LIMITED') {
+        const minutes = Math.max(1, Math.ceil((e.retryAfterSeconds ?? 60) / 60));
+        error = t('login.locked', { minutes });
+      } else {
+        error = e instanceof Error ? e.message : t('login.failed');
+      }
     } finally {
       loading = false;
     }

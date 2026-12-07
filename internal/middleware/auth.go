@@ -3,8 +3,10 @@ package middleware
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -316,7 +318,23 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 					} else if entry.count >= maxFailures {
 						logger.Info("rate limited request", "ip", ip, "failures", entry.count)
 						recordAuthRateLimited()
+						// The lockout used to return an empty body, which left
+						// clients (and the person behind them) guessing why
+						// even the CORRECT password was rejected — the exact
+						// "always auth-failing for hours" upgrade confusion.
+						// Tell them explicitly and for how long.
+						retryAfter := windowMin*60 - int(time.Since(entry.windowStart).Seconds())
+						if retryAfter < 1 {
+							retryAfter = 1
+						}
+						w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(http.StatusTooManyRequests)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"error":               "too many failed attempts; try again later (correct credentials are also rejected until the lockout expires)",
+							"code":                "RATE_LIMITED",
+							"retry_after_seconds": retryAfter,
+						})
 						return
 					}
 				}

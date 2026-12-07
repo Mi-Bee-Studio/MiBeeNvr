@@ -775,6 +775,7 @@
   "live.webrtc.failed": "Connection failed",
   "live.webrtc.unsupported": "WebRTC is not supported in this browser",
   "login.failed": "Login failed",
+  "login.locked": "Too many failed attempts — sign-in is temporarily locked. Try again in about {minutes} minutes (correct credentials are rejected until then).",
   "login.password": "Password",
   "login.passwordPlaceholder": "Enter password",
   "login.passwordRequired": "Password is required",
