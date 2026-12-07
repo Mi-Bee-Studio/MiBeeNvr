@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -170,4 +171,45 @@ func TestDoorbellStatus_AbsentAndPresent(t *testing.T) {
 	require.Contains(t, rr.Body.String(), `"running":true`)
 	require.Contains(t, rr.Body.String(), `"user":"door1"`)
 	require.Contains(t, rr.Body.String(), "192.0.2.50:5060")
+}
+
+// Wired hot-lifecycle hooks: the same saves apply without a restart and the
+// hooks run (batch C2). Failure rolls the section back and answers 500.
+func TestSettings_DoorbellDLNA_HotLifecycle(t *testing.T) {
+	t.Parallel()
+	h := setupSettingsHandler(t)
+	cfg := h.config
+
+	doorbellCalls, dlnaCalls := 0, 0
+	var doorbellErr, dlnaErr error
+	h.SetOnDoorbellChanged(func() error {
+		doorbellCalls++
+		return doorbellErr
+	})
+	h.SetOnDLNAChanged(func() error {
+		dlnaCalls++
+		return dlnaErr
+	})
+
+	rr := doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"doorbell":{"enabled":true,"listen":":5080","realm":"home","transport":"tcp","users":[{"username":"door1","name":"Front","camera_id":"cam-1","secret":"s"}]}}`)), "", "")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
+	require.Equal(t, 1, doorbellCalls)
+
+	rr = doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"dlna":{"enabled":true,"port":8200,"friendly_name":"Living room"}}`)), "", "")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
+	require.Equal(t, 1, dlnaCalls)
+
+	// Apply failure → 500, section rolled back, hook re-run to rebuild the
+	// previous server.
+	dlnaErr = errors.New("bind failed")
+	prev := cfg.DLNA.FriendlyName
+	rr = doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"dlna":{"friendly_name":"Renamed"}}`)), "", "")
+	require.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.Equal(t, prev, cfg.DLNA.FriendlyName)
+	require.Equal(t, 3, dlnaCalls, "rollback must rebuild the previous server")
 }
