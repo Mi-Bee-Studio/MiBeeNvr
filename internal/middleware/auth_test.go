@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -208,6 +209,35 @@ func TestRateLimiterBlocksOverLimit(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	require.Equal(t, http.StatusTooManyRequests, w.Code, "request over limit should be 429")
+}
+
+// The 429 must say so explicitly — this limiter fronts /api/auth/login, so
+// it is the first responder to credential hammering; an empty-bodied 429
+// read as "auth keeps failing" to clients mid retry-spiral.
+func TestRateLimiter429HasJSONBodyAndRetryAfter(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rl := NewRateLimiter(ctx, RateLimiterConfig{MaxRequests: 2, Window: time.Minute})
+	handler := rl.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for range 2 {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusTooManyRequests, w.Code)
+
+	ra, err := strconv.Atoi(w.Header().Get("Retry-After"))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, ra, 1)
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Equal(t, "RATE_LIMITED", body["code"])
+	secs, ok := body["retry_after_seconds"].(float64)
+	require.True(t, ok)
+	require.GreaterOrEqual(t, int(secs), 1)
 }
 
 func TestRateLimiterResetsAfterWindow(t *testing.T) {

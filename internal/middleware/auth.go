@@ -629,7 +629,22 @@ func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 		entry.count++
 		if entry.count > rl.cfg.MaxRequests {
 			rl.mu.Unlock()
+			// Same explicit-body treatment as the auth-failure lockout above:
+			// this limiter fronts /api/auth/login (10 req/min), so it is the
+			// FIRST responder to credential hammering — an empty-bodied 429
+			// here read as "auth keeps failing" to clients mid-retry-spiral.
+			retryAfter := int((rl.cfg.Window - time.Since(entry.windowStart) + time.Second - 1) / time.Second)
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error":               "too many requests; slow down",
+				"code":                "RATE_LIMITED",
+				"retry_after_seconds": retryAfter,
+			})
 			return
 		}
 		rl.mu.Unlock()
