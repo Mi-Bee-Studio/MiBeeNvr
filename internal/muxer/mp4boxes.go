@@ -434,6 +434,22 @@ func writeStbl(w *mp4.Writer, tr *track) error {
 	}
 	_ = bi9
 
+	// stss (sync samples): omitted when every sample is a sync sample, which
+	// the spec already means by an absent stss (an all-IDR track stays small),
+	// and omitted when none is (nothing to point at).
+	if !tr.isAudio && len(tr.syncSamples) > 0 && len(tr.syncSamples) < len(tr.samples) {
+		biSS, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stss")})
+		if err != nil {
+			return err
+		}
+		if _, err := mp4.Marshal(w, &mp4.Stss{EntryCount: uint32(len(tr.syncSamples)), SampleNumber: tr.syncSamples}, mp4.Context{}); err != nil {
+			return err
+		}
+		if _, err := w.EndBox(); err != nil {
+			return err
+		}
+		_ = biSS
+	}
 	_, err = w.EndBox()
 	_ = bi
 	return err

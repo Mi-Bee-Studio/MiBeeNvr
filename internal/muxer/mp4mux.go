@@ -41,6 +41,10 @@ type track struct {
 	width       int
 	height      int
 	samples     []sample
+	// syncSamples holds 1-based sample numbers of IDR/IRAP pictures. Written
+	// as the stss box at Close so parsers and players can find keyframes
+	// without byte-probing the media data.
+	syncSamples []uint32
 }
 
 // sample is one media sample's FILE placement record. The media bytes
@@ -242,7 +246,7 @@ func (m *MP4Muxer) WriteSample(trackID int, data []byte, pts time.Duration, dura
 	}
 
 	_ = pts // arrival timestamp is not part of the MP4 timeline (durations are)
-	return m.appendSample(t, data, duration)
+	return m.appendSample(t, data, duration, isSyncSample(data, t.isH265))
 }
 
 // PatchLastVideoSampleDuration rewrites the duration of the most recent video
@@ -288,7 +292,7 @@ func (m *MP4Muxer) WriteAudioSample(trackID int, data []byte, pts time.Duration,
 	}
 
 	_ = pts
-	return m.appendSample(t, data, duration)
+	return m.appendSample(t, data, duration, false)
 }
 
 // trackByID resolves the 1-based track ID. Callers hold m.mu.
@@ -307,10 +311,36 @@ func (m *MP4Muxer) trackByID(trackID int) *track {
 // every chunk pointer.
 const mdatStcoLimit = int64(0xFFFFFFFF) - 8
 
+// isSyncSample reports whether data carries an IDR (H.264) or IRAP (H.265)
+// picture. Recorder callers pass exactly one VCL NAL unit without framing, but
+// a leading Annex-B start code is tolerated so a caller that keeps it still
+// classifies correctly. Only the first NAL unit is inspected: a sample is one
+// picture by construction (the muxer writes one 4-byte length prefix per
+// sample), so a multi-NAL payload would already be malformed.
+func isSyncSample(data []byte, isH265 bool) bool {
+	// Strip an optional Annex-B start code (00 00 01 or 00 00 00 01).
+	if len(data) >= 3 && data[0] == 0 && data[1] == 0 {
+		switch {
+		case data[2] == 1:
+			data = data[3:]
+		case len(data) >= 4 && data[2] == 0 && data[3] == 1:
+			data = data[4:]
+		}
+	}
+	if len(data) == 0 {
+		return false
+	}
+	if isH265 {
+		nalType := (data[0] >> 1) & 0x3F
+		return nalType >= 16 && nalType <= 21 // BLA/IDR/CRA
+	}
+	return data[0]&0x1F == 5 // IDR slice
+}
+
 // appendSample streams one sample's bytes to the output file and records its
 // placement. Video samples get a 4-byte big-endian NAL length prefix; audio
 // samples are written raw. Callers hold m.mu.
-func (m *MP4Muxer) appendSample(t *track, data []byte, duration time.Duration) error {
+func (m *MP4Muxer) appendSample(t *track, data []byte, duration time.Duration, isSync bool) error {
 	if err := m.ensureOpen(); err != nil {
 		return err
 	}
@@ -343,6 +373,9 @@ func (m *MP4Muxer) appendSample(t *track, data []byte, duration time.Duration) e
 		size:     size,
 		duration: duration,
 	})
+	if isSync {
+		t.syncSamples = append(t.syncSamples, uint32(len(t.samples)))
+	}
 	m.totalDuration += duration
 	return nil
 }

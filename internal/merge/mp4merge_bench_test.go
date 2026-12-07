@@ -37,6 +37,12 @@ func init() {
 	for i := range benchPNAL {
 		benchPNAL[i] = byte(i + 1)
 	}
+	// Valid H.264 NAL headers: the muxer records IDR samples in stss from the
+	// header type, and stss-less files are byte-probed for keyframes. A fake
+	// header (byte 0) made every segment look keyframe-less and the whole
+	// merge benchmark fail with ErrNoKeyframe.
+	benchIDRNAL[0] = 0x65 // IDR slice (nal_unit_type 5)
+	benchPNAL[0] = 0x41   // non-IDR slice (nal_unit_type 1)
 }
 
 // createBenchSegment creates an H.264 MP4 segment with a realistic frame
@@ -208,6 +214,8 @@ func BenchmarkMergeMP4Segments_LargeNALs(b *testing.B) {
 	for i := range largeP {
 		largeP[i] = byte(i + 1)
 	}
+	largeIDR[0] = 0x65 // IDR slice NAL header
+	largeP[0] = 0x41   // non-IDR slice NAL header
 
 	b.Run("5x30s_1080p", func(b *testing.B) {
 		dir := b.TempDir()
