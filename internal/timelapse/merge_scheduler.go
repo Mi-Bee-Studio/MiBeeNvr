@@ -39,7 +39,7 @@ type MergeScheduler struct {
 	runFunc MergeRunFunc
 	// loc is read per computation so a settings PUT can hot-swap the
 	// timezone (SetLocation) without a restart.
-	loc atomic.Pointer[time.Location]
+	loc     atomic.Pointer[time.Location]
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
