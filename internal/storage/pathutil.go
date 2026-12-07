@@ -46,6 +46,17 @@ func ValidatePath(baseDir, targetPath string) (string, error) {
 	pathEval, pathErr := filepath.EvalSymlinks(absPath)
 	if pathErr == nil {
 		absPath = pathEval
+	} else if baseErr == nil {
+		// The target itself may not exist yet (a file about to be created).
+		// Its PARENT directory usually does — resolve the dir and rejoin the
+		// basename so both sides of the containment check sit on the same
+		// symlink footing. macOS is the standing repro: /var is a symlink to
+		// /private/var, so an unresolved /var/... target against a resolved
+		// /private/var base made filepath.Rel produce ".." and perfectly
+		// legal paths failed with "resolves outside storage root".
+		if resolvedDir, dirErr := filepath.EvalSymlinks(filepath.Dir(absPath)); dirErr == nil {
+			absPath = filepath.Join(resolvedDir, filepath.Base(absPath))
+		}
 	}
 
 	// Verify containment: the resolved path must be within baseDirAbs.
