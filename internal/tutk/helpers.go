@@ -7,13 +7,21 @@
 package tutk
 
 import (
+	"crypto/rand"
 	"encoding/binary"
-	"time"
 )
 
 func GenSessionID() []byte {
+	// crypto/rand, not a clock: macOS timestamps are microsecond-resolution,
+	// so two sessions created within the same tick collided on the same ID
+	// (same reason discovery/relay IDs draw from the CSPRNG). Random bytes
+	// also avoid leaking the host clock into the wire protocol.
 	b := make([]byte, 8)
-	binary.LittleEndian.PutUint64(b, uint64(time.Now().UnixNano()))
+	if _, err := rand.Read(b); err != nil {
+		// CSPRNG failure is unrecoverable in practice; a zero ID is at least
+		// deterministic instead of a silently repeated timestamp.
+		return make([]byte, 8)
+	}
 	return b
 }
 

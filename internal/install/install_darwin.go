@@ -209,7 +209,8 @@ func RefreshMenuBarHelper() error {
 		return err
 	}
 	if _, statErr := os.Stat(barPlist); statErr != nil {
-		return nil // helper not installed — nothing to refresh
+		//nolint:nilerr // stat failure = helper not installed — nothing to refresh
+		return nil
 	}
 	exeDir, dataDir, cfgPath, err := Paths()
 	if err != nil {
@@ -235,7 +236,7 @@ func installMenuBarHelper(exeDir, dataDir, cfgPath string) error {
 	barPath := filepath.Join(exeDir, "mibee-nvr-bar")
 	out, err := runCmd("swiftc", "-O", "-o", barPath, src)
 	if err != nil {
-		return fmt.Errorf("swiftc 编译失败: %v\n%s", err, out)
+		return fmt.Errorf("swiftc 编译失败: %w\n%s", err, out)
 	}
 	stripQuarantine(barPath) // launchd would kill a quarantined helper
 
@@ -249,7 +250,7 @@ func installMenuBarHelper(exeDir, dataDir, cfgPath string) error {
 	}
 	_, _ = runLaunchctl("unload", barPlist)
 	if out, err := runLaunchctl("load", "-w", barPlist); err != nil {
-		return fmt.Errorf("launchctl load bar: %v\n%s", err, out)
+		return fmt.Errorf("launchctl load bar: %w\n%s", err, out)
 	}
 	return nil
 }
