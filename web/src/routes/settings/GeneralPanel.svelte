@@ -21,6 +21,10 @@
 
   // Last-saved timezone snapshot — drives isDirty and reset.
   let savedTimezone = $state('Local');
+  // True after a save that actually changed the timezone: automatic schedules
+  // (merge windows, recording schedules) resolve their location at startup,
+  // so a changed timezone needs a service restart to re-align (#timelapse-tz).
+  let tzChanged = $state(false);
 
   // Web UI listen port (server-persisted; flows through unified save).
   let listenPort = $state('9090');
@@ -80,6 +84,7 @@
       const settings = await getSettings();
       selectedTimezone = settings.timezone || 'Local';
       savedTimezone = selectedTimezone; // snapshot
+      tzChanged = false;
       const raw = settings.server?.listen || ':9090';
       listenPort = raw.startsWith(':') ? raw.slice(1) : raw;
       savedListenPort = listenPort; // snapshot
@@ -113,6 +118,7 @@
       }
       await updateSettings(body);
       portChanged = port !== savedListenPort;
+      tzChanged = selectedTimezone !== savedTimezone;
       savedTimezone = selectedTimezone; // re-snapshot after success
       savedListenPort = port; // re-snapshot after success
       showToast(t('settings.saved'), 'success');
@@ -125,6 +131,7 @@
   function resetForm() {
     selectedTimezone = savedTimezone;
     listenPort = savedListenPort;
+    tzChanged = false;
     portChanged = false;
   }
 
@@ -195,6 +202,11 @@
         {/each}
       </select>
     </div>
+    {#if tzChanged}
+      <div class="mt-4 p-3 th-bg-warning-soft th-color-warning text-sm rounded">
+        {deployment === 'docker' ? t('settings.timezoneRestartHintDocker') : t('settings.timezoneRestartHint')}
+      </div>
+    {/if}
   </div>
 
   <!-- Web UI Port (server-persisted; flows through unified save) -->
