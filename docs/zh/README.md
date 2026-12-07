@@ -98,6 +98,7 @@
 | [CLI 参考](cli.md) | 全部子命令与参数 |
 | [API 参考](api/README.md) | REST API 逐端点文档 |
 | [升级指南](upgrade-guide.md) | 各版本破坏性变更与迁移步骤 |
+| [已知问题与临时解决](known-issues-faq.md) | 最近 3 个大版本线的已知问题与立即可用的临时解法（滚动维护） |
 | [故障排查](troubleshooting.md) | 常见问题与解决方案 |
 | [性能调优](performance.md) | 内存分层、GOMEMLIMIT、后台 IO 预算 |
 | [性能压测报告](performance-benchmark.md) | 2026-09 自测报告：三个硬件档位的容量与资源曲线 |
