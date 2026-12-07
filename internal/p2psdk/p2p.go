@@ -69,7 +69,15 @@ type p2pSession struct {
 	sessionID         string
 	remotePeerID      string
 	pendingCandidates []string
-	watchCfg          SignalingConfig
+	// holdbackPtr gates external-relay candidates during the #171 P1-②
+	// window (nil when disabled or no external TURN in the welcome).
+	// Atomic ON PURPOSE: pion's agent loop invokes the candidate callbacks
+	// on its single goroutine, and that loop must never block on p.mu —
+	// startAsOfferer holds p.mu while waiting for gathering to complete,
+	// which cannot complete while the agent loop is stuck in a callback
+	// reading a mu-guarded field (the 2026-12-04 admission-test deadlock).
+	holdbackPtr atomic.Pointer[relayHoldback]
+	watchCfg    SignalingConfig
 	// lastActivity is the unix-nano timestamp of the most recent traffic on
 	// the user-facing DataChannel (either direction). The Session idle sweep
 	// reclaims sessions whose viewers died without session_close (#20).
@@ -129,6 +137,7 @@ func (p *p2pSession) startAsOfferer(signal *signalingClient, cfg SignalingConfig
 	defer p.mu.Unlock()
 
 	p.initTelemetryLocked(cfg, welcome)
+	p.armHoldback(welcome, signal)
 	pc, err := newPeerConnection(cfg, welcome, p.log())
 	if err != nil {
 		return fmt.Errorf("create pc: %w", err)
@@ -223,6 +232,7 @@ func (p *p2pSession) startAsAnswerer(signal *signalingClient, cfg SignalingConfi
 	defer p.mu.Unlock()
 
 	p.initTelemetryLocked(cfg, welcome)
+	p.armHoldback(welcome, signal)
 	pc, err := newPeerConnection(cfg, welcome, p.log())
 	if err != nil {
 		return fmt.Errorf("create pc: %w", err)
@@ -286,10 +296,41 @@ func (p *p2pSession) iceCandidateHandler(signal *signalingClient) func(*webrtc.I
 		if candidate == nil {
 			return
 		}
+		// #171 P1-②: external-relay candidates wait out the hold-back window
+		// (hold = buffered for the expiry flush; drop = the self path won and
+		// they are discarded). Self relay and non-relay pass straight through.
+		if hold, _ := p.holdbackRef().outboundGate(relayCandidateView{
+			Typ:  candidate.Typ,
+			Addr: candidate.Address,
+			Line: candidate.ToJSON().Candidate,
+		}); hold {
+			return
+		}
 		_ = signal.sendRaw(MessageTypeICECandidate, ICECandidate{
 			SessionID: p.sessionID, Candidate: candidate.ToJSON().Candidate,
 		})
 	}
+}
+
+// holdbackRef snapshots the session's relay hold-back. Lock-free (see the
+// holdbackPtr field comment): pion agent callbacks run on the agent's
+// single goroutine, which must never block on p.mu.
+func (p *p2pSession) holdbackRef() *relayHoldback {
+	return p.holdbackPtr.Load()
+}
+
+// armHoldback builds the gate from the welcome and schedules the window
+// expiry flush. Called once per session build (startAs*), before any PC
+// callback can fire.
+func (p *p2pSession) armHoldback(welcome *Welcome, signal *signalingClient) {
+	hb := newRelayHoldback(welcome, externalRelayHoldbackWindow)
+	if hb == nil {
+		return
+	}
+	p.holdbackPtr.Store(hb)
+	// #171 P1-②: window expiry releases the buffered external-relay
+	// candidates (the self path failed to connect in time).
+	time.AfterFunc(externalRelayHoldbackWindow, func() { p.flushHoldback(signal) })
 }
 
 func (p *p2pSession) dataChannelOpenHandler(signal *signalingClient, cfg SignalingConfig) func() {
@@ -411,6 +452,15 @@ func (p *p2pSession) flushPendingCandidatesLocked() {
 func (p *p2pSession) handleRemoteICECandidate(candidate string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	// #171 P1-②: hold non-self relay candidates out of the PC during the
+	// window — the peer may be announcing its own external relay, and every
+	// pairing through it costs whichever side is external. (Gate BEFORE the
+	// pending-buffer branch: a held candidate must not reach the PC later
+	// via flushPendingCandidates.)
+	if hold, _ := p.holdbackRef().inboundGate(candidate); hold {
+		return nil
+	}
 
 	if p.pc == nil {
 		p.pendingCandidates = append(p.pendingCandidates, candidate)

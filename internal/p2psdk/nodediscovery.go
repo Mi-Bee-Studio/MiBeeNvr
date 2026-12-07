@@ -2,6 +2,7 @@ package peer
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -107,6 +108,12 @@ type discoveryResult struct {
 	rttMs int64
 }
 
+var (
+	discoveryMu    sync.Mutex
+	discoveryCache map[string]discoveryResult
+	apiBaseCache   map[string]discoveryResult
+)
+
 // NodeSelection is the outcome of the last successful nearest-node
 // discovery for a configured NodesURL — the observability surface for
 // embedders (status pages) to show which node the device is using.
@@ -128,12 +135,6 @@ func LastNodeSelection(nodesURL string) (NodeSelection, bool) {
 	}
 	return NodeSelection{URL: r.best, RTTMs: r.rttMs, At: r.fetched}, true
 }
-
-var (
-	discoveryMu    sync.Mutex
-	discoveryCache map[string]discoveryResult
-	apiBaseCache   map[string]discoveryResult
-)
 
 // DiscoverBestNode fetches the node list and returns the best signal URL
 // by probed latency (bucketed, shuffled). Empty string means "no candidate
@@ -314,37 +315,43 @@ func DiscoverAPIBase(ctx context.Context, nodesURL string, logger *slog.Logger) 
 	return env.APIBaseURL
 }
 
+// probeTarget carries a readiness-probe URL plus an optional DNS plan-A
+// virtual host (SNI + HTTP Host) when url dials a bare signal_ip.
+type probeTarget struct {
+	url        string
+	serverName string
+}
+
 // probeAll times an HTTP readiness check against each candidate's signal
 // host concurrently. Missing answers are simply absent from the map.
 func probeAll(ctx context.Context, urls []string) map[string]time.Duration {
+	targets := make([]probeTarget, len(urls))
+	for i, u := range urls {
+		targets[i] = probeTarget{url: u}
+	}
+	return probeAllTargets(ctx, targets)
+}
+
+// probeAllTargets probes each candidate's /readyz endpoint; when a target
+// specifies serverName (plan A direct-IP dial), both TLS SNI and the HTTP
+// Host header carry serverName so Caddy virtual-host routing and TLS cert
+// verification succeed against the region domain.
+func probeAllTargets(ctx context.Context, targets []probeTarget) map[string]time.Duration {
 	type result struct {
 		url string
 		rtt time.Duration
 	}
-	out := make(map[string]time.Duration, len(urls))
-	ch := make(chan result, len(urls))
-	for _, u := range urls {
-		go func(u string) {
-			start := time.Now()
-			pctx, cancel := context.WithTimeout(ctx, nodeProbeTimeout)
-			defer cancel()
-			req, err := http.NewRequestWithContext(pctx, http.MethodGet, readyzURL(u), nil)
-			if err != nil {
-				return
+	out := make(map[string]time.Duration, len(targets))
+	ch := make(chan result, len(targets))
+	for _, tgt := range targets {
+		go func(tgt probeTarget) {
+			if rtt, ok := probeOne(ctx, tgt); ok {
+				ch <- result{url: tgt.url, rtt: rtt}
 			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				return
-			}
-			ch <- result{url: u, rtt: time.Since(start)}
-		}(u)
+		}(tgt)
 	}
 	deadline := time.After(nodeProbeTimeout + 500*time.Millisecond)
-	for len(out) < len(urls) {
+	for len(out) < len(targets) {
 		select {
 		case r := <-ch:
 			out[r.url] = r.rtt
@@ -353,6 +360,52 @@ func probeAll(ctx context.Context, urls []string) map[string]time.Duration {
 		}
 	}
 	return out
+}
+
+func probeOne(ctx context.Context, tgt probeTarget) (time.Duration, bool) {
+	start := time.Now()
+	pctx, cancel := context.WithTimeout(ctx, nodeProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, readyzURL(tgt.url), nil)
+	if err != nil {
+		return 0, false
+	}
+	client := planAHTTPClient(tgt.serverName)
+	if tgt.serverName != "" {
+		// DNS plan A: the Host header must carry the region domain for
+		// virtual-host reverse proxies.
+		req.Host = tgt.serverName
+		defer client.CloseIdleConnections()
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	return time.Since(start), true
+}
+
+// planAHTTPClient returns a client whose transport presents serverName as
+// TLS SNI (nil name → shared default client, zero allocation).
+func planAHTTPClient(serverName string) *http.Client {
+	if serverName == "" {
+		return http.DefaultClient
+	}
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultClient
+	}
+	tr := base.Clone()
+	if tr.TLSClientConfig == nil {
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else {
+		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
+	}
+	tr.TLSClientConfig.ServerName = serverName
+	return &http.Client{Transport: tr}
 }
 
 // readyzURL derives the readiness endpoint from a signal URL: the signal
@@ -434,22 +487,22 @@ type endpointCand struct {
 // endpointCandidates filters the node list down to online nodes with a signal
 // URL and derives each one's probe target. Under plan A that is the direct-IP
 // dial target, so the probe measures the path the client will actually use.
-func endpointCandidates(nodes []PublicNode) ([]endpointCand, []string) {
+func endpointCandidates(nodes []PublicNode) ([]endpointCand, []probeTarget) {
 	cands := make([]endpointCand, 0, len(nodes))
-	probeURLs := make([]string, 0, len(nodes))
+	targets := make([]probeTarget, 0, len(nodes))
 	for _, n := range nodes {
 		if !n.Online || !strings.Contains(n.SignalURL, "://") {
 			continue
 		}
-		dialURL, _, changed := n.DialAddr(n.SignalURL)
-		probeTarget := n.SignalURL
+		dialURL, serverName, changed := n.DialAddr(n.SignalURL)
+		pt := probeTarget{url: n.SignalURL}
 		if changed {
-			probeTarget = dialURL
+			pt = probeTarget{url: dialURL, serverName: serverName}
 		}
-		cands = append(cands, endpointCand{url: probeTarget, node: n})
-		probeURLs = append(probeURLs, probeTarget)
+		cands = append(cands, endpointCand{url: pt.url, node: n})
+		targets = append(targets, pt)
 	}
-	return cands, probeURLs
+	return cands, targets
 }
 
 // aliveEndpoints keeps the candidates whose probe answered, as dials.
@@ -510,12 +563,12 @@ func DiscoverBestEndpoint(ctx context.Context, nodesURL string, logger *slog.Log
 		return Endpoint{}
 	}
 
-	cands, probeURLs := endpointCandidates(nodes)
+	cands, probeTargets := endpointCandidates(nodes)
 	if len(cands) == 0 {
 		return Endpoint{}
 	}
 
-	alive := aliveEndpoints(cands, probeAll(ctx, probeURLs))
+	alive := aliveEndpoints(cands, probeAllTargets(ctx, probeTargets))
 	if len(alive) == 0 {
 		logger.WarnContext(ctx, "node discovery: every candidate probe failed — using configured URL")
 		return Endpoint{}

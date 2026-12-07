@@ -20,12 +20,17 @@ import (
 
 // mockRelayServer is an in-process relay server for testing.
 type mockRelayServer struct {
-	server     *httptest.Server
-	ctrlFrames chan []byte
-	clients    map[[32]byte]*mockClient
-	ctrlConns  map[[32]byte]*websocket.Conn
-	upgrader   websocket.Upgrader
-	url        string
+	server      *httptest.Server
+	ctrlFrames  chan []byte
+	clients     map[[32]byte]*mockClient
+	ctrlConns   map[[32]byte]*websocket.Conn
+	ctrlTickets map[[32]byte][]byte
+	// tickets: the #143 ticket parsed from the DATA leg's auth suffix
+	// (server-style strict parse — a declared length outrunning the frame
+	// rejects the auth, mirroring internal/relay's "auth ticket truncated").
+	tickets  map[[32]byte][]byte
+	upgrader websocket.Upgrader
+	url      string
 	// ctrlMu guards ctrl tracking for #88② tests.
 	ctrlMu sync.Mutex
 	mu     sync.Mutex
@@ -49,9 +54,11 @@ type mockClient struct {
 
 func newMockRelayServer(t *testing.T) *mockRelayServer {
 	s := &mockRelayServer{
-		clients:    make(map[[32]byte]*mockClient),
-		ctrlConns:  make(map[[32]byte]*websocket.Conn),
-		ctrlFrames: make(chan []byte, 16),
+		clients:     make(map[[32]byte]*mockClient),
+		ctrlConns:   make(map[[32]byte]*websocket.Conn),
+		ctrlTickets: make(map[[32]byte][]byte),
+		tickets:     make(map[[32]byte][]byte),
+		ctrlFrames:  make(chan []byte, 16),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(_ *http.Request) bool { return true },
 		},
@@ -104,6 +111,24 @@ func (s *mockRelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	msg.box = payload[KeyLen+NonceLen : boxEnd]
 	isCtrl := len(payload) >= boxEnd+1 && payload[boxEnd] == 0x01
 
+	// #143: parse the optional ticket suffix the way internal/relay does —
+	// [2B BE len][ticket] right after the conn_type byte, and a declared
+	// length outrunning the frame REJECTS the auth. This strictness is what
+	// makes TestCtrlLegHandshakeWithTicket a real regression: the 2026-12-03
+	// ctrl-leg bug (a duplicated conn_type byte before the length) parsed as
+	// a huge length and would fail right here.
+	var ticket []byte
+	if len(payload) >= boxEnd+3 {
+		tl := int(payload[boxEnd+1])<<8 | int(payload[boxEnd+2])
+		if tl > 0 {
+			if len(payload) < boxEnd+3+tl {
+				_ = conn.WriteMessage(websocket.BinaryMessage, encodeFrame(FrameServerAuth, []byte{0x02}))
+				return
+			}
+			ticket = payload[boxEnd+3 : boxEnd+3+tl]
+		}
+	}
+
 	// Verify.
 	decoded, ok := box.Open(nil, msg.box, &msg.nonce, &msg.pubKey, &s.privKey)
 	if !ok || len(decoded) != KeyLen {
@@ -130,11 +155,13 @@ func (s *mockRelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	if !isCtrl {
 		s.mu.Lock()
 		s.clients[msg.pubKey] = client
+		s.tickets[msg.pubKey] = ticket
 		s.mu.Unlock()
 
 		defer func() {
 			s.mu.Lock()
 			delete(s.clients, msg.pubKey)
+			delete(s.tickets, msg.pubKey)
 			s.mu.Unlock()
 		}()
 	}
@@ -165,10 +192,12 @@ func (s *mockRelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	if isCtrl {
 		s.ctrlMu.Lock()
 		s.ctrlConns[msg.pubKey] = conn
+		s.ctrlTickets[msg.pubKey] = ticket
 		s.ctrlMu.Unlock()
 		defer func() {
 			s.ctrlMu.Lock()
 			delete(s.ctrlConns, msg.pubKey)
+			delete(s.ctrlTickets, msg.pubKey)
 			s.ctrlMu.Unlock()
 		}()
 		for {
