@@ -15,7 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,10 +26,24 @@ func newFlagTestServer(t *testing.T) *server {
 	dir := t.TempDir()
 	cfg := &config.Config{}
 	cfg.ApplyDefaults()
+	// Wire the live components the hot paths need: a nil WebDAV server makes
+	// the PUT take the unwired fallback (restart flag) and the read_write
+	// contract below would be untestable.
 	return &server{deps: Deps{
 		Config:     cfg,
 		ConfigPath: filepath.Join(dir, "mibee-nvr.yaml"),
+		WebDAV:     webdav.NewServer(nil, "/dav", nil, nil, false),
+		Cleanup:    mustCleanup(t, cfg),
 	}}
+}
+
+// mustCleanup builds a sweeper with defaults applied (nil db/store are fine —
+// the constructor only stores them).
+func mustCleanup(t *testing.T, cfg *config.Config) *cleanup.CleanupManager {
+	t.Helper()
+	cm, err := cleanup.NewCleanupManager(nil, nil, cfg.Cleanup, nil)
+	require.NoError(t, err)
+	return cm
 }
 
 func putSettings(t *testing.T, s *server, body string) map[string]any {
