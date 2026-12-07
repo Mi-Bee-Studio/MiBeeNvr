@@ -22,6 +22,11 @@ func setupSettingsHandler(t *testing.T) *Handler {
 	cfg.ApplyDefaults()
 	h := newHandlerWithConfig(db, store, cfg)
 	h.configPath = filepath.Join(t.TempDir(), "cfg.yaml")
+	// Production wires the hot-lifecycle hooks (builders_maintenance); the
+	// shared harness mirrors that so round-trips exercise the live contract.
+	h.SetOnNotificationsChanged(func() error { return nil })
+	h.SetOnDoorbellChanged(func() error { return nil })
+	h.SetOnDLNAChanged(func() error { return nil })
 	return h
 }
 
@@ -52,7 +57,7 @@ func TestSettings_DoorbellRoundTrip(t *testing.T) {
 			"outbound":{"enabled":true,"server":"pbx.example.com:5060","username":"nvr","secret":"pbx-secret","expires":"600s"}}
 		}`)), "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	require.Contains(t, rr.Body.String(), `"restart_required":true`)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
 
 	require.True(t, cfg.Doorbell.Enabled)
 	require.Equal(t, ":5080", cfg.Doorbell.Listen)
@@ -123,7 +128,7 @@ func TestSettings_DlnaRoundTrip(t *testing.T) {
 	rr := doRequest(t, h.Routes(), "PUT", "/api/settings",
 		bytes.NewReader([]byte(`{"dlna":{"enabled":true,"port":8200,"interfaces":["eth0","enp3s0"],"friendly_name":"Living room NVR"}}`)), "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	require.Contains(t, rr.Body.String(), `"restart_required":true`)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
 
 	require.True(t, cfg.DLNA.Enabled)
 	require.Equal(t, 8200, cfg.DLNA.Port)
