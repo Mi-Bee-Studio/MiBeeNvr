@@ -2,6 +2,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import GeneralPanel from '$lib/../routes/settings/GeneralPanel.svelte';
 import { settingsForm } from '$lib/settings/settings-form.svelte';
+import { showToast } from '$lib/toast.svelte';
 
 // --- Mock i18n ---
 vi.mock('$lib/i18n', () => ({
@@ -66,6 +67,20 @@ describe('GeneralPanel listen port save flow (#1355)', () => {
     // throws or stays false, the save button never appears (issue #1355).
     expect(settingsForm.isDirty('general')).toBe(true);
     expect(settingsForm.isAnyDirty).toBe(true);
+  });
+
+  it('surfaces the hot port-switch hint when the backend applies live', async () => {
+    mockUpdateSettings.mockResolvedValue({ status: 'applying', restart_required: false });
+    const { container } = render(GeneralPanel);
+    await vi.waitFor(() => {
+      expect(container.querySelector('#listenPort')).toBeTruthy();
+    });
+    const input = container.querySelector('#listenPort') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: '8080' } });
+    const handle = settingsForm.panels.get('general');
+    await handle!.save();
+    expect(mockUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ server: { listen: ':8080' } }));
+    expect(showToast).toHaveBeenCalledWith('settings.portHotApplyHint', 'success');
   });
 
   it('saves server.listen through the unified pipeline', async () => {

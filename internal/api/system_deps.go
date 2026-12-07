@@ -25,6 +25,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		HLS:               h.hlsMgr,
 		Cleanup:           h.cleanupMgr,
 		WebDAV:            h.webdavSrv,
+		ListenChange:      listenChangeFn,
 	}
 }
 

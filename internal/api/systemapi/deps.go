@@ -58,6 +58,11 @@ type Deps struct {
 	// WebDAV is the live WebDAV server. read_write hot-applies via
 	// SetReadWrite; enabled/path_prefix stay boot-bound. Nil in tests.
 	WebDAV *webdav.Server
+	// ListenChange is the listener-swap trigger (bind new → drain old →
+	// serve), injected from main via api.SetListenChangeFunc. When wired the
+	// settings PUT rebinds the Web port live instead of flagging a restart.
+	// Nil = not wired (tests / in-process API builds) → restart flag.
+	ListenChange func(addr string) error
 	// HLS is the live HLS manager. The streaming settings PUT applies
 	// low_latency / max_streams to it immediately (both are read per
 	// StartStream, so new streams pick the new values up without a

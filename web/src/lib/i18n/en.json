@@ -1373,6 +1373,7 @@
   "settings.listenPortInvalid": "Port must be between 1 and 65535",
   "settings.portRestartHint": "Port saved. It takes effect after the service restarts — the current page will become unreachable. Reopen the Web UI at the new port.",
   "settings.portRestartHintDocker": "Port saved. It takes effect after the container restarts. If the container uses port mapping or a NVR_LISTEN_PORT environment variable, the mapping or environment variable takes precedence.",
+  "settings.portHotApplyHint": "Port switch is being applied (a few seconds) — reopen the web UI on the new port afterwards; the old port keeps serving if the new bind fails.",
   "settings.title": "Settings",
   "settings.reset": "Reset",
   "settings.sidebar.general": "General",

@@ -372,6 +372,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// when a later field failed.
 	webdavChanged := false
 	listenChanged := false
+	hotListenAddr := ""
 	if body.Cleanup != nil {
 
 		merged := s.deps.Config.Cleanup
@@ -637,10 +638,28 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, "listen must be a valid port (1-65535)")
 			return
 		}
-		s.deps.Config.Server.Listen = fmt.Sprintf(":%d", port)
-		// The HTTP listener bound at boot serves the old port until restart
-		// (the loopback-only /api/system/listen endpoint rebinds live).
-		listenChanged = true
+		addr := fmt.Sprintf(":%d", port)
+		if s.deps.ListenChange != nil {
+			// The listener-swap func is wired (binary/desktop installs): hand
+			// the whole change to it — it validates, mutates, persists and
+			// rebinds bind-new → drain-old, keeping the old port serving if
+			// the new bind fails. Like /api/system/listen, rebind AFTER the
+			// response flushes: this response rides the very listener being
+			// torn down. Do NOT pre-mutate cfg here — applyListenAddr
+			// short-circuits when the value already matches.
+			hotListenAddr = addr
+			go func(fn func(string) error, a string) {
+				time.Sleep(300 * time.Millisecond)
+				if err := fn(a); err != nil {
+					logger.Error("settings: listen rebind failed", "addr", a, "error", err)
+				}
+			}(s.deps.ListenChange, addr)
+		} else {
+			s.deps.Config.Server.Listen = addr
+			// Not wired (tests / in-process API builds): the listener bound
+			// at boot serves the old port until restart.
+			listenChanged = true
+		}
 	}
 
 	gbChanged := false
@@ -892,6 +911,16 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		logger.Warn("failed to save config", "error", err)
 	}
 
+	// Hot listen rebind scheduled and nothing else needs a restart — report
+	// the applying semantics (the swap lands right after this response).
+	if hotListenAddr != "" && !listenChanged &&
+		!(remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
+			gbChanged || webdavChanged) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "applying", "listen": hotListenAddr, "restart_required": false,
+		})
+		return
+	}
 	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
 		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
