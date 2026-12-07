@@ -11,21 +11,22 @@ import (
 // systemDeps adapts the Handler's fields to the system domain Deps.
 func systemDeps(h *Handler) systemapi.Deps {
 	return systemapi.Deps{
-		DB:                h.db,
-		Store:             h.store,
-		Config:            h.config,
-		ConfigPath:        h.configPath,
-		Cam:               h.camMgr,
-		APIKeyStore:       h.apiKeyStore,
-		MigrationMgr:      h.migrationMgr,
-		TranscodeMgr:      h.transcodeMgr,
-		Downloader:        h.downloader,
-		UpSince:           func() time.Time { return appStartTime },
-		OnTimezoneChanged: h.onTimezoneChanged,
-		HLS:               h.hlsMgr,
-		Cleanup:           h.cleanupMgr,
-		WebDAV:            h.webdavSrv,
-		ListenChange:      listenChangeFn,
+		DB:                     h.db,
+		Store:                  h.store,
+		Config:                 h.config,
+		ConfigPath:             h.configPath,
+		Cam:                    h.camMgr,
+		APIKeyStore:            h.apiKeyStore,
+		MigrationMgr:           h.migrationMgr,
+		TranscodeMgr:           h.transcodeMgr,
+		Downloader:             h.downloader,
+		UpSince:                func() time.Time { return appStartTime },
+		OnTimezoneChanged:      h.onTimezoneChanged,
+		HLS:                    h.hlsMgr,
+		Cleanup:                h.cleanupMgr,
+		WebDAV:                 h.webdavSrv,
+		ListenChange:           listenChangeFn,
+		OnNotificationsChanged: h.onNotificationsChanged,
 	}
 }
 
@@ -52,5 +53,9 @@ func (h *Handler) SetCleanupManager(m *cleanup.CleanupManager) { h.cleanupMgr = 
 // SetWebDAVServer wires the live WebDAV server for hot read_write
 // (builders_http.go).
 func (h *Handler) SetWebDAVServer(s *webdav.Server) { h.webdavSrv = s }
+
+// SetOnNotificationsChanged wires the notifications hot-rebuild hook
+// (builders_maintenance.go).
+func (h *Handler) SetOnNotificationsChanged(fn func() error) { h.onNotificationsChanged = fn }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }

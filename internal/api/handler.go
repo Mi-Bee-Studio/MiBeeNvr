@@ -238,6 +238,9 @@ type Handler struct {
 	// config, WebDAV read_write). Nil in tests — hooks skip them.
 	cleanupMgr *cleanup.CleanupManager
 	webdavSrv  *webdav.Server
+	// onNotificationsChanged hot-rebuilds the notifications dispatcher on a
+	// settings PUT. Wired by the app layer; nil in tests.
+	onNotificationsChanged func() error
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy

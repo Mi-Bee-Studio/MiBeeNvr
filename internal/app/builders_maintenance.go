@@ -237,6 +237,42 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// dispatcher subscribes to whitelisted event-bus topics and, via the
 	// health pipeline sink, camera offline/frozen events. Config errors fail
 	// startup — a silently dead alert path is worse than no startup.
+	// Hot-rebuild hook (settings PUT): stop the current dispatcher, rebuild
+	// from the live config, start on a fresh context owned by the hook (the
+	// boot registry context only covers the boot instance). The health alert
+	// sink is re-pointed to the new instance.
+	deps.onNotificationsChanged = func() error {
+		if deps.notifySvc != nil {
+			if deps.notifyCancel != nil {
+				deps.notifyCancel()
+				deps.notifyCancel = nil
+			}
+			_ = deps.notifySvc.Stop()
+			deps.notifySvc = nil
+		}
+		if !cfg.Notifications.Enabled {
+			if deps.healthMgr != nil {
+				deps.healthMgr.SetAlertSink(nil)
+			}
+			return nil
+		}
+		svc, err := buildNotifyService(cfg, deps)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.notifySvc = svc
+		deps.notifyCancel = cancel
+		if deps.healthMgr != nil {
+			deps.healthMgr.SetAlertSink(svc)
+		}
+		go func() {
+			if err := svc.Start(ctx); err != nil {
+				slog.Error("notifications dispatcher (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.Notifications.Enabled {
 		svc, err := buildNotifyService(cfg, deps)
 		if err != nil {

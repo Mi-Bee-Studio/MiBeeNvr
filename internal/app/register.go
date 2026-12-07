@@ -623,6 +623,11 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return deps.notifySvc.Start(ctx)
 			},
 			stopFunc: func() error {
+				// A hot-restarted dispatcher runs on the hook's own context,
+				// not this registry context — cancel it alongside the stop.
+				if deps.notifyCancel != nil {
+					deps.notifyCancel()
+				}
 				return deps.notifySvc.Stop()
 			},
 		}); err != nil {

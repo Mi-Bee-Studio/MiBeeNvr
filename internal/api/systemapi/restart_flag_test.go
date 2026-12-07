@@ -2,13 +2,14 @@ package systemapi
 
 // restart_flag_test.go — the settings PUT responses must be honest about
 // which sections need a restart. Boot-bound sections (GB28181 SIP, WebDAV
-// enabled/prefix, listen port) carry restart_required=true; everything the
-// hot-reload batches made live (HLS budget, cleanup sweeper, WebDAV
-// read_write, Vision enable, timezone) carries false. #hot-reload audit,
-// 2026-12-07.
+// mount prefix, listen port on unwired builds) carry restart_required=true;
+// everything the hot-reload batches made live (HLS budget, cleanup sweeper,
+// WebDAV gates, notifications rebuild, Vision enable, timezone) carries
+// false. #hot-reload audit, 2026-12-07/08.
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -48,14 +49,20 @@ func mustCleanup(t *testing.T, cfg *config.Config) *cleanup.CleanupManager {
 
 func putSettings(t *testing.T, s *server, body string) map[string]any {
 	t.Helper()
+	code, out := putSettingsStatus(t, s, body)
+	require.Equal(t, http.StatusOK, code, out)
+	return out
+}
+
+func putSettingsStatus(t *testing.T, s *server, body string) (int, map[string]any) {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.handleUpdateSettings(w, req)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var out map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
-	return out
+	return w.Code, out
 }
 
 // Sections bound at boot must flag the restart — previously the PUT saved
@@ -79,10 +86,34 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, false, out["restart_required"])
 	})
 
-	t.Run("webdav enable needs restart", func(t *testing.T) {
+	t.Run("webdav enable stays live (handler gate)", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"webdav":{"enabled":true}}`)
+		require.Equal(t, false, out["restart_required"])
+	})
+
+	t.Run("webdav prefix needs restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"webdav":{"path_prefix":"/dav2"}}`)
 		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("notifications rebuild stays live when wired", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnNotificationsChanged = func() error { calls++; return nil }
+		out := putSettings(t, s, `{"notifications":{"enabled":true,"sinks":[{"name":"n1","url":"http://127.0.0.1:9/hook","token":"t1","events":["camera.connection"]}]}}`)
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+	})
+
+	t.Run("notifications apply failure rolls back and flags nothing", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		prev := s.deps.Config.Notifications.Sinks
+		s.deps.OnNotificationsChanged = func() error { return errors.New("boom") }
+		code, _ := putSettingsStatus(t, s, `{"notifications":{"sinks":[{"name":"n1","url":"http://127.0.0.1:9/hook","token":"t1","events":["camera.connection"]}]}}`)
+		require.Equal(t, http.StatusInternalServerError, code)
+		require.Equal(t, prev, s.deps.Config.Notifications.Sinks)
 	})
 
 	t.Run("server listen", func(t *testing.T) {

@@ -30,6 +30,10 @@ type Server struct {
 	authMW     func(http.Handler) http.Handler
 	db         *storage.DB
 	readWrite  atomic.Bool
+	// enabled gates the whole handler (settings PUT hook): disabled answers
+	// 404 like an unmounted route. The route itself stays mounted — router
+	// mutations are not possible post-boot.
+	enabled atomic.Bool
 }
 
 // NewServer creates a new WebDAV server.
@@ -49,6 +53,7 @@ func NewServer(store *storage.Manager, pathPrefix string, authMW func(http.Handl
 		db:         db,
 	}
 	s.readWrite.Store(readWrite)
+	s.enabled.Store(true)
 	return s
 }
 
@@ -56,6 +61,12 @@ func NewServer(store *storage.Manager, pathPrefix string, authMW func(http.Handl
 // next request reads it, no restart.
 func (s *Server) SetReadWrite(rw bool) {
 	s.readWrite.Store(rw)
+}
+
+// SetEnabled hot-swaps the whole-handler gate (settings PUT hook). The route
+// stays mounted; disabled answers 404 like an unmounted route.
+func (s *Server) SetEnabled(on bool) {
+	s.enabled.Store(on)
 }
 
 // statusCapturingWriter wraps http.ResponseWriter to capture the status code.
@@ -81,6 +92,10 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.enabled.Load() {
+			http.NotFound(w, r)
+			return
+		}
 		// Enforce path prefix: the cleaned URL path must stay under the configured prefix.
 		// This prevents path traversal via path normalization (e.g., /dav/../secret.txt
 		// normalizes to /secret.txt which would be outside the /dav prefix but still within
