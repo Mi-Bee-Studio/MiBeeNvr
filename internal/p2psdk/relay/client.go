@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -541,7 +542,7 @@ func (c *Client) Connect(ctx context.Context, serverURL string, serverPubKeyHex 
 		HandshakeTimeout: 10 * time.Second,
 		TLSClientConfig:  c.tlsConfig,
 	}
-	conn, resp, err := dialer.DialContext(ctx, serverURL, nil)
+	conn, resp, err := dialer.DialContext(ctx, serverURL, dialHeaders(c.tlsConfig))
 	if err != nil {
 		return fmt.Errorf("dial relay: %w", err)
 	}
@@ -567,6 +568,16 @@ func (c *Client) Connect(ctx context.Context, serverURL string, serverPubKeyHex 
 		go c.dialCtrlLink() //nolint:gosec,contextcheck // G118: ctrl link outlives connect()
 	}
 	return nil
+}
+
+// dialHeaders returns the HTTP Upgrade Host header matching tlsCfg.ServerName
+// when set (DNS plan A: dialing a bare IP must still present the region domain
+// as Host so reverse proxies match the virtual host).
+func dialHeaders(tlsCfg *tls.Config) http.Header {
+	if tlsCfg == nil || tlsCfg.ServerName == "" {
+		return nil
+	}
+	return http.Header{"Host": {tlsCfg.ServerName}}
 }
 
 // PubKey returns the client's relay public key.
@@ -628,12 +639,29 @@ func appendAuthSuffix(payload []byte, connType byte, ticket []byte) []byte {
 	if len(ticket) == 0 || len(ticket) > math.MaxUint16 {
 		return payload
 	}
+	return appendTicketSuffix(append(payload, connType), ticket)
+}
+
+// appendTicketSuffix appends the ticket half of the #143 suffix ([2B BE
+// len][ticket]) to a payload that ALREADY carries its conn_type byte.
+//
+// The ctrl leg needs this variant: it writes conn_type=0x01 unconditionally
+// — even without a ticket, the bare byte is what marks the leg as ctrl on
+// the server (read at offset KeyLen+24+48) — so the ticket must not be
+// preceded by a second conn_type byte (#143 report 2026-12-03: the data
+// leg's helper re-appended one and every ticket-bearing ctrl auth parsed
+// as "auth ticket truncated").
+func appendTicketSuffix(payload []byte, ticket []byte) []byte {
+	// Same length guard as appendAuthSuffix: oversize tickets drop the
+	// suffix entirely instead of truncating the encoded length.
+	if len(ticket) == 0 || len(ticket) > math.MaxUint16 {
+		return payload
+	}
 	var l [2]byte
 	//nolint:gosec // G115: bounded above — oversize tickets drop the suffix instead of truncating
 	n := uint16(len(ticket))
 	binary.BigEndian.PutUint16(l[:], n)
 
-	payload = append(payload, connType)
 	payload = append(payload, l[:]...)
 	payload = append(payload, ticket...)
 	return payload

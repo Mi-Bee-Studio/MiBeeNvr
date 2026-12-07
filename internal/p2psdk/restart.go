@@ -113,12 +113,14 @@ func (p *p2pSession) handleICEStateChange(state webrtc.ICEConnectionState) {
 		p.log().Info("ICE failed, triggering restart")
 		p.attemptICERestart()
 
-	case webrtc.ICEConnectionStateConnected:
+	case webrtc.ICEConnectionStateConnected, webrtc.ICEConnectionStateCompleted:
 		p.markICERecovered()
+		// #171 P1-②: an in-window connection means the self path won the
+		// race — held external-relay candidates are dropped, not flushed.
+		p.holdbackRef().markConnected()
 	case webrtc.ICEConnectionStateUnknown,
 		webrtc.ICEConnectionStateNew,
 		webrtc.ICEConnectionStateChecking,
-		webrtc.ICEConnectionStateCompleted,
 		webrtc.ICEConnectionStateClosed:
 		// No action needed for these states.
 	}

@@ -217,7 +217,14 @@ func (sc *signalingClient) connect(ctx context.Context) (*Welcome, error) {
 		HandshakeTimeout: sc.cfg.handshakeTimeout(),
 	}
 
-	conn, resp, err := dialer.DialContext(ctx, target.url, http.Header{})
+	reqHeaders := http.Header{}
+	if target.serverName != "" && target.url != sc.cfg.ServerURL {
+		// DNS plan A: when dialing a bare signal_ip, the HTTP Upgrade Host
+		// header must still carry the region domain so reverse proxies
+		// (Caddy virtual hosts) match the region site block.
+		reqHeaders.Set("Host", target.serverName)
+	}
+	conn, resp, err := dialer.DialContext(ctx, target.url, reqHeaders)
 	if err != nil {
 		// The discovered node may be freshly dead (probe raced): one
 		// straight retry on the configured URL before giving the rung up.

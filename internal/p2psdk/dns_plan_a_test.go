@@ -8,8 +8,13 @@ package peer
 //   - withServerName 拒绝覆盖调用方显式 pin 的 ServerName
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -121,5 +126,27 @@ func TestWithServerName_EmptyNameIsNoOp(t *testing.T) {
 	}
 	if out != cfg {
 		t.Error("an empty name must return the caller's config untouched")
+	}
+}
+
+func TestProbeAllTargets_SendsPlanAHostHeader(t *testing.T) {
+	var seenHost atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenHost.Store(r.Host)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/signal"
+	rtts := probeAllTargets(context.Background(), []probeTarget{{
+		url:        wsURL,
+		serverName: "edge-cn3p.example.com",
+	}})
+	if _, ok := rtts[wsURL]; !ok {
+		t.Fatalf("expected plan-A probe to succeed, got %v", rtts)
+	}
+	got, _ := seenHost.Load().(string)
+	if got != "edge-cn3p.example.com" {
+		t.Fatalf("Host header = %q, want region domain edge-cn3p.example.com", got)
 	}
 }

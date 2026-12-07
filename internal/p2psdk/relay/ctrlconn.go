@@ -66,7 +66,7 @@ func (c *Client) dialCtrlLink() {
 
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, TLSClientConfig: tlsCfg}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	conn, resp, err := dialer.DialContext(ctx, url, nil)
+	conn, resp, err := dialer.DialContext(ctx, url, dialHeaders(tlsCfg))
 	cancel()
 	if resp != nil {
 		_ = resp.Body.Close() // success path body is a no-op; error path must close
@@ -103,8 +103,15 @@ func (c *Client) ctrlHandshake(link *ctrlLink, writeTimeout time.Duration) error
 	payload = append(payload, c.pubKey[:]...)
 	payload = append(payload, nonce[:]...)
 	payload = append(payload, encrypted...)
-	payload = append(payload, 0x01) // conn_type = ctrl (#88②)
-	payload = appendAuthSuffix(payload, 0x01, c.ticketSnapshot())
+	// conn_type = ctrl (#88②) — written unconditionally: even without a
+	// ticket the bare byte is what marks this leg as ctrl on the server
+	// (read at offset KeyLen+24+48). The ticket suffix appends ONLY
+	// [2B len][ticket] after it — appendAuthSuffix would write a second
+	// conn_type byte and the server's ticket-length parse would read the
+	// duplicate as the length's high byte ("auth ticket truncated",
+	// #143 report 2026-12-03).
+	payload = append(payload, 0x01)
+	payload = appendTicketSuffix(payload, c.ticketSnapshot())
 
 	if err := link.writeFrame(encodeFrame(FrameClientAuth, payload), writeTimeout); err != nil {
 		return fmt.Errorf("write auth: %w", err)
