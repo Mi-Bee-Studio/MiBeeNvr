@@ -9,16 +9,17 @@ import (
 // systemDeps adapts the Handler's fields to the system domain Deps.
 func systemDeps(h *Handler) systemapi.Deps {
 	return systemapi.Deps{
-		DB:           h.db,
-		Store:        h.store,
-		Config:       h.config,
-		ConfigPath:   h.configPath,
-		Cam:          h.camMgr,
-		APIKeyStore:  h.apiKeyStore,
-		MigrationMgr: h.migrationMgr,
-		TranscodeMgr: h.transcodeMgr,
-		Downloader:   h.downloader,
-		UpSince:      func() time.Time { return appStartTime },
+		DB:                h.db,
+		Store:             h.store,
+		Config:            h.config,
+		ConfigPath:        h.configPath,
+		Cam:               h.camMgr,
+		APIKeyStore:       h.apiKeyStore,
+		MigrationMgr:      h.migrationMgr,
+		TranscodeMgr:      h.transcodeMgr,
+		Downloader:        h.downloader,
+		UpSince:           func() time.Time { return appStartTime },
+		OnTimezoneChanged: h.onTimezoneChanged,
 	}
 }
 
@@ -33,5 +34,9 @@ type (
 // SetTranscodeManager and SetStorageMigrator are app-layer wiring setters
 // (builders_http.go); they stay on Handler after the system shim cleanup.
 func (h *Handler) SetTranscodeManager(mgr TranscodeManagerAPI) { h.transcodeMgr = mgr }
+
+// SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
+// settings PUT (builders_http.go). Nil = the settings handler skips it.
+func (h *Handler) SetOnTimezoneChanged(fn func(*time.Location)) { h.onTimezoneChanged = fn }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }

@@ -590,6 +590,21 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.deps.Config.Timezone = tz
+		// Hot-swap the runtime location: merge windows and recording schedules
+		// resolve their location per operation, so the change takes effect
+		// without a restart (nil hook = tests / degraded wiring).
+		if s.deps.OnTimezoneChanged != nil {
+			loc := time.Local
+			switch {
+			case tz == "UTC":
+				loc = time.UTC
+			case tz != "" && tz != "Local":
+				if l, err := time.LoadLocation(tz); err == nil {
+					loc = l
+				}
+			}
+			s.deps.OnTimezoneChanged(loc)
+		}
 	}
 
 	if body.Server != nil && body.Server.Listen != nil {

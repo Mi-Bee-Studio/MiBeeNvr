@@ -2,18 +2,20 @@
 package timelapse
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 )
 
 // Scheduler evaluates timelapse recording schedules based on current time.
-// Thread-safe when used read-only after config load.
 type Scheduler struct {
-	// now returns the current time. If nil, time.Now().In(s.loc) is used.
+	// now returns the current time. If nil, time.Now().In(s.Loc()) is used.
 	// Exposed as a field for testing only — do not set in production code.
 	now func() time.Time
-	loc *time.Location
+	// loc is read per evaluation so a settings PUT can hot-swap the timezone
+	// without a restart.
+	loc atomic.Pointer[time.Location]
 }
 
 // NewScheduler creates a new Scheduler with default time source.
@@ -21,11 +23,27 @@ func NewScheduler(loc *time.Location) *Scheduler {
 	if loc == nil {
 		loc = time.Local
 	}
-	return &Scheduler{loc: loc}
+	s := &Scheduler{}
+	s.loc.Store(loc)
+	return s
+}
+
+// SetLocation swaps the timezone used for schedule evaluation at runtime
+// (settings PUT hook) — the next evaluation picks it up without a restart.
+func (s *Scheduler) SetLocation(loc *time.Location) {
+	if loc == nil {
+		loc = time.Local
+	}
+	s.loc.Store(loc)
+}
+
+// Loc returns the timezone currently used for schedule evaluation.
+func (s *Scheduler) Loc() *time.Location {
+	return s.loc.Load()
 }
 
 // SetClockForTesting injects a fixed time source for deterministic tests.
-// Pass nil to restore the default (time.Now().In(s.loc)). Test-only helper —
+// Pass nil to restore the default (time.Now().In(s.Loc())). Test-only helper —
 // do not call in production code. Solves wall-clock flakiness where a schedule
 // window (e.g. 00:00-00:01) deterministically matches when CI runs at midnight
 // UTC (issue #151).
@@ -101,5 +119,5 @@ func (s *Scheduler) getNow() time.Time {
 	if s.now != nil {
 		return s.now()
 	}
-	return time.Now().In(s.loc)
+	return time.Now().In(s.Loc())
 }

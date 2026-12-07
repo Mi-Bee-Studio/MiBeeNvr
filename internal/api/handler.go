@@ -228,6 +228,10 @@ type Handler struct {
 	// Storage-migration (handlers_storage_migrate.go): the background
 	// idle-time migrator service. Nil in tests — the endpoints degrade.
 	migrationMgr StorageMigrator
+	// onTimezoneChanged hot-swaps the runtime timezone on a settings PUT
+	// (merge scheduler + periodic managers + camera schedules). Wired by the
+	// app layer; nil in tests — the settings handler skips it.
+	onTimezoneChanged func(*time.Location)
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy

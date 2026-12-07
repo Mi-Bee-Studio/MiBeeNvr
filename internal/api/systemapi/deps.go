@@ -43,6 +43,11 @@ type Deps struct {
 	// UpSince returns the process start time (uptime origin). Always wired
 	// from the api root (appStartTime); nil = fall back to time.Now().
 	UpSince func() time.Time
+	// OnTimezoneChanged fires after a settings PUT persisted a new timezone
+	// (resolved to a location; "Local"/"" → time.Local, "UTC" → time.UTC).
+	// The app wires it to hot-swap the merge/schedule components so a
+	// timezone change takes effect without a restart. Nil = no-op (tests).
+	OnTimezoneChanged func(*time.Location)
 }
 
 // server carries the Deps for the handler methods, plus the /api/stats/system

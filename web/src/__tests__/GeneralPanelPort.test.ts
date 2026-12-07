@@ -80,38 +80,4 @@ describe('GeneralPanel listen port save flow (#1355)', () => {
     await handle!.save();
     expect(mockUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ server: { listen: ':8080' } }));
   });
-
-  it('shows the timezone restart hint after the timezone actually changes', async () => {
-    const { container } = render(GeneralPanel);
-    const select = await vi.waitFor(() => {
-      const el = container.querySelector('#timezone') as HTMLSelectElement | null;
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    // No hint on a pristine form.
-    expect(container.textContent).not.toContain('settings.timezoneRestartHint');
-
-    await fireEvent.change(select, { target: { value: 'Asia/Shanghai' } });
-    const handle = settingsForm.panels.get('general');
-    expect(handle).toBeTruthy();
-    await handle!.save();
-    expect(mockUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'Asia/Shanghai' }));
-    // Deployment mock is docker → the docker-flavored hint (with the UTC note).
-    expect(container.textContent).toContain('settings.timezoneRestartHintDocker');
-  });
-
-  it('does not show the timezone restart hint when the value is unchanged', async () => {
-    const { container } = render(GeneralPanel);
-    const select = await vi.waitFor(() => {
-      const el = container.querySelector('#timezone') as HTMLSelectElement | null;
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    // Change and revert — no effective change, no hint after save.
-    await fireEvent.change(select, { target: { value: 'Asia/Shanghai' } });
-    await fireEvent.change(select, { target: { value: 'Local' } });
-    const handle = settingsForm.panels.get('general');
-    await handle!.save();
-    expect(container.textContent).not.toContain('settings.timezoneRestartHint');
-  });
 });

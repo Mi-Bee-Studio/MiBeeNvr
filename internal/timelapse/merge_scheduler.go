@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,7 +37,9 @@ type MergeScheduler struct {
 	mu      sync.Mutex
 	entries map[string]*mergeEntry // cameraID → entry
 	runFunc MergeRunFunc
-	loc     *time.Location // timezone for window alignment
+	// loc is read per computation so a settings PUT can hot-swap the
+	// timezone (SetLocation) without a restart.
+	loc atomic.Pointer[time.Location]
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
@@ -50,13 +53,47 @@ type MergeScheduler struct {
 // If loc is nil, UTC is used for window alignment.
 // Call SetRunFunc before Start to set the merge callback.
 func NewMergeScheduler(loc *time.Location) *MergeScheduler {
+	s := &MergeScheduler{
+		entries: make(map[string]*mergeEntry),
+		updated: make(chan struct{}, 1),
+	}
 	if loc == nil {
 		loc = time.UTC
 	}
-	return &MergeScheduler{
-		entries: make(map[string]*mergeEntry),
-		updated: make(chan struct{}, 1),
-		loc:     loc,
+	s.loc.Store(loc)
+	return s
+}
+
+// Loc returns the timezone currently used for window alignment.
+func (s *MergeScheduler) Loc() *time.Location {
+	return s.loc.Load()
+}
+
+// SetLocation hot-swaps the timezone used for window alignment and recomputes
+// every entry's next run against it (settings PUT hook — no restart needed).
+// The in-flight window at swap time keeps its original boundary; the next
+// closed window after the swap aligns to the new timezone's midnight.
+func (s *MergeScheduler) SetLocation(loc *time.Location) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	s.mu.Lock()
+	s.loc.Store(loc)
+	now := time.Now().In(loc)
+	for camID, entry := range s.entries {
+		entry.nextRun = computeNextRun(now, entry.duration, loc)
+		slog.Debug(
+			"merge scheduler: rescheduled after timezone change",
+			"camera_id", camID,
+			"duration", entry.duration,
+			"next_run", entry.nextRun.Format(time.RFC3339),
+		)
+	}
+	s.mu.Unlock()
+	// Wake up the loop to recalculate the earliest next run.
+	select {
+	case s.updated <- struct{}{}:
+	default:
 	}
 }
 
@@ -71,14 +108,14 @@ func (s *MergeScheduler) SetRunFunc(fn MergeRunFunc) {
 func (s *MergeScheduler) AddOrUpdate(cameraID string, duration time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.addOrUpdateAt(time.Now().In(s.loc), cameraID, duration)
+	s.addOrUpdateAt(time.Now().In(s.Loc()), cameraID, duration)
 }
 
 // addOrUpdateAt is the internal version that accepts a fixed time for deterministic testing.
 func (s *MergeScheduler) addOrUpdateAt(now time.Time, cameraID string, duration time.Duration) {
 	s.entries[cameraID] = &mergeEntry{
 		duration: duration,
-		nextRun:  computeNextRun(now, duration, s.loc),
+		nextRun:  computeNextRun(now, duration, s.Loc()),
 	}
 
 	slog.Debug(
@@ -145,7 +182,7 @@ func (s *MergeScheduler) Stop() {
 // Returns the number of cameras triggered. Used for testing.
 // Does NOT block on merge completion — merges run in background goroutines.
 func (s *MergeScheduler) TriggerDue(ctx context.Context) int {
-	return s.triggerDueAt(ctx, time.Now().In(s.loc))
+	return s.triggerDueAt(ctx, time.Now().In(s.Loc()))
 }
 
 func (s *MergeScheduler) triggerDueAt(ctx context.Context, now time.Time) int {
@@ -204,7 +241,7 @@ func (s *MergeScheduler) triggerDueAt(ctx context.Context, now time.Time) int {
 			}(id, closedWindowRef)
 
 			// Recompute next run after this one
-			entry.nextRun = computeNextRun(now, entry.duration, s.loc)
+			entry.nextRun = computeNextRun(now, entry.duration, s.Loc())
 			slog.Debug(
 				"merge scheduler: triggered merge",
 				"camera_id", id,
@@ -230,7 +267,7 @@ func (s *MergeScheduler) runLoop() {
 		var earliest time.Time
 		for _, entry := range s.entries {
 			if entry.nextRun.IsZero() {
-				entry.nextRun = computeNextRun(time.Now().In(s.loc), entry.duration, s.loc)
+				entry.nextRun = computeNextRun(time.Now().In(s.Loc()), entry.duration, s.Loc())
 			}
 			if earliest.IsZero() || entry.nextRun.Before(earliest) {
 				earliest = entry.nextRun
@@ -262,7 +299,7 @@ func (s *MergeScheduler) runLoop() {
 		}
 
 		// Trigger all due cameras
-		s.triggerDueAt(s.ctx, time.Now().In(s.loc))
+		s.triggerDueAt(s.ctx, time.Now().In(s.Loc()))
 	}
 }
 
