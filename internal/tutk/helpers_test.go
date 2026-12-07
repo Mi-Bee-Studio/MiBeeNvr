@@ -9,7 +9,6 @@ package tutk
 import (
 	"encoding/binary"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -198,21 +197,24 @@ func TestGenSessionID(t *testing.T) {
 	id := GenSessionID()
 	require.Len(t, id, 8)
 
-	// Verify it's a LE-encoded nanosecond timestamp
+	// The ID is CSPRNG random (not a clock): microsecond-resolution clocks
+	// collided IDs, and a timestamp leaks the host clock onto the wire.
+	// Nonzero matters: the all-zero slice is the explicit RNG-failure
+	// sentinel, never a legitimate ID. Collision-freedom is covered by
+	// TestGenSessionIDUnique (a microsecond clock collides long before 1000
+	// draws; CSPRNG does not).
 	ts := binary.LittleEndian.Uint64(id)
-	require.Greater(t, ts, uint64(0))
-	// Should be roughly current time in nanoseconds
-	now := uint64(time.Now().UnixNano())
-	// Allow 10 second difference
-	diff := now - ts
-	require.Less(t, diff, uint64(10*time.Second))
+	require.NotZero(t, ts)
 }
 
 func TestGenSessionIDUnique(t *testing.T) {
 	t.Helper()
-	id1 := GenSessionID()
-	id2 := GenSessionID()
-	require.NotEqual(t, id1, id2, "two consecutive session IDs must differ")
+	seen := make(map[string]struct{}, 1000)
+	for range 1000 {
+		id := string(GenSessionID())
+		require.NotContains(t, seen, id, "session IDs must never repeat")
+		seen[id] = struct{}{}
+	}
 }
 
 func TestFindHLEmptyBuffer(t *testing.T) {

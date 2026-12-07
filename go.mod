@@ -54,6 +54,12 @@ require (
 	modernc.org/sqlite v1.64.0
 )
 
+// The upstream passUp guard (#89) is incomplete: a late response can still
+// chansend into the closed responses channel while delete/Terminate closes it
+// (CI race: client_tx.go:565 vs :619, caught 2026-12-07). The fork carries the
+// complete guard — see #1321. Drop this once upstream lands the full fix.
+replace github.com/ghettovoice/gosip => github.com/mickeyzzc/gosip v0.0.0-20261207045125-b495561b66fd
+
 require (
 	github.com/Eyevinn/mp4ff v0.64.0 // indirect
 	github.com/asticode/go-astikit v0.59.0 // indirect

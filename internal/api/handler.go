@@ -325,6 +325,11 @@ func (h *Handler) Close() {
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.NoStoreAPIHeaders)
+	// Default request-body cap for every handler (#1341): JSON payloads are
+	// tiny, and a credentialed (or leaked-token) client could otherwise
+	// stream an unbounded body. Large-upload endpoints exempt themselves and
+	// keep their own bigger, documented caps.
+	r.Use(middleware.BodyLimitMiddleware)
 
 	// Public routes (rate-limited health/readyz/capabilities/events)
 	h.registerPublicRoutes(r)

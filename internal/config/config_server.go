@@ -404,12 +404,19 @@ type WebSocketConfig struct {
 // segment-duration cap: the MP4 muxer holds all samples in RAM until a segment
 // closes, so available RAM bounds the safe maximum segment duration.
 //
-// Reads /proc/meminfo (Linux). On non-Linux or parse failure, returns a
-// conservative 1024 MB so the low-memory (30s) cap applies — never over-estimates.
+// Reads /proc/meminfo (Linux). On platforms without /proc, falls back to
+// TOTAL physical RAM via sysctl (darwin/freebsd, platform-split files): a
+// desktop reporting its full RAM is a far better segment-duration signal
+// than a fixed floor, which silently clamped every non-Linux install to 30s
+// segments no matter how much RAM it had. If that fails too, 1024 MB keeps
+// the conservative (30s) cap — never over-estimates.
 func memAvailableMB() int {
 	const fallback = 1024 // conservative: assume low memory → 30s cap
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {
+		if total, ok := sysTotalMemMB(); ok {
+			return total
+		}
 		return fallback
 	}
 	defer f.Close()
