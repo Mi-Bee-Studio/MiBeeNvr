@@ -1,11 +1,11 @@
 package systemapi
 
 // restart_flag_test.go — the settings PUT responses must be honest about
-// which sections need a restart. Sections whose services/components are
-// constructed and bound at boot (GB28181 SIP, cleanup sweeper, WebDAV,
-// listen port, Vision enable-after-boot) carry restart_required=true;
-// sections applied live (HLS low_latency/max_streams read per StartStream)
-// carry false. #hot-reload audit, 2026-12-07.
+// which sections need a restart. Boot-bound sections (GB28181 SIP, WebDAV
+// enabled/prefix, listen port) carry restart_required=true; everything the
+// hot-reload batches made live (HLS budget, cleanup sweeper, WebDAV
+// read_write, Vision enable, timezone) carries false. #hot-reload audit,
+// 2026-12-07.
 
 import (
 	"encoding/json"
@@ -51,15 +51,21 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, true, out["restart_required"])
 	})
 
-	t.Run("cleanup section", func(t *testing.T) {
+	t.Run("cleanup section stays live", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"cleanup":{"retention_days":14}}`)
-		require.Equal(t, true, out["restart_required"])
+		require.Equal(t, false, out["restart_required"])
 	})
 
-	t.Run("webdav section", func(t *testing.T) {
+	t.Run("webdav read_write stays live", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"webdav":{"read_write":true}}`)
+		require.Equal(t, false, out["restart_required"])
+	})
+
+	t.Run("webdav enable needs restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"webdav":{"enabled":true}}`)
 		require.Equal(t, true, out["restart_required"])
 	})
 
@@ -69,11 +75,11 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, true, out["restart_required"])
 	})
 
-	t.Run("vision enable-after-boot", func(t *testing.T) {
+	t.Run("vision enable stays live (coordinator always constructed)", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		s.deps.Config.Vision.Enabled = false
 		out := putSettings(t, s, `{"vision":{"enabled":true}}`)
-		require.Equal(t, true, out["restart_required"])
+		require.Equal(t, false, out["restart_required"])
 	})
 
 	t.Run("vision url change stays live", func(t *testing.T) {

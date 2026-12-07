@@ -23,6 +23,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/streamsapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/systemapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/event"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
@@ -40,6 +41,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/viewer"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/vision"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/vod"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/whip"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/wsstream"
@@ -232,6 +234,10 @@ type Handler struct {
 	// (merge scheduler + periodic managers + camera schedules). Wired by the
 	// app layer; nil in tests — the settings handler skips it.
 	onTimezoneChanged func(*time.Location)
+	// cleanupMgr / webdavSrv feed the hot-reload settings hooks (cleanup
+	// config, WebDAV read_write). Nil in tests — hooks skip them.
+	cleanupMgr *cleanup.CleanupManager
+	webdavSrv  *webdav.Server
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy

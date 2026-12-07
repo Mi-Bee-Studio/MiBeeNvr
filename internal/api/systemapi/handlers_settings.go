@@ -370,10 +370,8 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// unbounded) accepted values the load then rejected at next start →
 	// crash loop; field-by-field early returns also half-committed a save
 	// when a later field failed.
-	cleanupChanged := false
 	webdavChanged := false
 	listenChanged := false
-	visionEnableChanged := false
 	if body.Cleanup != nil {
 
 		merged := s.deps.Config.Cleanup
@@ -403,10 +401,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if merged != s.deps.Config.Cleanup {
-			cleanupChanged = true
-		}
 		s.deps.Config.Cleanup = merged
+		// Hot-apply: the sweeper adopts the new config on its next sweep and
+		// resets its ticker when the interval changed.
+		if s.deps.Cleanup != nil {
+			s.deps.Cleanup.SetConfig(merged)
+		}
 	}
 
 	// Update storage root (#395) — next-start semantics, see body.Storage.
@@ -535,10 +535,19 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
+			// read_write gates methods per request — hot-swap it; the handler
+			// construction and route mount (enabled/prefix) stay boot-bound.
+			if s.deps.WebDAV != nil {
+				s.deps.WebDAV.SetReadWrite(*body.WebDAV.ReadWrite)
+				webdavChanged = body.WebDAV.Enabled != nil || body.WebDAV.PathPrefix != nil
+			} else {
+				webdavChanged = true
+			}
+		} else {
+			// The WebDAV handler + route mount are built at boot — enabled /
+			// prefix changes apply on the next start.
+			webdavChanged = true
 		}
-		// The WebDAV handler + route mount are built at boot — section changes
-		// apply on the next start.
-		webdavChanged = true
 	}
 
 	// Update vision consumer instances (multi-instance routing). The
@@ -587,12 +596,6 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.deps.Config.Vision.URL = strings.TrimSpace(*body.Vision.URL)
 		}
 		if body.Vision.Enabled != nil {
-			// The coordinator is constructed at boot only when Vision starts
-			// enabled; disabling live works (push-time gate), enabling live
-			// does not — flag it so the UI can ask for a restart.
-			if *body.Vision.Enabled && !s.deps.Config.Vision.Enabled {
-				visionEnableChanged = true
-			}
 			s.deps.Config.Vision.Enabled = *body.Vision.Enabled
 		}
 		logger.Info("vision settings updated",
@@ -890,11 +893,11 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
-		gbChanged || webdavChanged || listenChanged || cleanupChanged || visionEnableChanged {
+		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
 		// are constructed and bound at boot (remote offload, doorbell, DLNA,
-		// notifications, GB28181 SIP, WebDAV, cleanup sweeper, HTTP listen
-		// port, Vision boot-gate).
+		// notifications, GB28181 SIP, WebDAV enabled/prefix, HTTP listen
+		// port).
 		writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": true})
 		return
 	}

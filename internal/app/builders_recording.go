@@ -157,21 +157,24 @@ func buildRecordingDeps(deps *appDeps) {
 	// Only active when [vision].enabled = true AND Vision sends heartbeats.
 	// Constructed AFTER the camera manager — the sub-layer analysis tier
 	// (#514) acquires its on-demand sub-stream sources through it.
+	// Constructed unconditionally: the coordinator reads cfg.Vision live per
+	// segment push and self-noops when disabled, so enabling Vision in
+	// settings takes effect without a restart (hot-reload audit 2026-12-07).
+	deps.visionMgr = vision.NewCoordinator(
+		func() config.VisionConfig { return cfg.Vision },
+		func() string { return cfg.Storage.RootDir },
+		deps.eventBus,
+		db,
+		camMgr,
+	)
+	// 多实例路由:相机的 vision_targets(空 = 全部启用实例)。
+	deps.visionMgr.SetCameraTargets(func(cameraID string) []string {
+		if cam := camMgr.GetCameraConfig(cameraID); cam != nil {
+			return cam.VisionTargets
+		}
+		return nil
+	})
 	if cfg.Vision.Enabled {
-		deps.visionMgr = vision.NewCoordinator(
-			func() config.VisionConfig { return cfg.Vision },
-			func() string { return cfg.Storage.RootDir },
-			deps.eventBus,
-			db,
-			camMgr,
-		)
-		// 多实例路由:相机的 vision_targets(空 = 全部启用实例)。
-		deps.visionMgr.SetCameraTargets(func(cameraID string) []string {
-			if cam := camMgr.GetCameraConfig(cameraID); cam != nil {
-				return cam.VisionTargets
-			}
-			return nil
-		})
 		slog.Info("Vision push integration enabled",
 			"url", cfg.Vision.URL,
 			"instances", len(cfg.Vision.EffectiveInstances()),

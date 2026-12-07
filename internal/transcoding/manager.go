@@ -55,6 +55,16 @@ type ManagerConfig struct {
 	Config          *config.Config
 }
 
+// ApplyRuntimeConfig hot-applies the worker budget and per-job parameters
+// (settings PUT hook). MaxWorkers is clamped to the hardware limit the same
+// way the constructor does; the queue applies it on the next dispatch tick.
+func (m *TranscodeManager) ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration) {
+	if maxWorkers > m.caps.MaxConcurrentStreams {
+		maxWorkers = m.caps.MaxConcurrentStreams
+	}
+	m.queue.SetRuntimeConfig(maxWorkers, jobTimeout)
+}
+
 // NewTranscodeManager probes hardware, validates capabilities, and creates the manager.
 // Returns an error if the self-check fails (FFmpeg missing, no encoder, etc.).
 // The caller should check the error and only assign the manager on success.

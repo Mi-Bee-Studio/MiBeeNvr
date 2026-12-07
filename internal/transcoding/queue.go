@@ -275,6 +275,19 @@ func (q *TranscodeQueue) SetCompletionFunc(fn CompletionFunc) {
 	q.completionFn = fn
 }
 
+// SetRuntimeConfig hot-swaps the per-dispatch/per-job parameters (settings
+// PUT hook). MaxWorkers takes effect on the next dispatch tick — running
+// workers are untouched; JobTimeout/ReplaceOriginal apply to the next job.
+// Structural fields (paths) stay boot-fixed.
+func (q *TranscodeQueue) SetRuntimeConfig(maxWorkers int, jobTimeout time.Duration) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if maxWorkers > 0 {
+		q.config.MaxWorkers = maxWorkers
+	}
+	q.config.JobTimeout = jobTimeout
+}
+
 // dispatchPending polls the DB for pending tasks and starts workers up to MaxWorkers.
 func (q *TranscodeQueue) dispatchPending(ctx context.Context) {
 	q.mu.Lock()

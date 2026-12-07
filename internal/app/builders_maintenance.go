@@ -39,6 +39,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 
 	// Step 8: Cleanup manager
 	cleanupMgr, err := cleanup.NewCleanupManager(db, store, cfg.Cleanup, m)
+	deps.cleanupMgr = cleanupMgr
 	if err != nil {
 		return timelapseSourceDeleter{}, nil, nil, fmt.Errorf("cleanup: %w", err)
 	}
