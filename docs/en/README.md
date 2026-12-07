@@ -98,6 +98,7 @@
 | [CLI Reference](cli.md) | All subcommands and flags |
 | [API Reference](api/README.md) | REST API, endpoint by endpoint |
 | [Upgrade Guide](upgrade-guide.md) | Breaking changes and migration steps per version |
+| [Known Issues & Workarounds](known-issues-faq.md) | Known issues in the last 3 major version lines with immediately usable workarounds (rolling page) |
 | [Troubleshooting](troubleshooting.md) | Common issues and solutions |
 | [Performance Tuning](performance.md) | Memory tiers, GOMEMLIMIT, background IO budget |
 | [Performance Benchmark](performance-benchmark.md) | The 2026-09 self-test report: capacity and resource curves across three hardware tiers |
