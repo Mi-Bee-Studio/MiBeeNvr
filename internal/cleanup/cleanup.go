@@ -9,8 +9,6 @@ package cleanup
 // Cleanup strategies were split out by responsibility (#227).
 
 import (
-	"sync/atomic"
-
 	"context"
 	"fmt"
 	"io/fs"
@@ -18,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"

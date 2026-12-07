@@ -3,14 +3,13 @@
 package webdav
 
 import (
-	"sync/atomic"
-
 	"context"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
