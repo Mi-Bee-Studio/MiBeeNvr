@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/systemapi"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 )
 
 // systemDeps adapts the Handler's fields to the system domain Deps.
@@ -21,6 +23,9 @@ func systemDeps(h *Handler) systemapi.Deps {
 		UpSince:           func() time.Time { return appStartTime },
 		OnTimezoneChanged: h.onTimezoneChanged,
 		HLS:               h.hlsMgr,
+		Cleanup:           h.cleanupMgr,
+		WebDAV:            h.webdavSrv,
+		ListenChange:      listenChangeFn,
 	}
 }
 
@@ -39,5 +44,13 @@ func (h *Handler) SetTranscodeManager(mgr TranscodeManagerAPI) { h.transcodeMgr 
 // SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
 // settings PUT (builders_http.go). Nil = the settings handler skips it.
 func (h *Handler) SetOnTimezoneChanged(fn func(*time.Location)) { h.onTimezoneChanged = fn }
+
+// SetCleanupManager wires the running cleanup sweeper for hot config
+// (builders_maintenance.go).
+func (h *Handler) SetCleanupManager(m *cleanup.CleanupManager) { h.cleanupMgr = m }
+
+// SetWebDAVServer wires the live WebDAV server for hot read_write
+// (builders_http.go).
+func (h *Handler) SetWebDAVServer(s *webdav.Server) { h.webdavSrv = s }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }

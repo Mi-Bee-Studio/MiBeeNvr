@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -320,7 +321,25 @@ func main() {
 		go func() {
 			slog.Info("MiBee NVR HTTPS listening", "version", appVersion, "addr", cfg.Server.TLSListen,
 				"cert", cfg.Server.CertFile)
-			if err := tlsSrv.ListenAndServeTLS(cfg.Server.CertFile, cfg.Server.KeyFile); err != nil && err != http.ErrServerClosed {
+			// Cert material via GetCertificate: the pair is re-read from disk
+			// on handshakes, so renewing (or re-running the self-signed
+			// generator) takes effect without a restart. The tls_listen
+			// ADDRESS itself stays boot-bound.
+			ln, lerr := net.Listen("tcp", cfg.Server.TLSListen)
+			if lerr != nil {
+				slog.Error("https listen", "error", lerr)
+				os.Exit(1)
+			}
+			tlsConf := &tls.Config{
+				GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+					cert, cerr := tls.LoadX509KeyPair(cfg.Server.CertFile, cfg.Server.KeyFile)
+					if cerr != nil {
+						return nil, cerr
+					}
+					return &cert, nil
+				},
+			}
+			if err := tlsSrv.Serve(tls.NewListener(ln, tlsConf)); err != nil && err != http.ErrServerClosed {
 				slog.Error("https", "error", err)
 				os.Exit(1)
 			}

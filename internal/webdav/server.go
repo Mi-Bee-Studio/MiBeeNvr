@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
@@ -28,7 +29,7 @@ type Server struct {
 	pathPrefix string
 	authMW     func(http.Handler) http.Handler
 	db         *storage.DB
-	readWrite  bool
+	readWrite  atomic.Bool
 }
 
 // NewServer creates a new WebDAV server.
@@ -41,13 +42,20 @@ func NewServer(store *storage.Manager, pathPrefix string, authMW func(http.Handl
 	if pathPrefix == "" {
 		pathPrefix = "/dav"
 	}
-	return &Server{
+	s := &Server{
 		store:      store,
 		pathPrefix: pathPrefix,
 		authMW:     authMW,
 		db:         db,
-		readWrite:  readWrite,
 	}
+	s.readWrite.Store(readWrite)
+	return s
+}
+
+// SetReadWrite hot-swaps the write-method gate (settings PUT hook) — the
+// next request reads it, no restart.
+func (s *Server) SetReadWrite(rw bool) {
+	s.readWrite.Store(rw)
 }
 
 // statusCapturingWriter wraps http.ResponseWriter to capture the status code.
@@ -89,7 +97,7 @@ func (s *Server) Handler() http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND":
 			davHandler.ServeHTTP(w, r)
 		case http.MethodPut, "MKCOL", http.MethodDelete, "COPY", "MOVE", "LOCK", "UNLOCK":
-			if !s.readWrite {
+			if !s.readWrite.Load() {
 				http.Error(w, "Forbidden: read-only WebDAV server", http.StatusForbidden)
 				return
 			}

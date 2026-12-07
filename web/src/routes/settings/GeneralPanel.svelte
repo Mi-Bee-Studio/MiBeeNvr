@@ -111,11 +111,17 @@
       if (port !== savedListenPort) {
         body.server = { listen: `:${portNum}` };
       }
-      await updateSettings(body);
-      portChanged = port !== savedListenPort;
+      const resp = await updateSettings(body);
+      // Wired installs rebind the port live (status "applying") — tell the
+      // user to reopen on the new port; unwired ones flag a restart.
+      if (resp.status === 'applying') {
+        showToast(t('settings.portHotApplyHint'), 'success');
+      } else {
+        portChanged = resp.restart_required === true && port !== savedListenPort;
+        showToast(t('settings.saved'), 'success');
+      }
       savedTimezone = selectedTimezone; // re-snapshot after success
       savedListenPort = port; // re-snapshot after success
-      showToast(t('settings.saved'), 'success');
     } catch (e) {
       showToast(e instanceof Error ? e.message : t('common.failedSaveSettings'), 'error');
       throw e; // let the shell surface save failures

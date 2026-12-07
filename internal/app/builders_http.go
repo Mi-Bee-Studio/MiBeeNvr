@@ -309,6 +309,7 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	var davHandler http.Handler
 	if cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled {
 		davSrv := webdav.NewServer(store, cfg.WebDAV.PathPrefix, authMW, db, cfg.WebDAV.ReadWrite)
+		deps.webdavSrv = davSrv
 		davHandler = davSrv.Handler()
 	}
 

@@ -234,7 +234,17 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		logger.Warn("failed to save config", "error", err)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+	// max_workers hot-applies to the running queue (dispatch reads it per
+	// tick; the manager clamps to the hardware limit). The enabled gate is
+	// read live by ResolveTranscodingConfig — but the manager itself is only
+	// constructed when the subsystem starts enabled, so enabling after boot
+	// still needs a restart.
+	if body.MaxWorkers != nil && s.deps.TranscodeMgr != nil {
+		jt, _ := time.ParseDuration(s.deps.Config.Transcoding.JobTimeout)
+		s.deps.TranscodeMgr.ApplyRuntimeConfig(*body.MaxWorkers, jt)
+	}
+	bootGated := body.Enabled != nil && *body.Enabled && s.deps.TranscodeMgr == nil
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": bootGated})
 }
 
 // handleGetAutoDiscoverSettings returns the current auto_discover config. The

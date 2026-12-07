@@ -28,6 +28,9 @@ type TranscodeDownloader interface {
 type TranscodeManagerAPI interface {
 	GetStatus() transcoding.ManagerStatus
 	Queue() transcoding.QueueAPI
+	// ApplyRuntimeConfig hot-applies the worker budget / per-job timeout
+	// (settings PUT hook). Nil-safe at the call site.
+	ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration)
 }
 
 // --- Self-check endpoint ---

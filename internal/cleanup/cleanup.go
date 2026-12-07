@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
@@ -41,11 +42,14 @@ var logger = slogx.Component("cleanup")
 //   - Time-based: delete recordings older than retention period
 //   - Disk-threshold: delete oldest recordings when disk usage exceeds threshold
 type CleanupManager struct {
-	db                        *storage.DB
-	store                     *storage.Manager
-	retention                 time.Duration
-	diskThreshold             int // percent
-	interval                  time.Duration
+	db            *storage.DB
+	store         *storage.Manager
+	retention     time.Duration
+	diskThreshold int // percent
+	interval      time.Duration
+	// liveCfg publishes settings-PUT updates; the Run goroutine adopts them
+	// each sweep (single writer of the plain fields above).
+	liveCfg                   atomic.Pointer[config.CleanupConfig]
 	metrics                   *metrics.Metrics
 	healthEnabled             bool
 	healthRetention           time.Duration
@@ -118,6 +122,33 @@ func NewCleanupManager(db *storage.DB, store *storage.Manager, cfg config.Cleanu
 		metrics:         m,
 		motionAwareDisk: cfg.MotionAwareDiskCleanupEnabled(),
 	}, nil
+}
+
+// SetConfig publishes new cleanup settings (settings PUT hook). The running
+// loop adopts them on the next sweep via applyLiveConfig — no restart.
+func (cm *CleanupManager) SetConfig(cfg config.CleanupConfig) {
+	cm.liveCfg.Store(&cfg)
+}
+
+// applyLiveConfig adopts a published config, resetting the sweep ticker when
+// the interval changed. Called only from the Run goroutine.
+func (cm *CleanupManager) applyLiveConfig(ticker *time.Ticker) {
+	c := cm.liveCfg.Load()
+	if c == nil {
+		return
+	}
+	interval, err := time.ParseDuration(c.CheckInterval)
+	if err != nil || interval <= 0 {
+		interval = time.Hour
+	}
+	cm.retention = time.Duration(c.RetentionDays) * 24 * time.Hour
+	cm.diskThreshold = c.DiskThresholdPercent
+	cm.motionAwareDisk = c.MotionAwareDiskCleanupEnabled()
+	if interval != cm.interval {
+		cm.interval = interval
+		ticker.Reset(interval)
+	}
+	cm.liveCfg.Store(nil)
 }
 
 // SetHealthConfig enables or disables health event retention cleanup.
@@ -203,6 +234,7 @@ func (cm *CleanupManager) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			cm.applyLiveConfig(ticker)
 			cm.RunOnce(ctx)
 		case <-metricsTicker.C:
 			// Only update metrics if wired; non-fatal on error.

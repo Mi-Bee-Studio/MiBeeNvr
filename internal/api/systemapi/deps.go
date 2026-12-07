@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 )
 
 // Deps is what this domain needs from the API assembly. Optional capabilities
@@ -49,6 +51,18 @@ type Deps struct {
 	// The app wires it to hot-swap the merge/schedule components so a
 	// timezone change takes effect without a restart. Nil = no-op (tests).
 	OnTimezoneChanged func(*time.Location)
+	// Cleanup is the running cleanup sweeper. The settings PUT publishes the
+	// new CleanupConfig to it (applied on the next sweep, no restart).
+	// Nil in tests.
+	Cleanup *cleanup.CleanupManager
+	// WebDAV is the live WebDAV server. read_write hot-applies via
+	// SetReadWrite; enabled/path_prefix stay boot-bound. Nil in tests.
+	WebDAV *webdav.Server
+	// ListenChange is the listener-swap trigger (bind new → drain old →
+	// serve), injected from main via api.SetListenChangeFunc. When wired the
+	// settings PUT rebinds the Web port live instead of flagging a restart.
+	// Nil = not wired (tests / in-process API builds) → restart flag.
+	ListenChange func(addr string) error
 	// HLS is the live HLS manager. The streaming settings PUT applies
 	// low_latency / max_streams to it immediately (both are read per
 	// StartStream, so new streams pick the new values up without a

@@ -370,10 +370,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// unbounded) accepted values the load then rejected at next start →
 	// crash loop; field-by-field early returns also half-committed a save
 	// when a later field failed.
-	cleanupChanged := false
 	webdavChanged := false
 	listenChanged := false
-	visionEnableChanged := false
+	hotListenAddr := ""
 	if body.Cleanup != nil {
 
 		merged := s.deps.Config.Cleanup
@@ -403,10 +402,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if merged != s.deps.Config.Cleanup {
-			cleanupChanged = true
-		}
 		s.deps.Config.Cleanup = merged
+		// Hot-apply: the sweeper adopts the new config on its next sweep and
+		// resets its ticker when the interval changed.
+		if s.deps.Cleanup != nil {
+			s.deps.Cleanup.SetConfig(merged)
+		}
 	}
 
 	// Update storage root (#395) — next-start semantics, see body.Storage.
@@ -535,10 +536,19 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
+			// read_write gates methods per request — hot-swap it; the handler
+			// construction and route mount (enabled/prefix) stay boot-bound.
+			if s.deps.WebDAV != nil {
+				s.deps.WebDAV.SetReadWrite(*body.WebDAV.ReadWrite)
+				webdavChanged = body.WebDAV.Enabled != nil || body.WebDAV.PathPrefix != nil
+			} else {
+				webdavChanged = true
+			}
+		} else {
+			// The WebDAV handler + route mount are built at boot — enabled /
+			// prefix changes apply on the next start.
+			webdavChanged = true
 		}
-		// The WebDAV handler + route mount are built at boot — section changes
-		// apply on the next start.
-		webdavChanged = true
 	}
 
 	// Update vision consumer instances (multi-instance routing). The
@@ -587,12 +597,6 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.deps.Config.Vision.URL = strings.TrimSpace(*body.Vision.URL)
 		}
 		if body.Vision.Enabled != nil {
-			// The coordinator is constructed at boot only when Vision starts
-			// enabled; disabling live works (push-time gate), enabling live
-			// does not — flag it so the UI can ask for a restart.
-			if *body.Vision.Enabled && !s.deps.Config.Vision.Enabled {
-				visionEnableChanged = true
-			}
 			s.deps.Config.Vision.Enabled = *body.Vision.Enabled
 		}
 		logger.Info("vision settings updated",
@@ -634,10 +638,28 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, "listen must be a valid port (1-65535)")
 			return
 		}
-		s.deps.Config.Server.Listen = fmt.Sprintf(":%d", port)
-		// The HTTP listener bound at boot serves the old port until restart
-		// (the loopback-only /api/system/listen endpoint rebinds live).
-		listenChanged = true
+		addr := fmt.Sprintf(":%d", port)
+		if s.deps.ListenChange != nil {
+			// The listener-swap func is wired (binary/desktop installs): hand
+			// the whole change to it — it validates, mutates, persists and
+			// rebinds bind-new → drain-old, keeping the old port serving if
+			// the new bind fails. Like /api/system/listen, rebind AFTER the
+			// response flushes: this response rides the very listener being
+			// torn down. Do NOT pre-mutate cfg here — applyListenAddr
+			// short-circuits when the value already matches.
+			hotListenAddr = addr
+			go func(fn func(string) error, a string) {
+				time.Sleep(300 * time.Millisecond)
+				if err := fn(a); err != nil {
+					logger.Error("settings: listen rebind failed", "addr", a, "error", err)
+				}
+			}(s.deps.ListenChange, addr)
+		} else {
+			s.deps.Config.Server.Listen = addr
+			// Not wired (tests / in-process API builds): the listener bound
+			// at boot serves the old port until restart.
+			listenChanged = true
+		}
 	}
 
 	gbChanged := false
@@ -889,12 +911,22 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		logger.Warn("failed to save config", "error", err)
 	}
 
+	// Hot listen rebind scheduled and nothing else needs a restart — report
+	// the applying semantics (the swap lands right after this response).
+	if hotListenAddr != "" && !listenChanged &&
+		!(remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
+			gbChanged || webdavChanged) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "applying", "listen": hotListenAddr, "restart_required": false,
+		})
+		return
+	}
 	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
-		gbChanged || webdavChanged || listenChanged || cleanupChanged || visionEnableChanged {
+		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
 		// are constructed and bound at boot (remote offload, doorbell, DLNA,
-		// notifications, GB28181 SIP, WebDAV, cleanup sweeper, HTTP listen
-		// port, Vision boot-gate).
+		// notifications, GB28181 SIP, WebDAV enabled/prefix, HTTP listen
+		// port).
 		writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": true})
 		return
 	}

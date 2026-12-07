@@ -43,6 +43,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timesync"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/vision"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/whip"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/wsstream"
@@ -150,6 +151,7 @@ type appDeps struct {
 
 	// Cleanup
 	cleanupMgr     *cleanup.CleanupManager
+	webdavSrv      *webdav.Server
 	archiveDeleter *cleanup.ArchiveDeleter
 
 	// Offload (optional, issue #874): S3-compatible remote upload of merged
