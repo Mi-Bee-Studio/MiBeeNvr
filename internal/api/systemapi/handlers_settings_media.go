@@ -3,6 +3,7 @@ package systemapi
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 )
@@ -28,8 +29,8 @@ func (s *server) handleGetStreamingSettings(w http.ResponseWriter, r *http.Reque
 		"hls": map[string]any{
 			"low_latency": s.deps.Config.HLS.LowLatencyEnabled(),
 			// Concurrent HLS preview-stream budget — the global LRU eviction
-			// threshold shared by all clients (#1072). Takes effect at
-			// restart (the Manager reads it at construction).
+			// threshold shared by all clients (#1072). Applied live by the
+			// PUT (read per StartStream; existing streams keep serving).
 			"max_streams": s.deps.Config.HLS.MaxStreams,
 		},
 		// RTMP/SRT ingest settings. The streaming panel persisted nothing for
@@ -135,6 +136,15 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 			}
 			s.deps.Config.HLS.MaxStreams = *body.HLS.MaxStreams
 		}
+		// Both values are read per StartStream in the manager, so applying
+		// them live is safe: low_latency shapes newly started streams and
+		// max_streams is the LRU threshold checked on every subsequent
+		// StartStream. Mirror the boot wiring (builders_streaming.go).
+		if s.deps.HLS != nil {
+			partDur, _ := time.ParseDuration(s.deps.Config.HLS.PartMinDuration)
+			s.deps.HLS.SetLowLatency(s.deps.Config.HLS.LowLatencyEnabled(), partDur)
+			s.deps.HLS.SetMaxStreams(s.deps.Config.HLS.MaxStreams)
+		}
 	}
 
 	if body.RTMP != nil {
@@ -172,7 +182,11 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		logger.Warn("failed to save config", "error", err)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+	// RTMP/SRT/FLV values feed components that bind or snapshot at boot
+	// (listeners, the WebSocket manager) — the restart flag is honest per
+	// section. HLS low_latency/max_streams were applied live above.
+	listenerBound := body.RTMP != nil || body.SRT != nil || body.FLV != nil
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": listenerBound})
 }
 
 func (s *server) handleGetTranscodingSettings(w http.ResponseWriter, r *http.Request) {

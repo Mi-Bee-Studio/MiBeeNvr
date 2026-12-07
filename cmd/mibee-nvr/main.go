@@ -262,15 +262,18 @@ func main() {
 		upd := update.New(appVersion, cfg.Update.Repo, cfg.Update.Channel, interval)
 		// Opt-in bare-metal auto-apply (#647): on the first sighting of a newer
 		// stable release, hand off to the root helper unit (polkit-authorized).
-		// Best-effort — trigger failures are logged, never fatal.
-		if cfg.Update.IsAutoApply() {
-			upd.SetOnAvailable(func(st update.Status) {
-				if err := update.TriggerAutoApply(appVersion, st, update.Deployment(),
-					cfg.Storage.RootDir, update.StartHelperUnit); err != nil {
-					slog.Warn("update: auto-apply trigger failed", "error", err)
-				}
-			})
-		}
+		// Best-effort — trigger failures are logged, never fatal. The hook is
+		// armed unconditionally and re-reads cfg.Update at fire time, so the
+		// settings toggle applies from the next check cycle (no restart).
+		upd.SetOnAvailable(func(st update.Status) {
+			if !cfg.Update.IsAutoApply() {
+				return
+			}
+			if err := update.TriggerAutoApply(appVersion, st, update.Deployment(),
+				cfg.Storage.RootDir, update.StartHelperUnit); err != nil {
+				slog.Warn("update: auto-apply trigger failed", "error", err)
+			}
+		})
 		upd.Start(ctx)
 		defer upd.Stop()
 		api.SetUpdateChecker(upd)

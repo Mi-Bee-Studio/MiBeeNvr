@@ -20,6 +20,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		Downloader:        h.downloader,
 		UpSince:           func() time.Time { return appStartTime },
 		OnTimezoneChanged: h.onTimezoneChanged,
+		HLS:               h.hlsMgr,
 	}
 }
 
