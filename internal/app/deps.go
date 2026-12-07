@@ -135,14 +135,22 @@ type appDeps struct {
 	// notifyCancel cancels a HOT-restarted dispatcher's context (settings
 	// PUT hook rebuilds it outside the boot registry).
 	notifyCancel context.CancelFunc
+	// dlnaCancel / doorbellCancel — same hot-restart context ownership for
+	// the DLNA and doorbell servers.
+	dlnaCancel     context.CancelFunc
+	doorbellCancel context.CancelFunc
 	// onNotificationsChanged re-runs the dispatcher lifecycle after a
 	// settings PUT mutated cfg.Notifications (stop old → rebuild → start).
 	// Wired in builders_maintenance; nil = the PUT flags a restart.
 	onNotificationsChanged func() error
-	snapRunner             *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
-	ftpServer              *ftp.Server
-	dlnaServer             *dlna.Server
-	doorbellServer         *doorbell.Server
+	// onDLNAChanged / onDoorbellChanged — same lifecycle hooks for the DLNA
+	// media server and the SIP doorbell ingress.
+	onDLNAChanged     func() error
+	onDoorbellChanged func() error
+	snapRunner        *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
+	ftpServer         *ftp.Server
+	dlnaServer        *dlna.Server
+	doorbellServer    *doorbell.Server
 	// onboarding is the zero-touch camera onboarding manager (#1120); nil
 	// unless camera_onboarding.enabled.
 	onboarding        *onboarding.Manager

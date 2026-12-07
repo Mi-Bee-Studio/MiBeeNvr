@@ -58,6 +58,11 @@ type Deps struct {
 	// WebDAV is the live WebDAV server. read_write hot-applies via
 	// SetReadWrite; enabled/path_prefix stay boot-bound. Nil in tests.
 	WebDAV *webdav.Server
+	// OnDLNAChanged / OnDoorbellChanged re-run the DLNA media server / SIP
+	// doorbell lifecycle after a settings PUT mutated their sections (stop →
+	// rebuild → start). Nil = not wired → the PUT flags a restart.
+	OnDLNAChanged     func() error
+	OnDoorbellChanged func() error
 	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
 	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
 	// restart). Nil = not wired → the PUT flags a restart instead.

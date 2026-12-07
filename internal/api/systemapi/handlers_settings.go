@@ -372,6 +372,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// when a later field failed.
 	webdavChanged := false
 	listenChanged := false
+	restartFlagged := false // sections whose services stayed boot-bound on unwired builds
 	hotListenAddr := ""
 	if body.Cleanup != nil {
 
@@ -744,7 +745,6 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// validate with the SAME rules the startup load enforces
 	// (config.Validate), rolling the section back on failure (#867
 	// discipline).
-	doorbellChanged := false
 	if body.Doorbell != nil {
 		merged := s.deps.Config.Doorbell
 		db := body.Doorbell
@@ -827,11 +827,24 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		doorbellChanged = true
+		// Hot lifecycle: stop → rebuild → start (or plain stop when
+		// disabled). On apply failure roll the section back and rebuild the
+		// previous server.
+		if s.deps.OnDoorbellChanged != nil {
+			if err := s.deps.OnDoorbellChanged(); err != nil {
+				s.deps.Config.Doorbell = prev
+				if rberr := s.deps.OnDoorbellChanged(); rberr != nil {
+					logger.Error("doorbell rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "doorbell apply failed: "+err.Error())
+				return
+			}
+		} else {
+			restartFlagged = true
+		}
 	}
 
 	// DLNA media server (#970) — same next-start semantics as doorbell.
-	dlnaChanged := false
 	if body.DLNA != nil {
 		merged := s.deps.Config.DLNA
 		if body.DLNA.Enabled != nil {
@@ -853,12 +866,23 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		dlnaChanged = true
+		// Hot lifecycle, same shape as doorbell/notifications.
+		if s.deps.OnDLNAChanged != nil {
+			if err := s.deps.OnDLNAChanged(); err != nil {
+				s.deps.Config.DLNA = prev
+				if rberr := s.deps.OnDLNAChanged(); rberr != nil {
+					logger.Error("dlna rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "dlna apply failed: "+err.Error())
+				return
+			}
+		} else {
+			restartFlagged = true
+		}
 	}
 
 	// Outbound alert forwarding (notifications) — same next-start semantics
 	// as doorbell/DLNA: the dispatcher and its sinks are constructed at boot.
-	notificationsChanged := false
 	if body.Notifications != nil {
 		merged := s.deps.Config.Notifications
 		if body.Notifications.Enabled != nil {
@@ -916,7 +940,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			notificationsChanged = true
+			restartFlagged = true
 		}
 	}
 
@@ -928,14 +952,13 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// Hot listen rebind scheduled and nothing else needs a restart — report
 	// the applying semantics (the swap lands right after this response).
 	if hotListenAddr != "" && !listenChanged &&
-		!(remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
-			gbChanged || webdavChanged) {
+		!(remoteOffloadChanged || restartFlagged || gbChanged || webdavChanged) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status": "applying", "listen": hotListenAddr, "restart_required": false,
 		})
 		return
 	}
-	if remoteOffloadChanged || doorbellChanged || dlnaChanged ||
+	if remoteOffloadChanged || restartFlagged ||
 		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
 		// are constructed and bound at boot (remote offload, doorbell, DLNA,

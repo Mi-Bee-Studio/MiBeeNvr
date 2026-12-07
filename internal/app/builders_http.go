@@ -68,6 +68,12 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onNotificationsChanged != nil {
 		handler.SetOnNotificationsChanged(deps.onNotificationsChanged)
 	}
+	if deps.onDLNAChanged != nil {
+		handler.SetOnDLNAChanged(deps.onDLNAChanged)
+	}
+	if deps.onDoorbellChanged != nil {
+		handler.SetOnDoorbellChanged(deps.onDoorbellChanged)
+	}
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)

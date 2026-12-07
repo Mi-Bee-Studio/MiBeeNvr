@@ -299,27 +299,85 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// Step 10b: Optional DLNA media server (#970) — SSDP + ContentDirectory
 	// for TVs/players on the LAN. Default off; binds only to the configured
 	// (or auto-detected LAN) interfaces.
-	if cfg.DLNA.Enabled {
-		friendly := cfg.DLNA.FriendlyName
-		if friendly == "" {
-			friendly = cfg.Server.DeviceName
+	// Hot-rebuild hook (settings PUT): stop the running server, rebuild from
+	// the live config, start on a hook-owned context. Start stays
+	// best-effort (bind failure logs and disables, same as boot).
+	deps.onDLNAChanged = func() error {
+		if deps.dlnaServer != nil {
+			if deps.dlnaCancel != nil {
+				deps.dlnaCancel()
+				deps.dlnaCancel = nil
+			}
+			if err := deps.dlnaServer.Stop(); err != nil {
+				slog.Warn("dlna stop (hot rebuild)", "error", err)
+			}
+			deps.dlnaServer = nil
 		}
-		host, _ := os.Hostname()
-		deps.dlnaServer = dlna.NewServer(dlna.ServerConfig{
-			Port:         cfg.DLNA.Port,
-			Interfaces:   cfg.DLNA.Interfaces,
-			FriendlyName: friendly,
-		}, db, store, host+"|"+store.RootDir())
+		if !cfg.DLNA.Enabled {
+			return nil
+		}
+		srv := buildDLNAServer(cfg, deps)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.dlnaServer = srv
+		deps.dlnaCancel = cancel
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("dlna (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
+	if cfg.DLNA.Enabled {
+		deps.dlnaServer = buildDLNAServer(cfg, deps)
 	}
 
 	// Step 10c: Optional SIP doorbell ingress (#971) — registrar + INVITE
 	// handling; ring events flow to the bus, snapshots reuse the shared
 	// runner (#656). Default off; lan_only refuses WAN sources outright.
+	// Same hot-rebuild hook shape as DLNA.
+	deps.onDoorbellChanged = func() error {
+		if deps.doorbellServer != nil {
+			if deps.doorbellCancel != nil {
+				deps.doorbellCancel()
+				deps.doorbellCancel = nil
+			}
+			deps.doorbellServer.Stop()
+			deps.doorbellServer = nil
+		}
+		if !cfg.Doorbell.Enabled {
+			return nil
+		}
+		srv := doorbell.NewServer(doorbell.ConfigFrom(cfg.Doorbell), deps.eventBus, deps.snapRunner)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.doorbellServer = srv
+		deps.doorbellCancel = cancel
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("doorbell (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.Doorbell.Enabled {
 		deps.doorbellServer = doorbell.NewServer(doorbell.ConfigFrom(cfg.Doorbell), deps.eventBus, deps.snapRunner)
 	}
 
 	return tlSourceDeleter, snapCapturer, triggerDispatcher, nil
+}
+
+// buildDLNAServer maps the DLNA config onto the media server (shared by the
+// boot construction and the settings PUT hot-rebuild hook).
+func buildDLNAServer(cfg *config.Config, deps *appDeps) *dlna.Server {
+	friendly := cfg.DLNA.FriendlyName
+	if friendly == "" {
+		friendly = cfg.Server.DeviceName
+	}
+	host, _ := os.Hostname()
+	return dlna.NewServer(dlna.ServerConfig{
+		Port:         cfg.DLNA.Port,
+		Interfaces:   cfg.DLNA.Interfaces,
+		FriendlyName: friendly,
+	}, deps.db, deps.store, host+"|"+deps.store.RootDir())
 }
 
 // buildNotifyService maps the notifications config onto the dispatcher,

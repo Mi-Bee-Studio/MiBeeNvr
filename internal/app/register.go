@@ -671,6 +671,10 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted server runs on the hook's own context.
+				if deps.dlnaCancel != nil {
+					deps.dlnaCancel()
+				}
 				return deps.dlnaServer.Stop()
 			},
 		}); err != nil {
@@ -709,6 +713,10 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted server runs on the hook's own context.
+				if deps.doorbellCancel != nil {
+					deps.doorbellCancel()
+				}
 				deps.doorbellServer.Stop()
 				return nil
 			},

@@ -27,6 +27,8 @@ func systemDeps(h *Handler) systemapi.Deps {
 		WebDAV:                 h.webdavSrv,
 		ListenChange:           listenChangeFn,
 		OnNotificationsChanged: h.onNotificationsChanged,
+		OnDLNAChanged:          h.onDLNAChanged,
+		OnDoorbellChanged:      h.onDoorbellChanged,
 	}
 }
 
@@ -57,5 +59,10 @@ func (h *Handler) SetWebDAVServer(s *webdav.Server) { h.webdavSrv = s }
 // SetOnNotificationsChanged wires the notifications hot-rebuild hook
 // (builders_maintenance.go).
 func (h *Handler) SetOnNotificationsChanged(fn func() error) { h.onNotificationsChanged = fn }
+
+// SetOnDLNAChanged / SetOnDoorbellChanged wire the hot lifecycle hooks for
+// the DLNA media server and the SIP doorbell ingress (builders_maintenance).
+func (h *Handler) SetOnDLNAChanged(fn func() error)     { h.onDLNAChanged = fn }
+func (h *Handler) SetOnDoorbellChanged(fn func() error) { h.onDoorbellChanged = fn }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }

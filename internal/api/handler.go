@@ -241,6 +241,10 @@ type Handler struct {
 	// onNotificationsChanged hot-rebuilds the notifications dispatcher on a
 	// settings PUT. Wired by the app layer; nil in tests.
 	onNotificationsChanged func() error
+	// onDLNAChanged / onDoorbellChanged — same lifecycle hooks for the DLNA
+	// media server and the SIP doorbell ingress.
+	onDLNAChanged     func() error
+	onDoorbellChanged func() error
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy
