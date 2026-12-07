@@ -879,10 +879,15 @@ func TestUpdateSettings_Success(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
 	}
-	var resp map[string]string
+	var resp map[string]any
 	parseJSON(t, rr, &resp)
 	if resp["status"] != "updated" {
 		t.Fatalf("expected status updated, got %s", resp["status"])
+	}
+	// Cleanup is still applied on the next start (batch B wires the sweeper
+	// to read the config per sweep) — the response must say so.
+	if resp["restart_required"] != true {
+		t.Fatalf("expected restart_required=true for a cleanup save, got %v", resp["restart_required"])
 	}
 
 	// Verify config was mutated in-memory

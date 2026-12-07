@@ -1,0 +1,109 @@
+package systemapi
+
+// restart_flag_test.go — the settings PUT responses must be honest about
+// which sections need a restart. Sections whose services/components are
+// constructed and bound at boot (GB28181 SIP, cleanup sweeper, WebDAV,
+// listen port, Vision enable-after-boot) carry restart_required=true;
+// sections applied live (HLS low_latency/max_streams read per StartStream)
+// carry false. #hot-reload audit, 2026-12-07.
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/stretchr/testify/require"
+)
+
+func newFlagTestServer(t *testing.T) *server {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := &config.Config{}
+	cfg.ApplyDefaults()
+	return &server{deps: Deps{
+		Config:     cfg,
+		ConfigPath: filepath.Join(dir, "mibee-nvr.yaml"),
+	}}
+}
+
+func putSettings(t *testing.T, s *server, body string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleUpdateSettings(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	return out
+}
+
+// Sections bound at boot must flag the restart — previously the PUT saved
+// and answered plain "updated", leaving users wondering why nothing changed.
+func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
+	t.Run("gb28181 section", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"gb28181":{"realm":"3402000000"}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("cleanup section", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"cleanup":{"retention_days":14}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("webdav section", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"webdav":{"read_write":true}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("server listen", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"server":{"listen":":9191"}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("vision enable-after-boot", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		s.deps.Config.Vision.Enabled = false
+		out := putSettings(t, s, `{"vision":{"enabled":true}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("vision url change stays live", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		s.deps.Config.Vision.Enabled = true
+		out := putSettings(t, s, `{"vision":{"url":"http://127.0.0.1:7700"}}`)
+		require.Equal(t, false, out["restart_required"])
+	})
+}
+
+// HLS-only streaming saves apply live (SetLowLatency/SetMaxStreams read per
+// StartStream) — no restart flag; RTMP/SRT/FLV are boot-bound listeners.
+func TestStreamingPutRestartFlag(t *testing.T) {
+	s := newFlagTestServer(t)
+
+	out := putStreaming(t, s, `{"hls":{"low_latency":false,"max_streams":8}}`)
+	require.Equal(t, false, out["restart_required"])
+
+	out = putStreaming(t, s, `{"rtmp":{"enabled":true}}`)
+	require.Equal(t, true, out["restart_required"])
+}
+
+func putStreaming(t *testing.T, s *server, body string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/streaming", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleUpdateStreamingSettings(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	return out
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
@@ -48,6 +49,11 @@ type Deps struct {
 	// The app wires it to hot-swap the merge/schedule components so a
 	// timezone change takes effect without a restart. Nil = no-op (tests).
 	OnTimezoneChanged func(*time.Location)
+	// HLS is the live HLS manager. The streaming settings PUT applies
+	// low_latency / max_streams to it immediately (both are read per
+	// StartStream, so new streams pick the new values up without a
+	// restart). Nil in tests — the PUT then only persists the config.
+	HLS *hls.Manager
 }
 
 // server carries the Deps for the handler methods, plus the /api/stats/system

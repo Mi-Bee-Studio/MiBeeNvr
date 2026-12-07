@@ -343,7 +343,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update auto-apply toggle (#648): takes effect on the next check cycle.
+	// Update auto-apply toggle (#648): the checker hook is armed unconditionally
+	// and re-reads this flag at fire time — the toggle applies from the next
+	// check cycle, no restart.
 	if body.Update != nil && body.Update.AutoApply != nil {
 		s.deps.Config.Update.AutoApply = body.Update.AutoApply
 	}
@@ -368,7 +370,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// unbounded) accepted values the load then rejected at next start →
 	// crash loop; field-by-field early returns also half-committed a save
 	// when a later field failed.
+	cleanupChanged := false
+	webdavChanged := false
+	listenChanged := false
+	visionEnableChanged := false
 	if body.Cleanup != nil {
+
 		merged := s.deps.Config.Cleanup
 		if body.Cleanup.RetentionDays != nil {
 			merged.RetentionDays = *body.Cleanup.RetentionDays
@@ -395,6 +402,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if err := merged.Validate(); err != nil {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if merged != s.deps.Config.Cleanup {
+			cleanupChanged = true
 		}
 		s.deps.Config.Cleanup = merged
 	}
@@ -526,6 +536,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
 		}
+		// The WebDAV handler + route mount are built at boot — section changes
+		// apply on the next start.
+		webdavChanged = true
 	}
 
 	// Update vision consumer instances (multi-instance routing). The
@@ -574,6 +587,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.deps.Config.Vision.URL = strings.TrimSpace(*body.Vision.URL)
 		}
 		if body.Vision.Enabled != nil {
+			// The coordinator is constructed at boot only when Vision starts
+			// enabled; disabling live works (push-time gate), enabling live
+			// does not — flag it so the UI can ask for a restart.
+			if *body.Vision.Enabled && !s.deps.Config.Vision.Enabled {
+				visionEnableChanged = true
+			}
 			s.deps.Config.Vision.Enabled = *body.Vision.Enabled
 		}
 		logger.Info("vision settings updated",
@@ -616,8 +635,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.deps.Config.Server.Listen = fmt.Sprintf(":%d", port)
+		// The HTTP listener bound at boot serves the old port until restart
+		// (the loopback-only /api/system/listen endpoint rebinds live).
+		listenChanged = true
 	}
 
+	gbChanged := false
 	if body.GB28181 != nil {
 		if body.GB28181.Enabled != nil {
 			s.deps.Config.GB28181.Enabled = *body.GB28181.Enabled
@@ -687,6 +710,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		// The SIP server + RTP port pool are built and bound at boot —
+		// section changes apply on the next start.
+		gbChanged = true
 	}
 
 	// Doorbell ingress (#971). The SIP listener and the popup talk bridge
@@ -863,9 +889,12 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		logger.Warn("failed to save config", "error", err)
 	}
 
-	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged {
-		// Remote offload, doorbell and DLNA settings apply on the next start
-		// (their services are constructed at boot).
+	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
+		gbChanged || webdavChanged || listenChanged || cleanupChanged || visionEnableChanged {
+		// These sections apply on the next start: their services/components
+		// are constructed and bound at boot (remote offload, doorbell, DLNA,
+		// notifications, GB28181 SIP, WebDAV, cleanup sweeper, HTTP listen
+		// port, Vision boot-gate).
 		writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": true})
 		return
 	}
@@ -873,7 +902,9 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+	// Everything else (timezone, vision URL/instances, recording default,
+	// update toggle) applies live — say so explicitly.
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": false})
 }
 
 // doorbellUserUpdate is one row of the doorbell.users PUT body. A blank
