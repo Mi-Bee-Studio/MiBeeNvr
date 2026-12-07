@@ -55,7 +55,7 @@ Currently covering: **v0.16 (v0.16.0 – v0.16.2, latest) · v0.15 (v0.15.0) · 
   1. Settings → General: change the timezone to an explicit `Asia/Shanghai` (do not use "Server timezone"), and save;
   2. Restart the NVR service / container — automatic merges align correctly from the next local midnight;
   3. Previously merged artifacts are not re-cut automatically: trigger a manual merge per date (the manual merge interprets dates in the currently saved timezone — effective immediately, no restart needed), e.g. `curl -u admin:PASSWORD -X POST "http://NVR_IP:9090/api/timelapse/{CAMERA_ID}/merge?date=2026-12-05"`; delete and re-merge old wrong-boundary artifacts as needed.
-- **Fix**: in progress — the settings page will spell out what "Server timezone" means under Docker and prompt for a restart after the timezone changes.
+- **Fix**: in progress — from the next release, saving the timezone applies immediately (automatic schedules hot-swap, no restart needed); the settings page also spells out what "Server timezone" means under Docker.
 
 ## v0.15 line (v0.15.0)
 

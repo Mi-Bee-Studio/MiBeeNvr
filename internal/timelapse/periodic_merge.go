@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
@@ -69,7 +70,9 @@ type PeriodicMergeManager struct {
 	fps      int
 	dataDir  string
 	duration time.Duration
-	loc      *time.Location
+	// loc is read per window computation so a settings PUT can hot-swap the
+	// timezone (SetLocation) without a restart.
+	loc atomic.Pointer[time.Location]
 
 	// tempDirGrace bounds the startup temp-dir sweep (see
 	// defaultTempDirGrace); 0 = default. Injected via WithTempDirGrace from
@@ -440,13 +443,27 @@ func NewPeriodicMergeManager(store RecordingLister, updater MergeStatusUpdater, 
 		fps:         fps,
 		dataDir:     dataDir,
 		duration:    duration,
-		loc:         loc,
 		retryCounts: make(map[string]retryInfo),
 	}
+	m.loc.Store(loc)
 	for _, opt := range opts {
 		opt(m)
 	}
 	return m
+}
+
+// SetLocation hot-swaps the timezone used for window alignment (settings PUT
+// hook). The next window computation reads it — no restart needed.
+func (m *PeriodicMergeManager) SetLocation(loc *time.Location) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	m.loc.Store(loc)
+}
+
+// Loc returns the timezone currently used for window alignment.
+func (m *PeriodicMergeManager) Loc() *time.Location {
+	return m.loc.Load()
 }
 
 // Duration returns the configured merge duration.
@@ -478,7 +495,7 @@ func (m *PeriodicMergeManager) Run(ctx context.Context, cameraID string, t time.
 	// merge (server crash, Ctrl-C'd CLI) skips the deferred cleanup.
 	m.sweepStaleTempDirs()
 
-	startTime, endTime := parseMergeRange(t, m.duration, m.loc)
+	startTime, endTime := parseMergeRange(t, m.duration, m.Loc())
 	windowLabel := startTime.Format("2006-01-02_150405")
 
 	// Stash per-Run context so deep callees (finalizeMerge) can write a

@@ -60,6 +60,24 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		return resource.BuildReport(resource.ReadProbe(), os.Getenv(resource.EnvTier), cfg.Resources.Tier)
 	})
 	handler := api.NewHandler(db, store, authMW, cfg, camMgr, hlsMgr, configPath, deps.mergeMgr, cloudProxy, deps.mergeScheduler, deps.gb28181DevMgr, deps.gb28181SessionMgr, deps.timeSyncSvc)
+	// Hot timezone swap (#timelapse-tz): a settings PUT re-points every
+	// schedule/merge component at the new location — no restart needed. The
+	// periodicMergeManagers map is write-once at startup, so reading it here
+	// is race-free. GB28181 components keep their startup timezone (out of
+	// scope for this hook).
+	handler.SetOnTimezoneChanged(func(loc *time.Location) {
+		if deps.mergeScheduler != nil {
+			deps.mergeScheduler.SetLocation(loc)
+		}
+		for _, mgr := range deps.periodicMergeManagers {
+			if mgr != nil {
+				mgr.SetLocation(loc)
+			}
+		}
+		if camMgr != nil {
+			camMgr.SetTimezone(loc)
+		}
+	})
 	// Share clips (#1218): files live next to the database, 24h TTL.
 	clipDataDir := filepath.Dir(cfg.Storage.DBPath)
 	if cfg.Storage.DBPath == "" {

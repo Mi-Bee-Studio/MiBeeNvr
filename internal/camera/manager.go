@@ -359,3 +359,11 @@ func NewCameraManager(cfg *config.Config, store *storage.Manager, db *storage.DB
 	cm.armThermalGBAlarmLinkage()
 	return cm
 }
+
+// SetTimezone hot-swaps the timezone used for timelapse / recording-schedule
+// evaluation (settings PUT hook) — the next evaluation picks it up without a
+// restart. Periodic-merge scheduling has its own setter on the merge
+// scheduler and per-camera managers.
+func (m *CameraManager) SetTimezone(loc *time.Location) {
+	m.scheduler.SetLocation(loc)
+}
