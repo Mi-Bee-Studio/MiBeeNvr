@@ -763,6 +763,7 @@
   "live.webrtc.failed": "连接失败",
   "live.webrtc.unsupported": "此浏览器不支持 WebRTC",
   "login.failed": "登录失败",
+  "login.locked": "尝试次数过多，登录已临时锁定；请约 {minutes} 分钟后再试（期间正确密码也会被暂时拒绝）",
   "login.password": "密码",
   "login.passwordPlaceholder": "请输入密码",
   "login.passwordRequired": "密码不能为空",

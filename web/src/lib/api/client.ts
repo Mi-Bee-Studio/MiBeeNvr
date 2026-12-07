@@ -51,6 +51,9 @@ export class ApiRequestError extends Error {
   constructor(
     message: string,
     public code?: string,
+    // Seconds until the auth lockout lifts (RATE_LIMITED responses only).
+    // The login page turns this into a localized "wait N minutes" hint.
+    public retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -467,6 +470,14 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
     }
     const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
     const apiErr = errorData as ApiError;
+    if (response.status === 429) {
+      const retry = (errorData as { retry_after_seconds?: number }).retry_after_seconds;
+      throw new ApiRequestError(
+        apiErr.error || `HTTP ${response.status}`,
+        apiErr.code || 'RATE_LIMITED',
+        typeof retry === 'number' ? retry : undefined,
+      );
+    }
     throw new ApiRequestError(apiErr.error || `HTTP ${response.status}`, apiErr.code);
   }
 
@@ -570,6 +581,18 @@ export async function login(username: string, password: string, signal?: AbortSi
     // Check for setup required (no password configured)
     if ((errorData as ApiError).code === 'SETUP_REQUIRED') {
       throw new Error('setup_required');
+    }
+    // Auth lockout (429): the server rejects even correct credentials until
+    // the window lifts. Carry retry_after_seconds so the login page can say
+    // "wait N minutes" instead of a generic failure — an empty-bodied 429 was
+    // exactly what looked like "auth keeps failing" after an upgrade.
+    if (response.status === 429) {
+      const retry = (errorData as { retry_after_seconds?: number }).retry_after_seconds;
+      throw new ApiRequestError(
+        (errorData as ApiError).error || 'Too many failed attempts',
+        'RATE_LIMITED',
+        typeof retry === 'number' ? retry : undefined,
+      );
     }
     throw new Error((errorData as ApiError).error || 'Invalid credentials');
   }
