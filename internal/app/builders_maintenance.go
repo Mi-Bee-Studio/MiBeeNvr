@@ -91,7 +91,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// the "offload" tenant. Construction only validates config (no dial) —
 	// an unreachable endpoint surfaces as retried upload errors, never a
 	// startup crash.
-	if cfg.Storage.Remote.Enabled {
+	buildRemoteOffload := func() (objectstore.Store, *offload.Manager, *offload.Proxy, error) {
 		rc := cfg.Storage.Remote
 		os, err := objectstore.NewS3(objectstore.Config{
 			EndpointURL:     rc.EndpointURL,
@@ -102,14 +102,13 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 			SecretAccessKey: rc.SecretAccessKey,
 		})
 		if err != nil {
-			return timelapseSourceDeleter{}, nil, nil, fmt.Errorf("offload store: %w", err)
+			return nil, nil, nil, fmt.Errorf("offload store: %w", err)
 		}
-		deps.offloadStore = os
 		routes := make(map[string]offload.CameraRoute, len(rc.CameraOverrides))
 		for camID, ov := range rc.CameraOverrides {
 			routes[camID] = offload.CameraRoute{Bucket: ov.Bucket, Prefix: ov.Prefix}
 		}
-		deps.offloadMgr = offload.NewManager(db, offload.Options{
+		mgr := offload.NewManager(db, offload.Options{
 			Store: os,
 			NewBucketStore: func(bucket string) (objectstore.Store, error) {
 				return objectstore.NewS3(objectstore.Config{
@@ -138,7 +137,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 				m.OffloadUploadedBytesTotal.Add(float64(bytes))
 			},
 		})
-		deps.offloadProxy = offload.NewProxy(os, offload.ProxyOptions{
+		proxy := offload.NewProxy(os, offload.ProxyOptions{
 			NewBucketStore: func(bucket string) (objectstore.Store, error) {
 				return objectstore.NewS3(objectstore.Config{
 					EndpointURL:     rc.EndpointURL,
@@ -171,9 +170,84 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 				return objectstore.NewS3Presigner(pc)
 			},
 		})
+		return os, mgr, proxy, nil
+	}
+	if cfg.Storage.Remote.Enabled {
+		os, mgr, proxy, err := buildRemoteOffload()
+		if err != nil {
+			return timelapseSourceDeleter{}, nil, nil, err
+		}
+		deps.offloadStore = os
+		deps.offloadMgr = mgr
+		deps.offloadProxy = proxy
+		rc := cfg.Storage.Remote
 		slog.Info("remote offload enabled",
 			"bucket", rc.Bucket, "prefix", rc.Prefix, "workers", rc.Upload.MaxConcurrency,
 			"auto_evict_after_days", rc.Evict.AfterDays)
+	}
+	// Hot-rebuild hook for PUT /api/settings storage.remote: build and validate
+	// the new S3 client/manager/proxy BEFORE stopping the running instance so
+	// an invalid config never drops an active uploader.
+	deps.onRemoteOffloadChanged = func() error {
+		deps.offloadMu.Lock()
+		defer deps.offloadMu.Unlock()
+
+		var (
+			newStore objectstore.Store
+			newMgr   *offload.Manager
+			newProxy *offload.Proxy
+			err      error
+		)
+		if cfg.Storage.Remote.Enabled {
+			newStore, newMgr, newProxy, err = buildRemoteOffload()
+			if err != nil {
+				return err
+			}
+		}
+
+		// Stop the previous uploader (if any).
+		if deps.offloadCancel != nil {
+			deps.offloadCancel()
+			deps.offloadCancel = nil
+		}
+		if deps.offloadMgr != nil {
+			if serr := deps.offloadMgr.Stop(); serr != nil {
+				slog.Warn("offload stop (hot rebuild)", "error", serr)
+			}
+		}
+
+		deps.offloadStore = newStore
+		deps.offloadMgr = newMgr
+		deps.offloadProxy = newProxy
+		if deps.handler != nil {
+			if newProxy != nil {
+				deps.handler.SetOffloadPlayback(newProxy)
+			} else {
+				deps.handler.SetOffloadPlayback(nil)
+			}
+		}
+		if newMgr == nil {
+			slog.Info("remote offload disabled (hot)")
+			return nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.offloadCancel = cancel
+		if err := newMgr.Start(ctx); err != nil {
+			cancel()
+			deps.offloadCancel = nil
+			deps.offloadStore = nil
+			deps.offloadMgr = nil
+			deps.offloadProxy = nil
+			if deps.handler != nil {
+				deps.handler.SetOffloadPlayback(nil)
+			}
+			return err
+		}
+		rc := cfg.Storage.Remote
+		slog.Info("remote offload rebuilt (hot)",
+			"bucket", rc.Bucket, "prefix", rc.Prefix, "workers", rc.Upload.MaxConcurrency,
+			"auto_evict_after_days", rc.Evict.AfterDays)
+		return nil
 	}
 
 	// Wire the opt-in delete_recordings_after_merge source deleter into the

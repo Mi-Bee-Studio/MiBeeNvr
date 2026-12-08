@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 )
 
 func TestBuildAppDeps_OffloadDisabled_NoManager(t *testing.T) {
@@ -158,5 +160,71 @@ func TestBuildAppDeps_OffloadPresignDefaultBucket(t *testing.T) {
 	}
 	if !strings.Contains(url, "/nvr/cam/a.mp4") {
 		t.Fatalf("presigned URL %q does not address the configured bucket", url)
+	}
+}
+
+// TestBuildAppDeps_OffloadHotRebuildLifecycle exercises the settings PUT hot-
+// rebuild hook across disabled → enabled → bucket change → disabled, ensuring
+// the playback proxy and uploader swap live and shut down cleanly.
+func TestBuildAppDeps_OffloadHotRebuildLifecycle(t *testing.T) {
+	t.Helper()
+	cfg, configPath := minimalConfig(t)
+	cfg.APIKeys = []config.APIKeyConfig{{Name: "test", Key: "mbv_testkey"}}
+	cfg.Storage.Remote.Enabled = false
+
+	deps, cleanup, err := buildAppDeps(cfg, configPath)
+	if err != nil {
+		t.Fatalf("buildAppDeps: %v", err)
+	}
+	defer func() {
+		cfg.Storage.Remote.Enabled = false
+		_ = deps.onRemoteOffloadChanged()
+		cleanup()
+	}()
+
+	if deps.offloadMgr != nil || deps.offloadProxy != nil {
+		t.Fatal("expected nil offload components when initially disabled")
+	}
+
+	// Enable at runtime.
+	cfg.Storage.Remote.Enabled = true
+	cfg.Storage.Remote.EndpointURL = "http://127.0.0.1:1"
+	cfg.Storage.Remote.Bucket = "hot-bucket-1"
+	cfg.Storage.Remote.AccessKeyID = "k"
+	cfg.Storage.Remote.SecretAccessKey = "s"
+	if err := deps.onRemoteOffloadChanged(); err != nil {
+		t.Fatalf("hot enable: %v", err)
+	}
+	if deps.offloadMgr == nil || deps.offloadProxy == nil {
+		t.Fatal("expected live offload components after hot enable")
+	}
+	u1, err := deps.offloadProxy.PresignGet(context.Background(), "", "cam/a.mp4", time.Minute)
+	if err != nil || !strings.Contains(u1, "/hot-bucket-1/cam/a.mp4") {
+		t.Fatalf("unexpected presign after hot enable: url=%q err=%v", u1, err)
+	}
+
+	// Swap bucket live.
+	cfg.Storage.Remote.Bucket = "hot-bucket-2"
+	if err := deps.onRemoteOffloadChanged(); err != nil {
+		t.Fatalf("hot swap: %v", err)
+	}
+	u2, err := deps.offloadProxy.PresignGet(context.Background(), "", "cam/a.mp4", time.Minute)
+	if err != nil || !strings.Contains(u2, "/hot-bucket-2/cam/a.mp4") {
+		t.Fatalf("unexpected presign after hot swap: url=%q err=%v", u2, err)
+	}
+
+	// Disable at runtime: manager stopped, playback proxy returns 404 ("not enabled").
+	cfg.Storage.Remote.Enabled = false
+	if err := deps.onRemoteOffloadChanged(); err != nil {
+		t.Fatalf("hot disable: %v", err)
+	}
+	if deps.offloadMgr != nil || deps.offloadProxy != nil {
+		t.Fatal("expected nil offload components after hot disable")
+	}
+	req := newRequest("GET", "/api/offload/objects/1")
+	req.Header.Set("Authorization", "Bearer mbv_testkey")
+	rec := serve(deps.router, req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not enabled") {
+		t.Fatalf("expected 404 not enabled after hot disable, got %d %q", rec.Code, rec.Body.String())
 	}
 }

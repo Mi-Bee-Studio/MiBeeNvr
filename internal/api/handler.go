@@ -254,8 +254,12 @@ type Handler struct {
 	// onTranscodingChanged starts/updates/stops the transcoding manager live
 	// on PUT /api/settings/transcoding. Nil in tests.
 	onTranscodingChanged func() error
+	// onRemoteOffloadChanged rebuilds the S3 offload uploader and playback
+	// proxy live on PUT /api/settings storage.remote. Nil in tests.
+	onRemoteOffloadChanged func() error
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
+	offloadMu       sync.RWMutex
 	offloadPlayback OffloadPlaybackProxy
 	gb28181PTZ      *platform.PTZController
 	// xiaomiPTZMotor overrides Xiaomi motor dispatch when set (tests); nil

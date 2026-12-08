@@ -137,6 +137,31 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, prev, s.deps.Config.Notifications.Sinks)
 	})
 
+	t.Run("remote offload rebuild stays live when wired", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnRemoteOffloadChanged = func() error { calls++; return nil }
+		out := putSettings(t, s, `{"storage":{"remote":{"enabled":true,"endpoint_url":"http://127.0.0.1:9000","bucket":"b1","access_key_id":"ak","secret_access_key":"sk"}}}`)
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+		require.Equal(t, "b1", s.deps.Config.Storage.Remote.Bucket)
+	})
+
+	t.Run("remote offload apply failure rolls back", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		prev := s.deps.Config.Storage.Remote
+		s.deps.OnRemoteOffloadChanged = func() error { return errors.New("s3 init boom") }
+		code, _ := putSettingsStatus(t, s, `{"storage":{"remote":{"enabled":true,"endpoint_url":"http://127.0.0.1:9000","bucket":"b2","access_key_id":"ak","secret_access_key":"sk"}}}`)
+		require.Equal(t, http.StatusInternalServerError, code)
+		require.Equal(t, prev, s.deps.Config.Storage.Remote)
+	})
+
+	t.Run("remote offload unwired flags restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		out := putSettings(t, s, `{"storage":{"remote":{"enabled":true,"endpoint_url":"http://127.0.0.1:9000","bucket":"b3","access_key_id":"ak","secret_access_key":"sk"}}}`)
+		require.Equal(t, true, out["restart_required"])
+	})
+
 	t.Run("server listen", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"server":{"listen":":9191"}}`)

@@ -522,8 +522,17 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		prev := s.deps.Config.Storage.Remote
 		s.deps.Config.Storage.Remote = merged
-		remoteOffloadChanged = true
+		if s.deps.OnRemoteOffloadChanged != nil {
+			if err := s.deps.OnRemoteOffloadChanged(); err != nil {
+				s.deps.Config.Storage.Remote = prev
+				WriteError(w, http.StatusInternalServerError, "remote offload apply failed: "+err.Error())
+				return
+			}
+		} else {
+			remoteOffloadChanged = true
+		}
 	}
 
 	if body.WebDAV != nil {

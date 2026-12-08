@@ -184,9 +184,12 @@ type appDeps struct {
 
 	// Offload (optional, issue #874): S3-compatible remote upload of merged
 	// recordings. nil = storage.remote disabled.
-	offloadMgr   *offload.Manager
-	offloadStore objectstore.Store
-	offloadProxy *offload.Proxy
+	offloadMu              sync.Mutex
+	offloadMgr             *offload.Manager
+	offloadStore           objectstore.Store
+	offloadProxy           *offload.Proxy
+	offloadCancel          context.CancelFunc
+	onRemoteOffloadChanged func() error
 
 	// HTTP layer
 	handler    *api.Handler

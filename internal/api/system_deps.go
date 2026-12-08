@@ -35,6 +35,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		OnSRTChanged:           h.onSRTChanged,
 		OnRTSPOutputChanged:    h.onRTSPOutputChanged,
 		OnTranscodingChanged:   h.onTranscodingChanged,
+		OnRemoteOffloadChanged: h.onRemoteOffloadChanged,
 	}
 }
 
@@ -64,6 +65,10 @@ func (h *Handler) getTranscodeManager() TranscodeManagerAPI {
 // SetOnTranscodingChanged wires the transcoding hot-start/stop hook
 // (builders_recording.go).
 func (h *Handler) SetOnTranscodingChanged(fn func() error) { h.onTranscodingChanged = fn }
+
+// SetOnRemoteOffloadChanged wires the S3 offload hot-rebuild hook
+// (builders_maintenance.go).
+func (h *Handler) SetOnRemoteOffloadChanged(fn func() error) { h.onRemoteOffloadChanged = fn }
 
 // SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
 // settings PUT (builders_http.go). Nil = the settings handler skips it.
