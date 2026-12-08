@@ -6,6 +6,7 @@
  * for the NVR web UI to display AI detection history.
  */
 import { apiRequest } from './client';
+import { parseServerDate } from '$lib/format';
 
 export interface AIEvent {
   id: number;
@@ -24,6 +25,23 @@ export interface AIEvent {
   /** Writer instance (API key name) — multi-instance attribution; empty = legacy/anonymous. */
   source?: string;
   created_at: string;
+  /**
+   * End of a duration event (v47). created_at is the start; absent = point
+   * event, or a duration event still in progress.
+   */
+  ended_at?: string;
+}
+
+/**
+ * Duration of an AI event in seconds, or null for point events (no ended_at,
+ * unparsable bounds, or an end that is not after the start).
+ */
+export function aiEventDurationSec(e: { created_at: string; ended_at?: string }): number | null {
+  if (!e.ended_at) return null;
+  const start = parseServerDate(e.created_at).getTime();
+  const end = parseServerDate(e.ended_at).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  return (end - start) / 1000;
 }
 
 export interface AIEventListResponse {

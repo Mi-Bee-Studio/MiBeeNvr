@@ -21,6 +21,7 @@
   import { buildCameraRows, clampDay, DAY_SECONDS, type CameraRow, type AudioSeg, type TimelineMergeMark, type TLRibbon } from '$lib/day-timeline-rows';
   import type { Recording, Camera } from '$lib/api';
   import { classLabel, eventTypeLabel } from '$lib/ai-labels';
+  import { aiEventDurationSec } from '$lib/api/ai-events';
   import { t } from '$lib/i18n';
 import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI18nKeys } from '$lib/format';
   import { effectiveMotion } from '$lib/motion';
@@ -42,6 +43,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     id: number;
     camera_id: string;
     created_at: string; // ISO timestamp
+    ended_at?: string; // ISO timestamp — end of a duration event (v47)
     event_type: string;
     severity: 'info' | 'warning' | 'critical';
     class_name?: string;
@@ -90,6 +92,8 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     event: TimelineAIEvent;
     /** epoch-ms of the representative event (for offset computation on click) */
     epochMs: number;
+    /** seconds-from-midnight of the latest end in the cluster (duration events) */
+    endSec?: number;
   }
 
   const aiMarkersByCam = $derived.by<Map<string, AIMarker[]>>(() => {
@@ -105,7 +109,11 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     for (const [camId, evs] of byCam) {
       // Sort by time ascending so clustering is order-independent.
       const sorted = evs
-        .map((e) => ({ e, ms: parseServerDate(e.created_at).getTime() }))
+        .map((e) => {
+          const ms = parseServerDate(e.created_at).getTime();
+          const dur = aiEventDurationSec(e);
+          return { e, ms, endMs: dur === null ? undefined : ms + dur * 1000 };
+        })
         .filter((x) => Number.isFinite(x.ms))
         .sort((a, b) => a.ms - b.ms);
       const markers: AIMarker[] = [];
@@ -113,12 +121,17 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
       const flush = () => {
         if (cluster.length === 0) return;
         const rep = cluster[0];
+        let endMs: number | undefined;
+        for (const c of cluster) {
+          if (c.endMs !== undefined && (endMs === undefined || c.endMs > endMs)) endMs = c.endMs;
+        }
         markers.push({
           key: `ai-${rep.e.id}`,
           sec: clampDay(epochMsToDaySec(rep.ms, dayStartMs)),
           count: cluster.length,
           event: rep.e,
           epochMs: rep.ms,
+          endSec: endMs === undefined ? undefined : clampDay(epochMsToDaySec(endMs, dayStartMs)),
         });
         cluster = [];
       };
@@ -205,7 +218,12 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   }
 
   function markerTooltipLabel(marker: AIMarker): string {
-    const parts = [secToClock(marker.sec), eventTypeLabel(marker.event.event_type)];
+    const parts = [
+      marker.endSec !== undefined && marker.endSec > marker.sec
+        ? `${secToClock(marker.sec)} – ${secToClock(marker.endSec)}`
+        : secToClock(marker.sec),
+      eventTypeLabel(marker.event.event_type),
+    ];
     if (marker.event.class_name) parts.push(classLabel(marker.event.class_name));
     if (marker.count > 1) parts.push(`×${marker.count}`);
     return parts.join(' ');
@@ -592,6 +610,14 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
               {@const markers = aiMarkersByCam.get(row.camera.id)!}
               {#each markers as marker (marker.key)}
                 {@const reachable = isMarkerReachable(row, marker)}
+                {#if marker.endSec !== undefined && marker.endSec > marker.sec}
+                  <!-- Duration event (v47): translucent span start→end; the
+                       marker button stays at the start as the click target. -->
+                  <div
+                    class="ai-range"
+                    style="left: {(marker.sec / DAY_SECONDS) * 100}%; width: {((marker.endSec - marker.sec) / DAY_SECONDS) * 100}%; background: {eventColor(marker.event)};"
+                  ></div>
+                {/if}
                 <button
                   type="button"
                   class="ai-marker {reachable ? '' : 'ai-marker-unreachable'}"
@@ -840,6 +866,16 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     opacity: 0.95;
     transition: opacity 0.1s, transform 0.1s;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); /* outline for contrast on any band color */
+  }
+  .ai-range {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    min-width: 2px;
+    opacity: 0.3;
+    border-radius: 1px;
+    pointer-events: none;
+    z-index: 4;
   }
   .ai-marker:hover {
     opacity: 1;

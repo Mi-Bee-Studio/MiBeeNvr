@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,6 +65,11 @@ func (h *Handler) handleCreateAIEvent(w http.ResponseWriter, r *http.Request) {
 		BBox           []float64       `json:"bbox"`
 		SnapshotPath   string          `json:"snapshot_path"`
 		Metadata       json.RawMessage `json:"metadata"`
+		// Optional duration-event bounds (RFC3339). started_at overrides the
+		// server receive time stored in created_at; ended_at closes the event
+		// (it can also be set later via POST /api/ai/events/{id}/end).
+		StartedAt string `json:"started_at"`
+		EndedAt   string `json:"ended_at"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -74,6 +80,35 @@ func (h *Handler) handleCreateAIEvent(w http.ResponseWriter, r *http.Request) {
 	if body.CameraID == "" || body.EventType == "" {
 		WriteError(w, http.StatusBadRequest, "camera_id and event_type are required")
 		return
+	}
+
+	var startedAt *time.Time
+	if body.StartedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, body.StartedAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "started_at must be RFC3339")
+			return
+		}
+		startedAt = &t
+	}
+	var endedAt string
+	if body.EndedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, body.EndedAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "ended_at must be RFC3339")
+			return
+		}
+		// A complete event needs both bounds: comparing against the server's
+		// receive time would make the check depend on writer clock skew.
+		if startedAt == nil {
+			WriteError(w, http.StatusBadRequest, "ended_at requires started_at")
+			return
+		}
+		if t.Before(*startedAt) {
+			WriteError(w, http.StatusBadRequest, "ended_at must not be before the event start")
+			return
+		}
+		endedAt = storage.FormatAIEventTime(t)
 	}
 
 	severity := body.Severity
@@ -113,7 +148,9 @@ func (h *Handler) handleCreateAIEvent(w http.ResponseWriter, r *http.Request) {
 		SnapshotPath:   body.SnapshotPath,
 		Metadata:       metadataStr,
 		// 写入方实例归因(多 Vision 接入):API Key 名落库,列表按 source 过滤。
-		Source: middleware.APIKeyNameFromContext(r.Context()),
+		Source:    middleware.APIKeyNameFromContext(r.Context()),
+		StartedAt: startedAt,
+		EndedAt:   endedAt,
 	}
 
 	id, err := h.db.InsertAIEvent(r.Context(), aiEvent)
@@ -144,6 +181,72 @@ func (h *Handler) handleCreateAIEvent(w http.ResponseWriter, r *http.Request) {
 		"id":     id,
 		"status": "stored",
 	})
+}
+
+// handleEndAIEvent closes a duration event (POST /api/ai/events/{id}/end).
+// Body is optional: {"ended_at": "<RFC3339>"}; omitted = now. Calling it again
+// overwrites the end, so a writer can extend an ongoing event. Requires API Key
+// authentication, like event creation.
+func (h *Handler) handleEndAIEvent(w http.ResponseWriter, r *http.Request) {
+	if h.db == nil {
+		WriteError(w, http.StatusInternalServerError, "database not available")
+		return
+	}
+	if !middleware.IsAPIKeyAuthenticated(r.Context()) {
+		WriteError(w, http.StatusUnauthorized, "API key required for AI event submission")
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid event ID")
+		return
+	}
+
+	var body struct {
+		EndedAt string `json:"ended_at"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			WriteError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	endedAt := time.Now()
+	if body.EndedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, body.EndedAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "ended_at must be RFC3339")
+			return
+		}
+		endedAt = t
+	}
+
+	evt, err := h.db.GetAIEvent(r.Context(), id)
+	if err != nil {
+		logger.Error("failed to get AI event", "error", err, "path", r.URL.Path)
+		WriteError(w, http.StatusInternalServerError, "failed to get AI event")
+		return
+	}
+	if evt == nil {
+		WriteError(w, http.StatusNotFound, "AI event not found")
+		return
+	}
+	if start, err := time.Parse(time.RFC3339Nano, evt.CreatedAt); err == nil && endedAt.Before(start) {
+		WriteError(w, http.StatusBadRequest, "ended_at must not be before the event start")
+		return
+	}
+
+	if err := h.db.EndAIEvent(r.Context(), id, endedAt); err != nil {
+		if errors.Is(err, storage.ErrAIEventNotFound) {
+			WriteError(w, http.StatusNotFound, "AI event not found")
+			return
+		}
+		logger.Error("failed to end AI event", "error", err, "path", r.URL.Path)
+		WriteError(w, http.StatusInternalServerError, "failed to end AI event")
+		return
+	}
+	evt.EndedAt = storage.FormatAIEventTimeRFC3339(endedAt)
+	writeJSON(w, http.StatusOK, evt)
 }
 
 // handleListAIEvents returns AI events with optional filtering (GET /api/ai/events).
@@ -463,6 +566,8 @@ func (h *Handler) registerAIRoutes(r chi.Router) {
 	// AI event endpoints (MiBeeVision collaboration)
 	// POST /api/ai/events requires API Key auth (checked inside handler)
 	r.Post("/api/ai/events", h.handleCreateAIEvent)
+	// Close a duration event (API key, like creation).
+	r.Post("/api/ai/events/{id}/end", h.handleEndAIEvent)
 	// GET endpoints are user-authenticated (behind the group's authMW)
 	r.Get("/api/ai/events", h.handleListAIEvents)
 	r.Get("/api/ai/events/{id}", h.handleGetAIEvent)
