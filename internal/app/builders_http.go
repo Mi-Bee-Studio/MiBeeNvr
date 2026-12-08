@@ -74,6 +74,15 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onDoorbellChanged != nil {
 		handler.SetOnDoorbellChanged(deps.onDoorbellChanged)
 	}
+	if deps.onRTMPChanged != nil {
+		handler.SetOnRTMPChanged(deps.onRTMPChanged)
+	}
+	if deps.onSRTChanged != nil {
+		handler.SetOnSRTChanged(deps.onSRTChanged)
+	}
+	if deps.onRTSPOutputChanged != nil {
+		handler.SetOnRTSPOutputChanged(deps.onRTSPOutputChanged)
+	}
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)

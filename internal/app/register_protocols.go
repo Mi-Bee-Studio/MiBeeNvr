@@ -27,6 +27,10 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted listener runs on the hook's own context.
+				if deps.rtmpCancel != nil {
+					deps.rtmpCancel()
+				}
 				_ = deps.rtmpServer.Stop()
 				return nil
 			},
@@ -68,6 +72,10 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted listener runs on the hook's own context.
+				if deps.rtspOutCancel != nil {
+					deps.rtspOutCancel()
+				}
 				_ = deps.rtspServer.Stop()
 				return nil
 			},

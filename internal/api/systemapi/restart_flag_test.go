@@ -149,6 +149,27 @@ func TestStreamingPutRestartFlag(t *testing.T) {
 	require.Equal(t, true, out["restart_required"])
 }
 
+// Wired listener hooks: RTMP/SRT rebuilds apply live (the rebind drops
+// in-flight publishers; clients auto-retry).
+func TestStreamingPutListenerHooksWired(t *testing.T) {
+	s := newFlagTestServer(t)
+	rtmpCalls, srtCalls := 0, 0
+	s.deps.OnRTMPChanged = func() error { rtmpCalls++; return nil }
+	s.deps.OnSRTChanged = func() error { srtCalls++; return nil }
+
+	out := putStreaming(t, s, `{"rtmp":{"enabled":true,"port":19350}}`)
+	require.Equal(t, false, out["restart_required"])
+	require.Equal(t, 1, rtmpCalls)
+
+	out = putStreaming(t, s, `{"srt":{"enabled":true,"port":9710}}`)
+	require.Equal(t, false, out["restart_required"])
+	require.Equal(t, 1, srtCalls)
+
+	// FLV still feeds the boot-built WebSocket manager — restart flag.
+	out = putStreaming(t, s, `{"flv":{"enabled":true}}`)
+	require.Equal(t, true, out["restart_required"])
+}
+
 func putStreaming(t *testing.T, s *server, body string) map[string]any {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/streaming", strings.NewReader(body))

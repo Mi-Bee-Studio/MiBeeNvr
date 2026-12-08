@@ -245,6 +245,11 @@ type Handler struct {
 	// media server and the SIP doorbell ingress.
 	onDLNAChanged     func() error
 	onDoorbellChanged func() error
+	// onRTMPChanged / onSRTChanged / onRTSPOutputChanged — listener lifecycle
+	// hooks for the ingest/egress listeners.
+	onRTMPChanged       func() error
+	onSRTChanged        func() error
+	onRTSPOutputChanged func() error
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy

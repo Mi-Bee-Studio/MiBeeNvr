@@ -29,6 +29,9 @@ func systemDeps(h *Handler) systemapi.Deps {
 		OnNotificationsChanged: h.onNotificationsChanged,
 		OnDLNAChanged:          h.onDLNAChanged,
 		OnDoorbellChanged:      h.onDoorbellChanged,
+		OnRTMPChanged:          h.onRTMPChanged,
+		OnSRTChanged:           h.onSRTChanged,
+		OnRTSPOutputChanged:    h.onRTSPOutputChanged,
 	}
 }
 
@@ -64,5 +67,11 @@ func (h *Handler) SetOnNotificationsChanged(fn func() error) { h.onNotifications
 // the DLNA media server and the SIP doorbell ingress (builders_maintenance).
 func (h *Handler) SetOnDLNAChanged(fn func() error)     { h.onDLNAChanged = fn }
 func (h *Handler) SetOnDoorbellChanged(fn func() error) { h.onDoorbellChanged = fn }
+
+// SetOnRTMPChanged / SetOnSRTChanged / SetOnRTSPOutputChanged wire the
+// listener lifecycle hooks (builders_streaming.go).
+func (h *Handler) SetOnRTMPChanged(fn func() error)       { h.onRTMPChanged = fn }
+func (h *Handler) SetOnSRTChanged(fn func() error)        { h.onSRTChanged = fn }
+func (h *Handler) SetOnRTSPOutputChanged(fn func() error) { h.onRTSPOutputChanged = fn }
 
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }
