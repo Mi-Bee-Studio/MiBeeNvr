@@ -78,6 +78,9 @@ type Deps struct {
 	// OnRemoteOffloadChanged rebuilds the S3 offload uploader and playback
 	// proxy live on PUT /api/settings storage.remote. Nil = not wired → restart flag.
 	OnRemoteOffloadChanged func() error
+	// OnGB28181Changed rebuilds the GB28181 SIP platform server live on
+	// PUT /api/settings gb28181. Nil = not wired → restart flag.
+	OnGB28181Changed func() error
 	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
 	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
 	// restart). Nil = not wired → the PUT flags a restart instead.

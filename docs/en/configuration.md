@@ -206,7 +206,7 @@ version: "1.0"
 ### `server.tls_listen` / `server.cert_file` / `server.key_file`
 - **Type**: string
 - **Default**: `tls_listen` empty — no HTTPS listener (plain HTTP only)
-- **Description**: An additional HTTPS listener that runs alongside `server.listen` (the plaintext port stays open, so HTTPS can be added or removed at any time). All three keys must be set together: `tls_listen` (e.g. `":9443"`) plus a PEM `cert_file` (use `fullchain` for CA-issued certificates, including intermediates) and `key_file`. Setting only `tls_listen` fails startup validation. Serving the UI over HTTPS makes it a **secure context**, which enables WebCodecs hardware decoding (4K / H.265 stops degrading to one frame per GOP), `getUserMedia` (two-way audio, doorbell calls) and Service Workers. Certificates are **not hot-reloaded** — restart the service after renewal. Not needed when a reverse proxy terminates TLS.
+- **Description**: An additional HTTPS listener that runs alongside `server.listen` (the plaintext port stays open, so HTTPS can be added or removed at any time). All three keys must be set together: `tls_listen` (e.g. `":9443"`) plus a PEM `cert_file` (use `fullchain` for CA-issued certificates, including intermediates) and `key_file`. Setting only `tls_listen` fails startup validation. Serving the UI over HTTPS makes it a **secure context**, which enables WebCodecs hardware decoding (4K / H.265 stops degrading to one frame per GOP), `getUserMedia` (two-way audio, doorbell calls) and Service Workers. Certificates **hot-reload per handshake** — renewals and in-app self-signed generation take effect without a restart. Not needed when a reverse proxy terminates TLS.
 - **Example**: self-signed generation, client trust and proxy configuration: [HTTPS Deployment](https.md)
 
 ### `server.device_id` / `server.device_name`
@@ -1416,7 +1416,7 @@ camera_onboarding:
 - **Default**: 4
 - **Range**: 1-20
 - **RPi Constraint**: Maximum 4 on Raspberry Pi 3B
-- **Description**: Global budget of concurrent HLS preview streams — shared by main/sub streams and by all clients. At capacity the least recently used stream is evicted; preview is best-effort and never starves the recording path. Grid tiles on the degrade path, the single-camera live page, double-click expand and mobile clients all share this budget, and the surveillance grid clamps its selectable preview count to it. Editable under Settings → Streaming → "HLS preview budget"; applies after restart (the key used to be parsed and validated but never applied — now wired)
+- **Description**: Global budget of concurrent HLS preview streams — shared by main/sub streams and by all clients. At capacity the least recently used stream is evicted; preview is best-effort and never starves the recording path. Grid tiles on the degrade path, the single-camera live page, double-click expand and mobile clients all share this budget, and the surveillance grid clamps its selectable preview count to it. Editable under Settings → Streaming → "HLS preview budget"; **applies live** to newly started streams without a restart
 - **Example**: `4`, `8`, `16`
 
 ### `hls.low_latency`
@@ -1424,8 +1424,8 @@ camera_onboarding:
 - **Default**: `true` (leaving it unset counts as enabled)
 - **Description**: Enable Low-Latency HLS (LL-HLS) using partial segments for
   reduced latency. Set `false` to serve classic segment-only playlists
-  (H.264 → MPEG-TS, H.265 → fMP4) for plain-HLS clients. Takes effect after
-  a restart
+  (H.264 → MPEG-TS, H.265 → fMP4) for plain-HLS clients. **Applies live** to
+  newly started streams without a restart
 - **Note**: Requires `segment_count` >= 7 when enabled (when `low_latency` is
   unset and `segment_count` < 7, the defaults logic raises `segment_count`
   to 7 automatically)

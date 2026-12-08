@@ -36,6 +36,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		OnRTSPOutputChanged:    h.onRTSPOutputChanged,
 		OnTranscodingChanged:   h.onTranscodingChanged,
 		OnRemoteOffloadChanged: h.onRemoteOffloadChanged,
+		OnGB28181Changed:       h.onGB28181Changed,
 	}
 }
 
@@ -69,6 +70,9 @@ func (h *Handler) SetOnTranscodingChanged(fn func() error) { h.onTranscodingChan
 // SetOnRemoteOffloadChanged wires the S3 offload hot-rebuild hook
 // (builders_maintenance.go).
 func (h *Handler) SetOnRemoteOffloadChanged(fn func() error) { h.onRemoteOffloadChanged = fn }
+
+// SetOnGB28181Changed wires the GB28181 SIP hot-rebuild hook (builders_http.go).
+func (h *Handler) SetOnGB28181Changed(fn func() error) { h.onGB28181Changed = fn }
 
 // SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
 // settings PUT (builders_http.go). Nil = the settings handler skips it.

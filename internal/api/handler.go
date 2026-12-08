@@ -257,6 +257,11 @@ type Handler struct {
 	// onRemoteOffloadChanged rebuilds the S3 offload uploader and playback
 	// proxy live on PUT /api/settings storage.remote. Nil in tests.
 	onRemoteOffloadChanged func() error
+	// onGB28181Changed rebuilds the GB28181 SIP platform server live on
+	// PUT /api/settings gb28181. Nil in tests.
+	onGB28181Changed func() error
+	// gbMu protects the GB28181 runtime fields swapped atomically on hot rebuild.
+	gbMu sync.RWMutex
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadMu       sync.RWMutex
@@ -706,11 +711,15 @@ func (h *Handler) SetXiaomiPTZMotor(f func(cameraID, direction string, speed int
 
 // SetGB28181PTZ wires the GB28181 PTZ controller for the channel PTZ endpoint.
 func (h *Handler) SetGB28181PTZ(ptz *platform.PTZController) {
+	h.gbMu.Lock()
 	h.gb28181PTZ = ptz
+	h.gbMu.Unlock()
 }
 
 // SetGB28181Catalog wires the GB28181 catalog controller for the device
 // catalog-refresh endpoint.
 func (h *Handler) SetGB28181Catalog(c *platform.CatalogController) {
+	h.gbMu.Lock()
 	h.gb28181Catalog = c
+	h.gbMu.Unlock()
 }

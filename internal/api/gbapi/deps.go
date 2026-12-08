@@ -51,6 +51,14 @@ type Deps struct {
 	XiaomiVectorMove    func(w http.ResponseWriter, cameraID string, pan, tilt, zoom float64)
 	XiaomiMotorCommand  func(cameraID, direction string, speed int) error
 	XiaomiPTZStatusCode func(err error) int
+
+	// Resolve, when set, is called per HTTP request to fetch a live Deps
+	// snapshot so hot-rebuilding the GB28181 SIP server updates every route
+	// without re-mounting chi.
+	Resolve func() Deps
+	// HotGB28181 tells RegisterPublic to mount the snapshot-upload route even
+	// when SnapMgr starts nil, because GB28181 may be enabled at runtime.
+	HotGB28181 bool
 }
 
 // server carries the Deps for the handler methods.

@@ -11,20 +11,38 @@ import (
 
 // gbDeps adapts the Handler's fields to the GB28181/ONVIF domain Deps.
 func gbDeps(h *Handler) gbapi.Deps {
+	d := h.snapshotGBDeps()
+	d.Resolve = h.snapshotGBDeps
+	d.HotGB28181 = h.onGB28181Changed != nil
+	return d
+}
+
+func (h *Handler) snapshotGBDeps() gbapi.Deps {
+	h.gbMu.RLock()
+	devMgr := h.gb28181DeviceMgr
+	snapMgr := h.gb28181SnapMgr
+	ptz := h.gb28181PTZ
+	catalog := h.gb28181Catalog
+	inviter := h.gb28181Inviter
+	bye := h.gb28181Bye
+	cascade := h.gb28181Cascade
+	commander := h.gb28181Commander
+	media := h.gb28181Media
+	h.gbMu.RUnlock()
 	return gbapi.Deps{
 		DB:        h.db,
 		Config:    h.config,
 		Cam:       h.camMgr,
-		DeviceMgr: h.gb28181DeviceMgr,
+		DeviceMgr: devMgr,
 		Records:   h.gb28181Records,
-		SnapMgr:   h.gb28181SnapMgr,
-		PTZ:       h.gb28181PTZ,
-		Catalog:   h.gb28181Catalog,
-		Inviter:   h.gb28181Inviter,
-		Bye:       h.gb28181Bye,
-		Cascade:   h.gb28181Cascade,
-		Commander: h.gb28181Commander,
-		Media:     h.gb28181Media,
+		SnapMgr:   snapMgr,
+		PTZ:       ptz,
+		Catalog:   catalog,
+		Inviter:   inviter,
+		Bye:       bye,
+		Cascade:   cascade,
+		Commander: commander,
+		Media:     media,
 		PTZSuppress: func(cameraID string, window time.Duration) {
 			h.suppressPTZMotion(cameraID, window)
 		},

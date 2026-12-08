@@ -69,10 +69,37 @@ func putSettingsStatus(t *testing.T, s *server, body string) (int, map[string]an
 // Sections bound at boot must flag the restart — previously the PUT saved
 // and answered plain "updated", leaving users wondering why nothing changed.
 func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
-	t.Run("gb28181 section", func(t *testing.T) {
+	t.Run("gb28181 section unwired flags restart", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"gb28181":{"realm":"3402000000"}}`)
 		require.Equal(t, true, out["restart_required"])
+	})
+
+	t.Run("gb28181 rebuild stays live when wired", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnGB28181Changed = func() error { calls++; return nil }
+		out := putSettings(t, s, `{"gb28181":{"realm":"3402000000"}}`)
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+		require.Equal(t, "3402000000", s.deps.Config.GB28181.Realm)
+	})
+
+	t.Run("gb28181 apply failure rolls back", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		prev := s.deps.Config.GB28181
+		calls := 0
+		s.deps.OnGB28181Changed = func() error {
+			calls++
+			if calls == 1 {
+				return errors.New("sip bind failed")
+			}
+			return nil
+		}
+		code, _ := putSettingsStatus(t, s, `{"gb28181":{"realm":"3402000099"}}`)
+		require.Equal(t, http.StatusInternalServerError, code)
+		require.Equal(t, prev, s.deps.Config.GB28181)
+		require.Equal(t, 2, calls)
 	})
 
 	t.Run("cleanup section stays live", func(t *testing.T) {

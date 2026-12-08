@@ -171,11 +171,16 @@ type appDeps struct {
 	srtListener       *srt.Listener
 	whipServer        *whip.Server
 	rtspServer        *rtsp.Server
+	gbMu              sync.Mutex
 	gb28181Server     *gbsip.Server
 	talkUplinks       *gb28181.TalkUplinkRegistry
 	gb28181Cascade    *gbcascade.Service
 	gb28181DevMgr     *platform.DeviceManager
 	gb28181SessionMgr *platform.SessionManager
+	gbSnapMgr         *gb28181.SnapshotSessionManager
+	gbPTZ             *platform.PTZController
+	gbCancel          context.CancelFunc
+	onGB28181Changed  func() error
 
 	// Cleanup
 	cleanupMgr     *cleanup.CleanupManager
