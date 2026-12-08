@@ -182,11 +182,29 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		logger.Warn("failed to save config", "error", err)
 	}
 
-	// RTMP/SRT/FLV values feed components that bind or snapshot at boot
-	// (listeners, the WebSocket manager) — the restart flag is honest per
-	// section. HLS low_latency/max_streams were applied live above.
-	listenerBound := body.RTMP != nil || body.SRT != nil || body.FLV != nil
-	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": listenerBound})
+	// RTMP/SRT listener lifecycle hooks: stop → rebuild → start (a port
+	// rebind drops in-flight publisher connections; clients auto-retry).
+	// FLV values still feed the boot-built WebSocket manager — restart flag.
+	// HLS low_latency/max_streams were applied live above.
+	listenerHot := true
+	if body.RTMP != nil && s.deps.OnRTMPChanged != nil {
+		if err := s.deps.OnRTMPChanged(); err != nil {
+			WriteError(w, http.StatusInternalServerError, "rtmp apply failed: "+err.Error())
+			return
+		}
+	} else if body.RTMP != nil {
+		listenerHot = false
+	}
+	if body.SRT != nil && s.deps.OnSRTChanged != nil {
+		if err := s.deps.OnSRTChanged(); err != nil {
+			WriteError(w, http.StatusInternalServerError, "srt apply failed: "+err.Error())
+			return
+		}
+	} else if body.SRT != nil {
+		listenerHot = false
+	}
+	restartRequired := (body.RTMP != nil || body.SRT != nil) && !listenerHot || (body.FLV != nil)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": restartRequired})
 }
 
 func (s *server) handleGetTranscodingSettings(w http.ResponseWriter, r *http.Request) {

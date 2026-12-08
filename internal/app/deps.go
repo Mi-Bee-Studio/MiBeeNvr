@@ -139,6 +139,10 @@ type appDeps struct {
 	// the DLNA and doorbell servers.
 	dlnaCancel     context.CancelFunc
 	doorbellCancel context.CancelFunc
+	// rtmpCancel / rtspOutCancel — hot-restart contexts for the RTMP and
+	// RTSP-output listeners (SRT starts without a context).
+	rtmpCancel    context.CancelFunc
+	rtspOutCancel context.CancelFunc
 	// onNotificationsChanged re-runs the dispatcher lifecycle after a
 	// settings PUT mutated cfg.Notifications (stop old → rebuild → start).
 	// Wired in builders_maintenance; nil = the PUT flags a restart.
@@ -147,10 +151,16 @@ type appDeps struct {
 	// media server and the SIP doorbell ingress.
 	onDLNAChanged     func() error
 	onDoorbellChanged func() error
-	snapRunner        *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
-	ftpServer         *ftp.Server
-	dlnaServer        *dlna.Server
-	doorbellServer    *doorbell.Server
+	// onRTMPChanged / onSRTChanged / onRTSPOutputChanged — listener lifecycle
+	// hooks for the ingest/egress listeners. A port rebind drops in-flight
+	// publisher/puller connections (clients auto-retry).
+	onRTMPChanged       func() error
+	onSRTChanged        func() error
+	onRTSPOutputChanged func() error
+	snapRunner          *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
+	ftpServer           *ftp.Server
+	dlnaServer          *dlna.Server
+	doorbellServer      *doorbell.Server
 	// onboarding is the zero-touch camera onboarding manager (#1120); nil
 	// unless camera_onboarding.enabled.
 	onboarding        *onboarding.Manager

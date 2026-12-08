@@ -81,5 +81,16 @@ func (h *Handler) handleUpdateRtspOutputSettings(w http.ResponseWriter, r *http.
 		WriteError(w, http.StatusInternalServerError, "failed to save config")
 		return
 	}
+	// The listener lifecycle hook rebuilds and rebinds live (stop → new
+	// server → start); a port rebind drops in-flight pull connections and
+	// clients auto-retry. Unwired builds keep the restart flag.
+	if h.onRTSPOutputChanged != nil {
+		if err := h.onRTSPOutputChanged(); err != nil {
+			WriteError(w, http.StatusInternalServerError, "rtsp output apply failed: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": false})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": true})
 }

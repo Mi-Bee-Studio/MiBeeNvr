@@ -63,6 +63,11 @@ type Deps struct {
 	// rebuild → start). Nil = not wired → the PUT flags a restart.
 	OnDLNAChanged     func() error
 	OnDoorbellChanged func() error
+	// OnRTMPChanged / OnSRTChanged / OnRTSPOutputChanged — listener lifecycle
+	// hooks (stop → rebuild → start). Nil = not wired.
+	OnRTMPChanged       func() error
+	OnSRTChanged        func() error
+	OnRTSPOutputChanged func() error
 	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
 	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
 	// restart). Nil = not wired → the PUT flags a restart instead.
