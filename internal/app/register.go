@@ -586,7 +586,32 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 	// order) halts uploads before the DB closes; it never holds resources
 	// the streaming services need.
 	if deps.offloadMgr != nil {
-		if err := a.Register(deps.offloadMgr); err != nil {
+		if err := a.Register(&serviceFunc{
+			name: "offload",
+			startFunc: func(ctx context.Context) error {
+				deps.offloadMu.Lock()
+				mgr := deps.offloadMgr
+				deps.offloadMu.Unlock()
+				if mgr == nil {
+					return nil
+				}
+				return mgr.Start(ctx)
+			},
+			stopFunc: func() error {
+				deps.offloadMu.Lock()
+				defer deps.offloadMu.Unlock()
+				if deps.offloadCancel != nil {
+					deps.offloadCancel()
+					deps.offloadCancel = nil
+				}
+				if deps.offloadMgr != nil {
+					err := deps.offloadMgr.Stop()
+					deps.offloadMgr = nil
+					return err
+				}
+				return nil
+			},
+		}); err != nil {
 			return fmt.Errorf("register offload: %w", err)
 		}
 	}

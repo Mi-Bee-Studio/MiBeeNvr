@@ -75,6 +75,9 @@ type Deps struct {
 	// OnTranscodingChanged starts/updates/stops the transcoding manager live
 	// on PUT /api/settings/transcoding. Nil = not wired (boot-gated fallback).
 	OnTranscodingChanged func() error
+	// OnRemoteOffloadChanged rebuilds the S3 offload uploader and playback
+	// proxy live on PUT /api/settings storage.remote. Nil = not wired → restart flag.
+	OnRemoteOffloadChanged func() error
 	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
 	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
 	// restart). Nil = not wired → the PUT flags a restart instead.

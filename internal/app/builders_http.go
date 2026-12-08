@@ -86,6 +86,9 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onTranscodingChanged != nil {
 		handler.SetOnTranscodingChanged(deps.onTranscodingChanged)
 	}
+	if deps.onRemoteOffloadChanged != nil {
+		handler.SetOnRemoteOffloadChanged(deps.onRemoteOffloadChanged)
+	}
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)

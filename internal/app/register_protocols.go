@@ -309,6 +309,20 @@ func registerEgressServices(a *App, deps *appDeps) error {
 				deps.transcodeMgr = nil
 			}
 			deps.transcodeMu.Unlock()
+			// Also stop any remote offload manager hot-started after boot when
+			// the "offload" service was not registered at startup.
+			deps.offloadMu.Lock()
+			if deps.offloadCancel != nil {
+				deps.offloadCancel()
+				deps.offloadCancel = nil
+			}
+			if deps.offloadMgr != nil {
+				if err := deps.offloadMgr.Stop(); err != nil {
+					slog.Warn("offload stop (hot-started)", "error", err)
+				}
+				deps.offloadMgr = nil
+			}
+			deps.offloadMu.Unlock()
 			deps.handler.Close()
 			return nil
 		},
