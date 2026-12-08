@@ -4,11 +4,13 @@ package webdav
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,17 +25,49 @@ import (
 
 var webdavLogger = slogx.Component("webdav")
 
+// reservedPrefixes cannot be claimed as WebDAV mount prefixes because they
+// collide with the NVR API, metrics, diagnostics, uploads, or embedded assets.
+var reservedPrefixes = []string{"/api", "/metrics", "/debug", "/assets", "/ort", "/uploads"}
+
+// ValidatePathPrefix normalizes and validates a WebDAV URL mount prefix.
+func ValidatePathPrefix(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", fmt.Errorf("webdav path_prefix must not be empty")
+	}
+	if !strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("webdav path_prefix must start with '/'")
+	}
+	cleaned := path.Clean(p)
+	if cleaned == "/" {
+		return "", fmt.Errorf("webdav path_prefix must not be '/'")
+	}
+	for _, r := range reservedPrefixes {
+		if cleaned == r || strings.HasPrefix(cleaned, r+"/") {
+			return "", fmt.Errorf("webdav path_prefix %q conflicts with reserved route %s", cleaned, r)
+		}
+	}
+	return cleaned, nil
+}
+
 // Server provides a WebDAV server for browsing and optionally uploading camera recordings.
 type Server struct {
 	store      *storage.Manager
-	pathPrefix string
 	authMW     func(http.Handler) http.Handler
 	db         *storage.DB
+	lockSystem webdav.LockSystem
 	readWrite  atomic.Bool
 	// enabled gates the whole handler (settings PUT hook): disabled answers
-	// 404 like an unmounted route. The route itself stays mounted — router
-	// mutations are not possible post-boot.
+	// 404 like an unmounted route.
 	enabled atomic.Bool
+
+	// prefix + cached golang.org/x/net/webdav.Handler are swapped atomically
+	// under mu when SetPrefix or a storage root change fires, so path_prefix
+	// changes apply without a restart.
+	mu         sync.RWMutex
+	pathPrefix string
+	cachedRoot string
+	cachedDav  *webdav.Handler
 }
 
 // NewServer creates a new WebDAV server.
@@ -48,9 +82,10 @@ func NewServer(store *storage.Manager, pathPrefix string, authMW func(http.Handl
 	}
 	s := &Server{
 		store:      store,
-		pathPrefix: pathPrefix,
+		pathPrefix: path.Clean(pathPrefix),
 		authMW:     authMW,
 		db:         db,
+		lockSystem: webdav.NewMemLS(),
 	}
 	s.readWrite.Store(readWrite)
 	s.enabled.Store(true)
@@ -64,9 +99,63 @@ func (s *Server) SetReadWrite(rw bool) {
 }
 
 // SetEnabled hot-swaps the whole-handler gate (settings PUT hook). The route
-// stays mounted; disabled answers 404 like an unmounted route.
+// stays dynamically dispatched; disabled answers 404 like an unmounted route.
 func (s *Server) SetEnabled(on bool) {
 	s.enabled.Store(on)
+}
+
+// SetPrefix hot-swaps the URL mount prefix (settings PUT hook).
+func (s *Server) SetPrefix(prefix string) {
+	p := strings.TrimSpace(prefix)
+	if p == "" {
+		p = "/dav"
+	}
+	cleaned := path.Clean(p)
+	s.mu.Lock()
+	s.pathPrefix = cleaned
+	s.cachedDav = nil
+	s.mu.Unlock()
+}
+
+// Prefix returns the active cleaned WebDAV mount prefix.
+func (s *Server) Prefix() string {
+	s.mu.RLock()
+	p := s.pathPrefix
+	s.mu.RUnlock()
+	return p
+}
+
+// MatchesPath reports whether urlPath falls under the active WebDAV prefix.
+func (s *Server) MatchesPath(urlPath string) bool {
+	prefix := s.Prefix()
+	if prefix == "" || prefix == "/" {
+		return false
+	}
+	cleaned := path.Clean(urlPath)
+	return cleaned == prefix || strings.HasPrefix(cleaned, prefix+"/")
+}
+
+func (s *Server) activeHandler() (string, *webdav.Handler) {
+	rootDir := s.store.RootDir()
+	s.mu.RLock()
+	if s.cachedDav != nil && s.cachedRoot == rootDir {
+		p, h := s.pathPrefix, s.cachedDav
+		s.mu.RUnlock()
+		return p, h
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cachedDav == nil || s.cachedRoot != rootDir {
+		s.cachedRoot = rootDir
+		s.cachedDav = &webdav.Handler{
+			Prefix:     s.pathPrefix,
+			FileSystem: webdav.Dir(rootDir),
+			LockSystem: s.lockSystem,
+		}
+	}
+	return s.pathPrefix, s.cachedDav
 }
 
 // statusCapturingWriter wraps http.ResponseWriter to capture the status code.
@@ -85,24 +174,18 @@ func (w *statusCapturingWriter) WriteHeader(code int) {
 // When readWrite is true, all WebDAV methods are permitted and PUT uploads
 // are automatically registered in the database.
 func (s *Server) Handler() http.Handler {
-	davHandler := &webdav.Handler{
-		Prefix:     s.pathPrefix,
-		FileSystem: webdav.Dir(s.store.RootDir()),
-		LockSystem: webdav.NewMemLS(),
-	}
-
 	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.enabled.Load() {
 			http.NotFound(w, r)
 			return
 		}
+		prefix, davHandler := s.activeHandler()
 		// Enforce path prefix: the cleaned URL path must stay under the configured prefix.
 		// This prevents path traversal via path normalization (e.g., /dav/../secret.txt
 		// normalizes to /secret.txt which would be outside the /dav prefix but still within
 		// the webdav.Dir filesystem root). Without this check, files in rootDir but outside
 		// the URL prefix are accessible despite the prefix configuration.
 		cleanedPath := path.Clean(r.URL.Path)
-		prefix := path.Clean(s.pathPrefix)
 		if !strings.HasPrefix(cleanedPath+"/", prefix+"/") {
 			http.Error(w, "Forbidden: path outside WebDAV prefix", http.StatusForbidden)
 			return
@@ -117,7 +200,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			if r.Method == http.MethodPut {
-				s.handlePut(w, r, davHandler)
+				s.handlePut(w, r, prefix, davHandler)
 				return
 			}
 			davHandler.ServeHTTP(w, r)
@@ -135,7 +218,7 @@ func (s *Server) Handler() http.Handler {
 
 // handlePut processes a PUT request, delegates to the WebDAV handler, and
 // registers the uploaded file in the database on success.
-func (s *Server) handlePut(w http.ResponseWriter, r *http.Request, davHandler *webdav.Handler) {
+func (s *Server) handlePut(w http.ResponseWriter, r *http.Request, prefix string, davHandler *webdav.Handler) {
 	cw := &statusCapturingWriter{ResponseWriter: w, statusCode: http.StatusOK}
 	davHandler.ServeHTTP(cw, r)
 
@@ -148,7 +231,7 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request, davHandler *w
 	}
 
 	// Extract relative file path from request URL (strip prefix)
-	relPath := strings.TrimPrefix(r.URL.Path, s.pathPrefix)
+	relPath := strings.TrimPrefix(r.URL.Path, prefix)
 	relPath = strings.TrimPrefix(relPath, "/")
 	if relPath == "" {
 		return

@@ -98,17 +98,18 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 		)
 	}
 
-	// Step 7.6: FLV manager (constructed for the stream registry; not registered as a service)
-	if cfg.Streaming.FLV.Enabled != nil && *cfg.Streaming.FLV.Enabled {
-		flvMgr = flv.NewManager(
-			flv.WithMaxViewers(cfg.Streaming.FLV.MaxViewers),
-			flv.WithMetrics(m),
-		)
+	// Step 7.6: FLV manager (always constructed for the stream registry + hot
+	// toggle via settings PUT; not registered as a service — FLV has no Stop
+	// lifecycle).
+	flvMgr = flv.NewManager(
+		flv.WithMaxViewers(cfg.Streaming.FLV.MaxViewers),
+		flv.WithMetrics(m),
+	)
+	flvEnabled := cfg.Streaming.FLV.Enabled != nil && *cfg.Streaming.FLV.Enabled
+	flvMgr.SetEnabled(flvEnabled)
+	if flvEnabled {
 		slog.Info("FLV manager initialized", "max_viewers", cfg.Streaming.FLV.MaxViewers)
 	}
-	// NOTE: flvMgr is intentionally NOT stored in appDeps — it is only consumed
-	// by the stream registry below and never registered as a service. Keeping
-	// it local preserves the original behavior (FLV has no Stop lifecycle).
 
 	// Step 7.7: WebSocket stream manager (always available)
 	wsMgr := wsstream.NewManager(

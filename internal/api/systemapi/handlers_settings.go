@@ -12,6 +12,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 )
 
 func (s *server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -526,6 +527,15 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.WebDAV != nil {
+		var validatedPrefix string
+		if body.WebDAV.PathPrefix != nil {
+			p, err := webdav.ValidatePathPrefix(*body.WebDAV.PathPrefix)
+			if err != nil {
+				WriteError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			validatedPrefix = p
+		}
 		if body.WebDAV.Enabled != nil {
 			if s.deps.Config.WebDAV.Enabled == nil {
 				s.deps.Config.WebDAV.Enabled = new(bool)
@@ -533,13 +543,13 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			*s.deps.Config.WebDAV.Enabled = *body.WebDAV.Enabled
 		}
 		if body.WebDAV.PathPrefix != nil {
-			s.deps.Config.WebDAV.PathPrefix = *body.WebDAV.PathPrefix
+			s.deps.Config.WebDAV.PathPrefix = validatedPrefix
 		}
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
 		}
-		// Both gates are per-request atomics — hot-swap them. Only the mount
-		// prefix stays boot-bound (route registration).
+		// Enabled, read_write, and path_prefix all hot-swap on the live WebDAV
+		// server (dynamic prefix dispatch in the router) — no restart needed.
 		if s.deps.WebDAV != nil {
 			if body.WebDAV.ReadWrite != nil {
 				s.deps.WebDAV.SetReadWrite(*body.WebDAV.ReadWrite)
@@ -547,8 +557,10 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			if body.WebDAV.Enabled != nil {
 				s.deps.WebDAV.SetEnabled(*body.WebDAV.Enabled)
 			}
-		}
-		if body.WebDAV.PathPrefix != nil || s.deps.WebDAV == nil {
+			if body.WebDAV.PathPrefix != nil {
+				s.deps.WebDAV.SetPrefix(validatedPrefix)
+			}
+		} else {
 			webdavChanged = true
 		}
 	}
@@ -641,7 +653,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		addr := fmt.Sprintf(":%d", port)
-		if s.deps.ListenChange != nil {
+		if listenFn := s.listenChange(); listenFn != nil {
 			// The listener-swap func is wired (binary/desktop installs): hand
 			// the whole change to it — it validates, mutates, persists and
 			// rebinds bind-new → drain-old, keeping the old port serving if
@@ -655,7 +667,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				if err := fn(a); err != nil {
 					logger.Error("settings: listen rebind failed", "addr", a, "error", err)
 				}
-			}(s.deps.ListenChange, addr)
+			}(listenFn, addr)
 		} else {
 			s.deps.Config.Server.Listen = addr
 			// Not wired (tests / in-process API builds): the listener bound

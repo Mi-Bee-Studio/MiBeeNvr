@@ -18,20 +18,23 @@ func systemDeps(h *Handler) systemapi.Deps {
 		Cam:                    h.camMgr,
 		APIKeyStore:            h.apiKeyStore,
 		MigrationMgr:           h.migrationMgr,
-		TranscodeMgr:           h.transcodeMgr,
+		TranscodeMgr:           h.getTranscodeManager(),
+		GetTranscodeMgr:        h.getTranscodeManager,
 		Downloader:             h.downloader,
 		UpSince:                func() time.Time { return appStartTime },
 		OnTimezoneChanged:      h.onTimezoneChanged,
 		HLS:                    h.hlsMgr,
+		FLV:                    h.flvMgr,
 		Cleanup:                h.cleanupMgr,
 		WebDAV:                 h.webdavSrv,
-		ListenChange:           listenChangeFn,
+		GetListenChange:        getListenChangeFunc,
 		OnNotificationsChanged: h.onNotificationsChanged,
 		OnDLNAChanged:          h.onDLNAChanged,
 		OnDoorbellChanged:      h.onDoorbellChanged,
 		OnRTMPChanged:          h.onRTMPChanged,
 		OnSRTChanged:           h.onSRTChanged,
 		OnRTSPOutputChanged:    h.onRTSPOutputChanged,
+		OnTranscodingChanged:   h.onTranscodingChanged,
 	}
 }
 
@@ -45,7 +48,22 @@ type (
 
 // SetTranscodeManager and SetStorageMigrator are app-layer wiring setters
 // (builders_http.go); they stay on Handler after the system shim cleanup.
-func (h *Handler) SetTranscodeManager(mgr TranscodeManagerAPI) { h.transcodeMgr = mgr }
+func (h *Handler) SetTranscodeManager(mgr TranscodeManagerAPI) {
+	h.transcodeMu.Lock()
+	h.transcodeMgr = mgr
+	h.transcodeMu.Unlock()
+}
+
+func (h *Handler) getTranscodeManager() TranscodeManagerAPI {
+	h.transcodeMu.RLock()
+	mgr := h.transcodeMgr
+	h.transcodeMu.RUnlock()
+	return mgr
+}
+
+// SetOnTranscodingChanged wires the transcoding hot-start/stop hook
+// (builders_recording.go).
+func (h *Handler) SetOnTranscodingChanged(fn func() error) { h.onTranscodingChanged = fn }
 
 // SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
 // settings PUT (builders_http.go). Nil = the settings handler skips it.

@@ -2409,8 +2409,8 @@
   "tls.generate": "Generate and enable",
   "tls.regenerate": "Regenerate certificate",
   "tls.download": "Download certificate",
-  "tls.restartRequired": "Certificate written; restart to apply ({listen})"
-,
+  "tls.restartRequired": "Certificate written; restart to apply ({listen})",
+  "tls.appliedLive": "Certificate generated and applied live ({listen})",
   "cameras.batch.selected": "{n} selected",
   "cameras.batch.selectOne": "Select this device",
   "cameras.batch.actionEnable": "Start",

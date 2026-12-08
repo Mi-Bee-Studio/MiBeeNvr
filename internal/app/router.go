@@ -18,6 +18,7 @@ import (
 	authmw "github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	ui "github.com/Mi-Bee-Studio/MiBeeNvr/internal/ui"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/upload"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 )
 
 // buildRouter constructs the chi HTTP router with all middleware, routes, mounts,
@@ -27,6 +28,7 @@ func buildRouter(
 	authMW func(http.Handler) http.Handler,
 	handler *api.Handler,
 	metrics *metrics.Metrics,
+	davSrv *webdav.Server,
 	davHandler http.Handler,
 	uploadHandler *upload.Handler,
 	apiKeyStore *authmw.APIKeyStore,
@@ -84,6 +86,22 @@ func buildRouter(
 		slog.Info("API Key authentication enabled")
 	}
 
+	// WebDAV dynamic prefix dispatch: intercepts requests matching the live
+	// WebDAV mount prefix (updated atomically via SetPrefix on settings PUT)
+	// without re-mounting routes on chi. Disabled servers answer 404 inside
+	// davHandler, matching an unmounted route.
+	if davSrv != nil && davHandler != nil {
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if davSrv.MatchesPath(req.URL.Path) {
+					davHandler.ServeHTTP(w, req)
+					return
+				}
+				next.ServeHTTP(w, req)
+			})
+		})
+	}
+
 	// Prometheus metrics — independent auth when configured, public otherwise
 	if cfg.MetricsAuth.IsConfigured() {
 		metricsAuthMW, _ := authmw.NewAuthMiddleware(authmw.AuthProvider{
@@ -108,11 +126,6 @@ func buildRouter(
 	}
 
 	r.Mount("/", handler.Routes())
-
-	// WebDAV
-	if davHandler != nil {
-		r.Mount(cfg.WebDAV.PathPrefix, davHandler)
-	}
 
 	// Upload routes (authenticated)
 	r.Group(func(r chi.Router) {

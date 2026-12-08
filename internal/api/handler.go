@@ -202,6 +202,7 @@ type Handler struct {
 	stabilityProvider StabilityProvider
 	cloudProxy        CloudAuthProxy
 	streamRegistry    *StreamRegistry
+	transcodeMu       sync.RWMutex
 	downloader        TranscodeDownloader
 	transcodeMgr      TranscodeManagerAPI
 	eventBus          *event.EventBus
@@ -250,6 +251,9 @@ type Handler struct {
 	onRTMPChanged       func() error
 	onSRTChanged        func() error
 	onRTSPOutputChanged func() error
+	// onTranscodingChanged starts/updates/stops the transcoding manager live
+	// on PUT /api/settings/transcoding. Nil in tests.
+	onTranscodingChanged func() error
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
 	offloadPlayback OffloadPlaybackProxy

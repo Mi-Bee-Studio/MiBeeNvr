@@ -30,6 +30,17 @@ func SetListenChangeFunc(f func(addr string) error) {
 	listenMu.Unlock()
 }
 
+// getListenChangeFunc returns the live listener-swap trigger under lock.
+// systemDeps passes this getter instead of snapshotting listenChangeFn at
+// route-registration time because main wires SetListenChangeFunc after
+// app.RunFree builds the router.
+func getListenChangeFunc() func(addr string) error {
+	listenMu.Lock()
+	fn := listenChangeFn
+	listenMu.Unlock()
+	return fn
+}
+
 // listenChangeRequest is the JSON body for PUT /api/system/listen.
 type listenChangeRequest struct {
 	Listen string `json:"listen"`

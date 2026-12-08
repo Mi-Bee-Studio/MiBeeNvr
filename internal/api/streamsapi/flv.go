@@ -29,7 +29,7 @@ func (s *server) handleFLVStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.deps.FLV == nil {
+	if s.deps.FLV == nil || !s.deps.FLV.IsEnabled() {
 		WriteError(w, http.StatusServiceUnavailable, "FLV streaming not available")
 		return
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,4 +57,24 @@ func TestSelfSignedTLSEndpoints(t *testing.T) {
 	// A malformed host is rejected instead of minting an unusable cert.
 	rr = doRequest(t, h.Routes(), http.MethodPost, "/api/settings/tls/selfsigned", strings.NewReader(`{"overwrite":true,"extra_hosts":["http://bad"]}`), "", "")
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	// Wired TLS hook applies live (restart_required=false) and rolls back on failure.
+	prevTLSFn := getTLSChangeFunc()
+	t.Cleanup(func() { SetTLSChangeFunc(prevTLSFn) })
+
+	called := 0
+	SetTLSChangeFunc(func() error { called++; return nil })
+	rr = doRequest(t, h.Routes(), http.MethodPost, "/api/settings/tls/selfsigned", strings.NewReader(`{"overwrite":true}`), "", "")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), `"restart_required":false`)
+	assert.Equal(t, 1, called)
+
+	cfg.Server.TLSListen = ""
+	cfg.Server.CertFile = ""
+	cfg.Server.KeyFile = ""
+	SetTLSChangeFunc(func() error { return errors.New("port in use") })
+	rr = doRequest(t, h.Routes(), http.MethodPost, "/api/settings/tls/selfsigned", strings.NewReader(`{"overwrite":true}`), "", "")
+	require.Equal(t, http.StatusInternalServerError, rr.Code)
+	assert.Equal(t, "", cfg.Server.TLSListen)
+	assert.Equal(t, "", cfg.Server.CertFile)
 }

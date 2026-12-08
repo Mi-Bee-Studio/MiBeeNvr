@@ -156,8 +156,8 @@ export async function getTranscodingSettings(): Promise<TranscodingSettings> {
   return apiRequest<TranscodingSettings>('/settings/transcoding');
 }
 
-export async function updateTranscodingSettings(config: TranscodingSettings): Promise<{ status: string }> {
-  return apiRequest<{ status: string }>('/settings/transcoding', {
+export async function updateTranscodingSettings(config: TranscodingSettings): Promise<{ status: string; restart_required?: boolean }> {
+  return apiRequest<{ status: string; restart_required?: boolean }>('/settings/transcoding', {
     method: 'PUT',
     body: JSON.stringify(config),
   });

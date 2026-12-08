@@ -18,6 +18,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 	"github.com/stretchr/testify/require"
 )
@@ -92,10 +93,30 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, false, out["restart_required"])
 	})
 
-	t.Run("webdav prefix needs restart", func(t *testing.T) {
+	t.Run("webdav prefix applies live (dynamic dispatch)", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		out := putSettings(t, s, `{"webdav":{"path_prefix":"/dav2"}}`)
-		require.Equal(t, true, out["restart_required"])
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, "/dav2", s.deps.WebDAV.Prefix())
+	})
+
+	t.Run("webdav reserved prefix rejected", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		code, _ := putSettingsStatus(t, s, `{"webdav":{"path_prefix":"/api"}}`)
+		require.Equal(t, http.StatusBadRequest, code)
+		code, _ = putSettingsStatus(t, s, `{"webdav":{"path_prefix":"/"}}`)
+		require.Equal(t, http.StatusBadRequest, code)
+	})
+
+	t.Run("server listen resolves GetListenChange lazily", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		var hook func(string) error
+		s.deps.GetListenChange = func() func(string) error { return hook }
+		// Wired after route setup (mirrors main.go boot order).
+		hook = func(string) error { return nil }
+		out := putSettings(t, s, `{"server":{"listen":":9192"}}`)
+		require.Equal(t, "applying", out["status"])
+		require.Equal(t, false, out["restart_required"])
 	})
 
 	t.Run("notifications rebuild stays live when wired", func(t *testing.T) {
@@ -165,9 +186,57 @@ func TestStreamingPutListenerHooksWired(t *testing.T) {
 	require.Equal(t, false, out["restart_required"])
 	require.Equal(t, 1, srtCalls)
 
-	// FLV still feeds the boot-built WebSocket manager — restart flag.
+	// FLV unwired stays boot-bound; wired applies enabled + max_viewers live.
 	out = putStreaming(t, s, `{"flv":{"enabled":true}}`)
 	require.Equal(t, true, out["restart_required"])
+
+	s.deps.FLV = flv.NewManager()
+	out = putStreaming(t, s, `{"flv":{"enabled":false,"max_viewers":4}}`)
+	require.Equal(t, false, out["restart_required"])
+	require.False(t, s.deps.FLV.IsEnabled())
+	require.Equal(t, 4, s.deps.FLV.MaxViewers())
+}
+
+func TestTranscodingPutHotHook(t *testing.T) {
+	t.Run("wired hook enables live without restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnTranscodingChanged = func() error { calls++; return nil }
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/transcoding", strings.NewReader(`{"enabled":true,"max_workers":2}`))
+		w := httptest.NewRecorder()
+		s.handleUpdateTranscodingSettings(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+		require.True(t, s.deps.Config.Transcoding.Enabled)
+		require.Equal(t, 2, s.deps.Config.Transcoding.MaxWorkers)
+	})
+
+	t.Run("wired hook failure rolls back config", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		s.deps.Config.Transcoding.Enabled = false
+		s.deps.Config.Transcoding.MaxWorkers = 1
+		s.deps.OnTranscodingChanged = func() error { return errors.New("no ffmpeg") }
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/transcoding", strings.NewReader(`{"enabled":true,"max_workers":3}`))
+		w := httptest.NewRecorder()
+		s.handleUpdateTranscodingSettings(w, req)
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+		require.False(t, s.deps.Config.Transcoding.Enabled)
+		require.Equal(t, 1, s.deps.Config.Transcoding.MaxWorkers)
+	})
+
+	t.Run("unwired falls back to boot-gated restart flag", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/transcoding", strings.NewReader(`{"enabled":true}`))
+		w := httptest.NewRecorder()
+		s.handleUpdateTranscodingSettings(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		require.Equal(t, true, out["restart_required"])
+	})
 }
 
 func putStreaming(t *testing.T, s *server, body string) map[string]any {
