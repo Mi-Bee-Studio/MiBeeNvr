@@ -687,59 +687,61 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	gbChanged := false
 	if body.GB28181 != nil {
+		prev := s.deps.Config.GB28181
+		merged := prev
 		if body.GB28181.Enabled != nil {
-			s.deps.Config.GB28181.Enabled = *body.GB28181.Enabled
+			merged.Enabled = *body.GB28181.Enabled
 		}
 		if body.GB28181.SIPListen != nil {
-			s.deps.Config.GB28181.SIPListen = *body.GB28181.SIPListen
+			merged.SIPListen = *body.GB28181.SIPListen
 		}
 		if body.GB28181.ServerID != nil {
-			s.deps.Config.GB28181.ServerID = *body.GB28181.ServerID
+			merged.ServerID = *body.GB28181.ServerID
 		}
 		if body.GB28181.Realm != nil {
-			s.deps.Config.GB28181.Realm = *body.GB28181.Realm
+			merged.Realm = *body.GB28181.Realm
 		}
 		if body.GB28181.Password != nil {
 			// Blank password = keep current (the GET no longer returns the
 			// password, so the UI round-trips an empty field when unchanged).
 			if trimmed := strings.TrimSpace(*body.GB28181.Password); trimmed != "" {
-				s.deps.Config.GB28181.Password = trimmed
+				merged.Password = trimmed
 			}
 		}
 		if body.GB28181.PortRange != nil {
-			s.deps.Config.GB28181.PortRange = *body.GB28181.PortRange
+			merged.PortRange = *body.GB28181.PortRange
 		}
 		if body.GB28181.AllowedDeviceIDs != nil {
-			s.deps.Config.GB28181.AllowedDeviceIDs = *body.GB28181.AllowedDeviceIDs
+			merged.AllowedDeviceIDs = *body.GB28181.AllowedDeviceIDs
 		}
 		if body.GB28181.HeartbeatInterval != nil {
-			s.deps.Config.GB28181.HeartbeatInterval = *body.GB28181.HeartbeatInterval
+			merged.HeartbeatInterval = *body.GB28181.HeartbeatInterval
 		}
 		if body.GB28181.CatalogInterval != nil {
-			s.deps.Config.GB28181.CatalogInterval = *body.GB28181.CatalogInterval
+			merged.CatalogInterval = *body.GB28181.CatalogInterval
 		}
 		if body.GB28181.TCPMode != nil {
-			s.deps.Config.GB28181.TCPMode = *body.GB28181.TCPMode
+			merged.TCPMode = *body.GB28181.TCPMode
 		}
 		if body.GB28181.TCPFraming != nil {
-			s.deps.Config.GB28181.TCPFraming = *body.GB28181.TCPFraming
+			merged.TCPFraming = *body.GB28181.TCPFraming
 		}
 		if body.GB28181.MediaTransport != nil {
-			s.deps.Config.GB28181.MediaTransport = *body.GB28181.MediaTransport
+			merged.MediaTransport = *body.GB28181.MediaTransport
 			// Keep the legacy alias coherent for older config readers.
-			s.deps.Config.GB28181.TCPMode = *body.GB28181.MediaTransport != "udp"
+			merged.TCPMode = *body.GB28181.MediaTransport != "udp"
 		}
 		if body.GB28181.SIPTransport != nil {
-			s.deps.Config.GB28181.SIPTransport = *body.GB28181.SIPTransport
+			merged.SIPTransport = *body.GB28181.SIPTransport
 		}
 		if body.GB28181.SubscribeCatalog != nil {
-			s.deps.Config.GB28181.SubscribeCatalog = body.GB28181.SubscribeCatalog
+			merged.SubscribeCatalog = body.GB28181.SubscribeCatalog
 		}
 		if body.GB28181.SubscribeAlarm != nil {
-			s.deps.Config.GB28181.SubscribeAlarm = body.GB28181.SubscribeAlarm
+			merged.SubscribeAlarm = body.GB28181.SubscribeAlarm
 		}
 		if body.GB28181.SubscribeMobilePosition != nil {
-			s.deps.Config.GB28181.SubscribeMobilePosition = *body.GB28181.SubscribeMobilePosition
+			merged.SubscribeMobilePosition = *body.GB28181.SubscribeMobilePosition
 		}
 		if body.GB28181.SubscribeExpires != nil {
 			if trimmed := strings.TrimSpace(*body.GB28181.SubscribeExpires); trimmed != "" {
@@ -747,17 +749,31 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 					WriteError(w, http.StatusBadRequest, "subscribe_expires must be a valid duration (e.g., \"3600s\", \"2h\")")
 					return
 				}
-				s.deps.Config.GB28181.SubscribeExpires = trimmed
+				merged.SubscribeExpires = trimmed
 			}
 		}
 		// Validate the updated config (catches invalid server_id, sip_listen, etc.)
+		s.deps.Config.GB28181 = merged
 		if err := config.Validate(s.deps.Config); err != nil {
+			s.deps.Config.GB28181 = prev
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		// The SIP server + RTP port pool are built and bound at boot —
-		// section changes apply on the next start.
-		gbChanged = true
+		// Hot-rebuild the SIP server + RTP port pool when wired (rebind drops
+		// active GB28181 dialogs and devices re-REGISTER automatically, while
+		// non-GB cameras keep recording uninterrupted). Roll back on failure.
+		if s.deps.OnGB28181Changed != nil {
+			if err := s.deps.OnGB28181Changed(); err != nil {
+				s.deps.Config.GB28181 = prev
+				if rberr := s.deps.OnGB28181Changed(); rberr != nil {
+					logger.Error("gb28181 rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "gb28181 apply failed: "+err.Error())
+				return
+			}
+		} else {
+			gbChanged = true
+		}
 	}
 
 	// Doorbell ingress (#971). The SIP listener and the popup talk bridge

@@ -150,7 +150,7 @@ version: "1.0"
 ### `server.tls_listen` / `server.cert_file` / `server.key_file`
 - **类型**: string
 - **默认**: `tls_listen` 为空 —— 不启用 HTTPS 监听器（只有明文 HTTP）
-- **描述**: 额外的 HTTPS 监听器，与 `server.listen` 同时工作（明文端口保持开放，可随加随撤）。三项必须成组配置：`tls_listen`（如 `":9443"`）+ PEM 格式的证书 `cert_file`（正式证书用 `fullchain`，含中间证书）+ 私钥 `key_file`；只填 `tls_listen` 会在启动校验阶段报错退出。浏览器经 HTTPS 访问才构成**安全上下文**，才会启用 WebCodecs 硬解（4K / H.265 不再逐 GOP 静帧）、`getUserMedia`（双向对讲、门铃通话）与 Service Worker。证书**不热加载**，续期后需重启服务。若由反向代理终止 TLS，则无需开启。
+- **描述**: 额外的 HTTPS 监听器，与 `server.listen` 同时工作（明文端口保持开放，可随加随撤）。三项必须成组配置：`tls_listen`（如 `":9443"`）+ PEM 格式的证书 `cert_file`（正式证书用 `fullchain`，含中间证书）+ 私钥 `key_file`；只填 `tls_listen` 会在启动校验阶段报错退出。浏览器经 HTTPS 访问才构成**安全上下文**，才会启用 WebCodecs 硬解（4K / H.265 不再逐 GOP 静帧）、`getUserMedia`（双向对讲、门铃通话）与 Service Worker。证书按每次 TLS 握手**热加载**，续期或通过设置页重新生成自签证书均无需重启服务。若由反向代理终止 TLS，则无需开启。
 - **示例**: 自签证书生成、客户端信任与反代配置见 [HTTPS 部署](https.md)
 
 ### `server.device_id` / `server.device_name`
@@ -1332,7 +1332,7 @@ camera_onboarding:
 - **默认**: 4
 - **范围**: 1-20
 - **RPi 限制**: 树莓派 3B 上最大 4
-- **描述**: 并发 HLS 预览流的全局预算——主/子流共用、所有客户端共享。到达上限后按最久未用（LRU）逐出旧流，预览为 best-effort、永不挤压录像路径。网格瓦片的降级链、单相机直播页、双击放大与移动端共享这份预算；监控大屏的「预览路数」档位以它为上限。可在 设置 → 流媒体 → 「HLS 预览流预算」编辑，修改后需重启生效（该键此前仅被解析校验而未生效，现已接线）
+- **描述**: 并发 HLS 预览流的全局预算——主/子流共用、所有客户端共享。到达上限后按最久未用（LRU）逐出旧流，预览为 best-effort、永不挤压录像路径。网格瓦片的降级链、单相机直播页、双击放大与移动端共享这份预算；监控大屏的「预览路数」档位以它为上限。可在 设置 → 流媒体 → 「HLS 预览流预算」编辑，保存后**热生效**（对后续启动的预览流立即生效，无需重启）
 - **示例**: `4`, `8`, `16`
 
 ### `hls.low_latency`
@@ -1340,7 +1340,7 @@ camera_onboarding:
 - **默认**: `true`（不设置即视为开启；**v0.13 起默认开启**，#772——此前 muxer 实际一直运行在 LL 模式，该键是死配置）
 - **描述**: 启用低延迟 HLS (LL-HLS)。启用后使用 gohlslib 的 Low-Latency HLS 变体；
   设为 `false` 时输出经典分段播放列表（H.264 → MPEG-TS，H.265 → fMP4），供普通
-  HLS 客户端消费。修改后需重启生效
+  HLS 客户端消费。保存后**热生效**（对新启动的 HLS 流立即生效，无需重启）
 - **注意**: 启用时 `hls.segment_count` 必须 >= 7（未显式设置 `low_latency` 且
   `segment_count` < 7 时，默认逻辑会自动将 `segment_count` 提升到 7）
 - **示例**: `true`, `false`

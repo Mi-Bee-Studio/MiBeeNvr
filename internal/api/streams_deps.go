@@ -20,7 +20,29 @@ func streamsDeps(h *Handler) streamsapi.Deps {
 		Merge:           h.mergeMgr,
 		Registry:        h.streamRegistry,
 		SnapStore:       h.snapStore,
-		GB28181Sessions: h.gb28181Sessions,
+		GB28181Sessions: h.liveGB28181Sessions(),
+	}
+}
+
+// liveGB28181Sessions returns a session-observability closure that follows
+// runtime GB28181 hot-rebuilds (when hot-reload is wired) or nil when GB28181
+// is absent and not hot-reloadable (preserving /api/streams omission in tests).
+func (h *Handler) liveGB28181Sessions() func() ([]GB28181SessionStatus, int64) {
+	h.gbMu.RLock()
+	hasStatic := h.gb28181Sessions != nil
+	hot := h.onGB28181Changed != nil
+	h.gbMu.RUnlock()
+	if !hasStatic && !hot {
+		return nil
+	}
+	return func() ([]GB28181SessionStatus, int64) {
+		h.gbMu.RLock()
+		fn := h.gb28181Sessions
+		h.gbMu.RUnlock()
+		if fn == nil {
+			return nil, 0
+		}
+		return fn()
 	}
 }
 

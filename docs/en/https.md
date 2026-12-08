@@ -104,12 +104,7 @@ server:
 Notes:
 
 - **Use `fullchain.pem`** (leaf + intermediates). Desktop browsers often fetch the missing intermediate silently; Android / iOS / media players instead report an incomplete chain.
-- Certificates are **not hot-reloaded**: after a successful `certbot renew`, run `systemctl restart mibee-nvr`. A deploy hook does this for you:
-  ```sh
-  # /etc/letsencrypt/renewal-hooks/deploy/mibee-nvr.sh
-  #!/bin/sh
-  systemctl restart mibee-nvr
-  ```
+- **Certificates hot-reload per handshake**: every new TLS handshake reads `cert_file` / `key_file` from disk, so an in-place `certbot renew` takes effect immediately **without restarting** the service (existing connections keep running while new handshakes receive the renewed certificate).
 - An internal PKI (mkcert / step-ca / enterprise CA) is less work: sign one certificate for the internal hostname, install the root on clients, skip ACME entirely.
 - Still need `:9090` for scripts or ffmpeg that only speak HTTP? Fine — bind it to loopback, or only allow 9443 through the firewall.
 

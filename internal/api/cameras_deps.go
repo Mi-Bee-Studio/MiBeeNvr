@@ -44,10 +44,13 @@ func camerasDeps(h *Handler) camerasapi.Deps {
 			return health
 		},
 		GBDeviceAddrs: func() []camerasapi.GBDeviceNet {
-			if h.gb28181DeviceMgr == nil {
+			h.gbMu.RLock()
+			devMgr := h.gb28181DeviceMgr
+			h.gbMu.RUnlock()
+			if devMgr == nil {
 				return nil
 			}
-			devices := h.gb28181DeviceMgr.AllDevices()
+			devices := devMgr.AllDevices()
 			out := make([]camerasapi.GBDeviceNet, 0, len(devices))
 			for _, d := range devices {
 				d.Mu.RLock()

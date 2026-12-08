@@ -368,43 +368,15 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	// service between srt and ws. The DeviceManager heartbeat checker is owned
 	// by the SIP server's service lifecycle.
 	if cfg.GB28181.Enabled {
-		if len(cfg.GB28181.AllowedDeviceIDs) == 0 {
-			slog.Warn("gb28181: allowed_device_ids 未配置——知晓共享口令的任意设备均可注册;列出设备 ID 以限制接入 / allowed_device_ids is empty: any device holding the shared password can register")
-		}
-		heartbeatInterval, err := time.ParseDuration(cfg.GB28181.HeartbeatInterval)
+		devMgr, sessMgr, srv, uplinks, evBus, err := buildGB28181Stack(deps)
 		if err != nil {
-			heartbeatInterval = platform.DefaultHeartbeatInterval
-		}
-		deps.gb28181DevMgr = platform.NewDeviceManager(heartbeatInterval)
-		deps.gb28181DevMgr.SetOfflineCallback(func(id string) {
-			if err := db.MarkDeviceOffline(context.Background(), id); err != nil {
-				slog.Warn("gb28181: failed to mark device offline in DB", "device", id, "error", err)
-			}
-			// Tear down the device's media sessions and flip its cameras'
-			// recorders to Reconnecting (they recover on the next re-REGISTER).
-			deps.gb28181Server.OnDeviceOffline(id)
-		})
-		deps.gb28181SessionMgr = newGB28181SessionManager(cfg.GB28181)
-		sipCfg := gb28181.SIPConfig(cfg.GB28181)
-		// GB 35114 A-level seam (#707): no-op in default builds, wires the
-		// SM2 REGISTER authenticator under -tags gb35114. Boot-fatal when the
-		// section is enabled but the certificates don't load — a half-configured
-		// security layer must not come up silently.
-		if err := gb28181.ApplySecurity35114(&sipCfg, cfg.GB28181); err != nil {
 			return nil, nil, err
 		}
-		deps.gb28181Server = gbsip.NewServer(sipCfg, deps.gb28181DevMgr, deps.gb28181SessionMgr, gb28181.NewDeviceStore(deps.db))
-		// GB35114 B/C observability (#1079): AU-signature failures land in
-		// the metrics registry and a rate-limited tamper warning.
-		deps.gb28181Server.SetMetricsHooks(gb28181.NewMetricsBridge(deps.metrics.GB35114AUVerifyFailures))
-		// Return audio (#341 full duplex): the uplink hook must be wired
-		// before serving — the library captures it per session at StartTalk.
-		deps.talkUplinks = gb28181.NewTalkUplinkRegistry()
-		deps.talkUplinks.Attach(deps.gb28181Server)
-		// Alarm notifications surface on the event bus (SSE /api/events).
-		gbLibEvents = gb28181.NewEventBridge(deps.eventBus)
-		deps.gb28181Server.SetEventBus(gbLibEvents)
-		slog.Info("GB28181 SIP server configured", "sip_listen", cfg.GB28181.SIPListen)
+		deps.gb28181DevMgr = devMgr
+		deps.gb28181SessionMgr = sessMgr
+		deps.gb28181Server = srv
+		deps.talkUplinks = uplinks
+		gbLibEvents = evBus
 	}
 
 	// Step 7.95: GB28181 cascade client (optional, #364). The NVR registers
@@ -422,6 +394,81 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	}
 
 	return flvMgr, gbLibEvents, nil
+}
+
+// buildGB28181Stack constructs the GB28181 platform SIP stack from live config
+// (shared by boot wiring and the settings PUT hot-rebuild hook). Does not bind
+// sockets yet — Start(ctx) performs the bind.
+func buildGB28181Stack(deps *appDeps) (*platform.DeviceManager, *platform.SessionManager, *gbsip.Server, *gb28181.TalkUplinkRegistry, *gbsip.EventBus, error) {
+	cfg := deps.cfg
+	db := deps.db
+	if len(cfg.GB28181.AllowedDeviceIDs) == 0 {
+		slog.Warn("gb28181: allowed_device_ids 未配置——知晓共享口令的任意设备均可注册;列出设备 ID 以限制接入 / allowed_device_ids is empty: any device holding the shared password can register")
+	}
+	heartbeatInterval, err := time.ParseDuration(cfg.GB28181.HeartbeatInterval)
+	if err != nil {
+		heartbeatInterval = platform.DefaultHeartbeatInterval
+	}
+	devMgr := platform.NewDeviceManager(heartbeatInterval)
+	sessionMgr := newGB28181SessionManager(cfg.GB28181)
+	sipCfg := gb28181.SIPConfig(cfg.GB28181)
+	// GB 35114 A-level seam (#707): no-op in default builds, wires the
+	// SM2 REGISTER authenticator under -tags gb35114. Fails fast when the
+	// section is enabled but the certificates don't load.
+	if err := gb28181.ApplySecurity35114(&sipCfg, cfg.GB28181); err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
+	srv := gbsip.NewServer(sipCfg, devMgr, sessionMgr, gb28181.NewDeviceStore(db))
+	devMgr.SetOfflineCallback(func(id string) {
+		if err := db.MarkDeviceOffline(context.Background(), id); err != nil {
+			slog.Warn("gb28181: failed to mark device offline in DB", "device", id, "error", err)
+		}
+		// Tear down the device's media sessions and flip its cameras'
+		// recorders to Reconnecting (they recover on the next re-REGISTER).
+		srv.OnDeviceOffline(id)
+	})
+	// GB35114 B/C observability (#1079): AU-signature failures land in
+	// the metrics registry and a rate-limited tamper warning.
+	srv.SetMetricsHooks(gb28181.NewMetricsBridge(deps.metrics.GB35114AUVerifyFailures))
+	// Return audio (#341 full duplex): the uplink hook must be wired
+	// before serving — the library captures it per session at StartTalk.
+	uplinks := gb28181.NewTalkUplinkRegistry()
+	uplinks.Attach(srv)
+	// Alarm notifications surface on the event bus (SSE /api/events).
+	gbLibEvents := gb28181.NewEventBridge(deps.eventBus)
+	srv.SetEventBus(gbLibEvents)
+	slog.Info("GB28181 SIP server configured", "sip_listen", cfg.GB28181.SIPListen)
+	return devMgr, sessionMgr, srv, uplinks, gbLibEvents, nil
+}
+
+// stopGB28181Locked tears down the running GB28181 SIP server, media sessions,
+// and snapshot session sweeper cleanly. Caller must hold deps.gbMu.
+func stopGB28181Locked(deps *appDeps) {
+	if deps.gb28181Server != nil {
+		// BYE active dialogs FIRST (while the SIP stack is still up)
+		// so single-stream devices release their dialog, resume
+		// re-registering, and stop streaming into recycled ports.
+		deps.gb28181Server.ByeAllSessions()
+		_ = deps.gb28181Server.Stop()
+		deps.gb28181Server = nil
+	}
+	if deps.gbCancel != nil {
+		deps.gbCancel()
+		deps.gbCancel = nil
+	}
+	if deps.gb28181SessionMgr != nil {
+		// Reap all media sessions (UDP sockets, receiver goroutines,
+		// port pool) before rebind or exit.
+		deps.gb28181SessionMgr.StopAll()
+		deps.gb28181SessionMgr = nil
+	}
+	if deps.gbSnapMgr != nil {
+		deps.gbSnapMgr.Stop()
+		deps.gbSnapMgr = nil
+	}
+	deps.gb28181DevMgr = nil
+	deps.talkUplinks = nil
+	deps.gbPTZ = nil
 }
 
 // newGB28181SessionManager builds the media SessionManager from config. The
