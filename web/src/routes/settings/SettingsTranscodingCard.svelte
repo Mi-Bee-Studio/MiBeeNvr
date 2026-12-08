@@ -117,9 +117,12 @@
       };
       if (result.supported) {
         hardwareInfo = hw;
-        await updateTranscodingSettings({ enabled: true, max_workers: transcodingMaxWorkers });
+        const res = await updateTranscodingSettings({ enabled: true, max_workers: transcodingMaxWorkers });
         transcodingEnabled = true;
-        showToast(t('transcoding.self_check_passed') + ' — ' + t('transcoding.restart_required'), 'success');
+        const msg = res?.restart_required
+          ? t('transcoding.self_check_passed') + ' — ' + t('transcoding.restart_required')
+          : t('transcoding.self_check_passed');
+        showToast(msg, 'success');
         await refreshFfmpegStatus();
         startQueuePolling();
       } else {

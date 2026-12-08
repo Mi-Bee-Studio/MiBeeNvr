@@ -61,13 +61,11 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		}
 	}
 
-	// Wire transcode orphan cleanup into periodic cleanup
-	if deps.transcodeMgr != nil {
-		dataDir := cfg.Storage.RootDir
-		cleanupMgr.SetTranscodeOrphanCleanup(func(ctx context.Context) error {
-			return transcoding.CleanOrphanedTranscodes(ctx, dataDir, db)
-		})
-	}
+	// Wire transcode orphan cleanup into periodic cleanup unconditionally so
+	// transcoding enabled at runtime gets orphan cleanup without a restart.
+	cleanupMgr.SetTranscodeOrphanCleanup(func(ctx context.Context) error {
+		return transcoding.CleanOrphanedTranscodes(ctx, cfg.Storage.RootDir, db)
+	})
 	// Wire transcode history retention cleanup
 	if cfg.Transcoding.HistoryRetention != "" {
 		if hr, err := time.ParseDuration(cfg.Transcoding.HistoryRetention); err == nil {

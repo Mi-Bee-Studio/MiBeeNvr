@@ -92,20 +92,22 @@ func buildRecordingDeps(deps *appDeps) {
 	})
 
 	// Step 5.5: Transcode manager (after merge, before camera)
-	var transcodeMgr *transcoding.TranscodeManager
-	if cfg.Transcoding.Enabled {
-		ffmpegPath := cfg.Transcoding.FFmpegPath
-		// Leave empty to let probe auto-detect via exec.LookPath
-		// Only override when user explicitly configured a custom path
-		mgr, err := transcoding.NewTranscodeManager(db, transcoding.ManagerConfig{
+	buildTranscodeMgr := func() (*transcoding.TranscodeManager, error) {
+		return transcoding.NewTranscodeManager(db, transcoding.ManagerConfig{
 			Transcoding:     cfg.Transcoding,
 			DataDir:         cfg.Storage.RootDir,
-			FFmpegPath:      ffmpegPath,
+			FFmpegPath:      cfg.Transcoding.FFmpegPath,
 			MaxWorkers:      cfg.Transcoding.MaxWorkers,
 			ReplaceOriginal: true,
 			EventBus:        deps.eventBus,
 			Config:          cfg,
 		}, m)
+	}
+	var transcodeMgr *transcoding.TranscodeManager
+	if cfg.Transcoding.Enabled {
+		// Leave FFmpegPath empty to let probe auto-detect via exec.LookPath
+		// Only override when user explicitly configured a custom path
+		mgr, err := buildTranscodeMgr()
 		if err != nil {
 			slog.Warn("Transcoding disabled — FFmpeg is an OPTIONAL dependency; all other features (recording, playback, live streaming, relay, timelapse, merge) work without it. To enable transcoding, install ffmpeg/ffprobe or use the in-app downloader.",
 				"error", err)
@@ -116,6 +118,58 @@ func buildRecordingDeps(deps *appDeps) {
 		}
 	}
 	deps.transcodeMgr = transcodeMgr
+	// Hot-reload hook for PUT /api/settings/transcoding: start the manager
+	// on first enable, update worker limits when running, stop cleanly when
+	// disabled — no restart required.
+	deps.onTranscodingChanged = func() error {
+		deps.transcodeMu.Lock()
+		defer deps.transcodeMu.Unlock()
+
+		if !cfg.Transcoding.Enabled {
+			if deps.transcodeMgr != nil {
+				if deps.camMgr != nil {
+					deps.camMgr.SetTranscodeManager(nil)
+				}
+				if deps.handler != nil {
+					deps.handler.SetTranscodeManager(nil)
+				}
+				if deps.transcodeCancel != nil {
+					deps.transcodeCancel()
+					deps.transcodeCancel = nil
+				}
+				deps.transcodeMgr.Stop()
+				deps.transcodeMgr = nil
+				slog.Info("Transcoding stopped (hot)")
+			}
+			return nil
+		}
+
+		if deps.transcodeMgr != nil {
+			jt, _ := time.ParseDuration(cfg.Transcoding.JobTimeout)
+			deps.transcodeMgr.ApplyRuntimeConfig(cfg.Transcoding.MaxWorkers, jt)
+			return nil
+		}
+
+		mgr, err := buildTranscodeMgr()
+		if err != nil {
+			transcoding.SetDisabledReason(err.Error())
+			return err
+		}
+		transcoding.SetDisabledReason("")
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.transcodeMgr = mgr
+		deps.transcodeCancel = cancel
+		if deps.camMgr != nil {
+			deps.camMgr.SetTranscodeManager(mgr)
+		}
+		if deps.handler != nil {
+			deps.handler.SetTranscodeManager(mgr)
+			deps.handler.SetDownloader(mgr.Downloader())
+		}
+		go mgr.Run(ctx)
+		slog.Info("Transcoding started (hot)", "workers", cfg.Transcoding.MaxWorkers)
+		return nil
+	}
 
 	// Step 5.6: Vision push coordinator — moved below the camera manager
 	// construction (the sub-layer analysis tier needs it as its source

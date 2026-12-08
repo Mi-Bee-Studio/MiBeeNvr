@@ -30,7 +30,8 @@
     busy = true;
     try {
       const res = await generateSelfSignedTLS({ overwrite, extra_hosts: [] });
-      showToast(t('tls.restartRequired').replace('{listen}', res.listen));
+      const msgKey = res.restart_required ? 'tls.restartRequired' : 'tls.appliedLive';
+      showToast(t(msgKey).replace('{listen}', res.listen));
       await load();
     } catch (e) {
       showToast(String(e), 'error');

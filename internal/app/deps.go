@@ -97,7 +97,10 @@ type appDeps struct {
 	// Merge / transcode / timelapse
 	mergeMgr              *merge.MergeManager
 	recordRollingMergeMgr *merge.RollingMergeCoordinator // quasi-real-time merge (registered as "rolling-merge" service)
+	transcodeMu           sync.Mutex
 	transcodeMgr          *transcoding.TranscodeManager
+	transcodeCancel       context.CancelFunc
+	onTranscodingChanged  func() error
 	rollingMergeMgr       *timelapse.RollingMergeManager // timelapse rolling merge (wired to API handler)
 	mergeScheduler        *timelapse.MergeScheduler
 	periodicMergeManagers map[string]*timelapse.PeriodicMergeManager // per-camera (nil Timelapse = absent); asserted by wiring tests

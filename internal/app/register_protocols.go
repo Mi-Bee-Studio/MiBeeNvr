@@ -297,6 +297,18 @@ func registerEgressServices(a *App, deps *appDeps) error {
 			return nil
 		},
 		stopFunc: func() error {
+			// Also stop any transcode manager hot-started after boot when the
+			// "transcode" service was not registered at startup.
+			deps.transcodeMu.Lock()
+			if deps.transcodeCancel != nil {
+				deps.transcodeCancel()
+				deps.transcodeCancel = nil
+			}
+			if deps.transcodeMgr != nil {
+				deps.transcodeMgr.Stop()
+				deps.transcodeMgr = nil
+			}
+			deps.transcodeMu.Unlock()
 			deps.handler.Close()
 			return nil
 		},

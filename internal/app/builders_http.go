@@ -83,6 +83,9 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onRTSPOutputChanged != nil {
 		handler.SetOnRTSPOutputChanged(deps.onRTSPOutputChanged)
 	}
+	if deps.onTranscodingChanged != nil {
+		handler.SetOnTranscodingChanged(deps.onTranscodingChanged)
+	}
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)
@@ -305,7 +308,7 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		reg.Register(&api.WebRTCStreamHandler{})
 	}
 	if flvMgr != nil {
-		reg.Register(&api.FLVStreamHandler{})
+		reg.Register(&api.FLVStreamHandler{Mgr: flvMgr})
 	}
 	// WebSocket stream handler is always available
 	reg.Register(&api.WSStreamHandler{})
@@ -343,7 +346,7 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	chi.RegisterMethod("MOVE")
 
 	// ---- Build HTTP router ----
-	r, err := buildRouter(cfg, authMW, handler, m, davHandler, uploadHandler, apiKeyStore)
+	r, err := buildRouter(cfg, authMW, handler, m, davSrv, davHandler, uploadHandler, apiKeyStore)
 	if err != nil {
 		return err
 	}

@@ -104,6 +104,7 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		}
 	}
 
+	flvHot := true
 	if body.FLV != nil {
 		if body.FLV.Enabled != nil {
 			if s.deps.Config.Streaming.FLV.Enabled == nil {
@@ -119,6 +120,16 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		}
 		if body.FLV.GOPCacheSize != nil {
 			s.deps.Config.Streaming.FLV.GOPCacheSize = *body.FLV.GOPCacheSize
+		}
+		if s.deps.FLV != nil {
+			if body.FLV.Enabled != nil {
+				s.deps.FLV.SetEnabled(*body.FLV.Enabled)
+			}
+			if body.FLV.MaxViewers != nil {
+				s.deps.FLV.SetMaxViewers(*body.FLV.MaxViewers)
+			}
+		} else {
+			flvHot = false
 		}
 	}
 
@@ -184,8 +195,8 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 
 	// RTMP/SRT listener lifecycle hooks: stop → rebuild → start (a port
 	// rebind drops in-flight publisher connections; clients auto-retry).
-	// FLV values still feed the boot-built WebSocket manager — restart flag.
-	// HLS low_latency/max_streams were applied live above.
+	// HLS low_latency/max_streams and FLV enabled/max_viewers were applied
+	// live above (unwired builds fall back to restart_required=true).
 	listenerHot := true
 	if body.RTMP != nil && s.deps.OnRTMPChanged != nil {
 		if err := s.deps.OnRTMPChanged(); err != nil {
@@ -203,7 +214,7 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 	} else if body.SRT != nil {
 		listenerHot = false
 	}
-	restartRequired := (body.RTMP != nil || body.SRT != nil) && !listenerHot || (body.FLV != nil)
+	restartRequired := (body.RTMP != nil || body.SRT != nil) && !listenerHot || (body.FLV != nil && !flvHot)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": restartRequired})
 }
 
@@ -235,6 +246,9 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		return
 	}
 
+	prevEnabled := s.deps.Config.Transcoding.Enabled
+	prevMaxWorkers := s.deps.Config.Transcoding.MaxWorkers
+
 	if body.MaxWorkers != nil {
 		if *body.MaxWorkers < 1 || *body.MaxWorkers > 4 {
 			WriteError(w, http.StatusBadRequest, "max_workers must be between 1 and 4")
@@ -247,21 +261,31 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		s.deps.Config.Transcoding.Enabled = *body.Enabled
 	}
 
+	// Hot-start/stop/update the transcoding manager when wired; roll back on
+	// failure (e.g. FFmpeg unavailable or hardware check failed) so config and
+	// runtime state stay aligned.
+	bootGated := false
+	if s.deps.OnTranscodingChanged != nil {
+		if err := s.deps.OnTranscodingChanged(); err != nil {
+			s.deps.Config.Transcoding.Enabled = prevEnabled
+			s.deps.Config.Transcoding.MaxWorkers = prevMaxWorkers
+			WriteError(w, http.StatusInternalServerError, "transcoding apply failed: "+err.Error())
+			return
+		}
+	} else {
+		tm := s.transcodeMgr()
+		if body.MaxWorkers != nil && tm != nil {
+			jt, _ := time.ParseDuration(s.deps.Config.Transcoding.JobTimeout)
+			tm.ApplyRuntimeConfig(*body.MaxWorkers, jt)
+		}
+		bootGated = body.Enabled != nil && *body.Enabled && tm == nil
+	}
+
 	// Persist config to disk
 	if err := config.Save(s.deps.ConfigPath, s.deps.Config); err != nil {
 		logger.Warn("failed to save config", "error", err)
 	}
 
-	// max_workers hot-applies to the running queue (dispatch reads it per
-	// tick; the manager clamps to the hardware limit). The enabled gate is
-	// read live by ResolveTranscodingConfig — but the manager itself is only
-	// constructed when the subsystem starts enabled, so enabling after boot
-	// still needs a restart.
-	if body.MaxWorkers != nil && s.deps.TranscodeMgr != nil {
-		jt, _ := time.ParseDuration(s.deps.Config.Transcoding.JobTimeout)
-		s.deps.TranscodeMgr.ApplyRuntimeConfig(*body.MaxWorkers, jt)
-	}
-	bootGated := body.Enabled != nil && *body.Enabled && s.deps.TranscodeMgr == nil
 	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": bootGated})
 }
 

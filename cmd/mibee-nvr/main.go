@@ -307,43 +307,57 @@ func main() {
 
 	// Optional HTTPS listener (for WebRTC WHEP / secure WebUI when not behind a
 	// TLS-terminating reverse proxy). Shares the same handler as plain HTTP.
-	var tlsSrv *http.Server
-	if strings.TrimSpace(cfg.Server.TLSListen) != "" {
-		tlsSrv = &http.Server{
-			Addr:              cfg.Server.TLSListen,
-			Handler:           httpSrv.Handler,
+	// Guarded by tlsMu so POST /api/settings/tls/self-signed can start, rebind,
+	// or refresh cert material without a restart.
+	var (
+		tlsMu       sync.Mutex
+		tlsSrv      *http.Server
+		tlsAddr     string
+		tlsCertFile = cfg.Server.CertFile
+		tlsKeyFile  = cfg.Server.KeyFile
+	)
+	startTLSServer := func(addr, certFile, keyFile string) (*http.Server, error) {
+		if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+			return nil, fmt.Errorf("load tls certificate: %w", err)
+		}
+		ln, lerr := net.Listen("tcp", addr)
+		if lerr != nil {
+			return nil, lerr
+		}
+		srv := &http.Server{
+			Addr:              addr,
+			Handler:           apiHandler,
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			// WriteTimeout intentionally not set (SSE / streaming), matching
 			// the plaintext server.
 		}
-		tlsSrv.RegisterOnShutdown(api.CloseStreams)
+		srv.RegisterOnShutdown(api.CloseStreams)
+		tlsConf := &tls.Config{
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+				tlsMu.Lock()
+				cf, kf := tlsCertFile, tlsKeyFile
+				tlsMu.Unlock()
+				cert, cerr := tls.LoadX509KeyPair(cf, kf)
+				if cerr != nil {
+					return nil, cerr
+				}
+				return &cert, nil
+			},
+		}
 		go func() {
-			slog.Info("MiBee NVR HTTPS listening", "version", appVersion, "addr", cfg.Server.TLSListen,
-				"cert", cfg.Server.CertFile)
-			// Cert material via GetCertificate: the pair is re-read from disk
-			// on handshakes, so renewing (or re-running the self-signed
-			// generator) takes effect without a restart. The tls_listen
-			// ADDRESS itself stays boot-bound.
-			ln, lerr := net.Listen("tcp", cfg.Server.TLSListen)
-			if lerr != nil {
-				slog.Error("https listen", "error", lerr)
-				os.Exit(1)
-			}
-			tlsConf := &tls.Config{
-				GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-					cert, cerr := tls.LoadX509KeyPair(cfg.Server.CertFile, cfg.Server.KeyFile)
-					if cerr != nil {
-						return nil, cerr
-					}
-					return &cert, nil
-				},
-			}
-			if err := tlsSrv.Serve(tls.NewListener(ln, tlsConf)); err != nil && err != http.ErrServerClosed {
+			slog.Info("MiBee NVR HTTPS listening", "version", appVersion, "addr", addr, "cert", certFile)
+			if err := srv.Serve(tls.NewListener(ln, tlsConf)); err != nil && err != http.ErrServerClosed {
 				slog.Error("https", "error", err)
-				os.Exit(1)
 			}
 		}()
+		return srv, nil
+	}
+	if addr := strings.TrimSpace(cfg.Server.TLSListen); addr != "" {
+		tlsSrv = mustStartTLS(func() (*http.Server, error) {
+			return startTLSServer(addr, cfg.Server.CertFile, cfg.Server.KeyFile)
+		})
+		tlsAddr = addr
 	}
 
 	// Optional Unix-socket listener (fnOS unified gateway, #394). fnOS validates
@@ -436,6 +450,54 @@ func main() {
 	}
 	api.SetListenChangeFunc(applyListenAddr)
 
+	// applyTLSConfig reconciles the live HTTPS listener with cfg.Server:
+	// - empty TLSListen: drain and stop the running HTTPS listener (if any)
+	// - same address already listening: validate the new cert/key pair and
+	//   swap the paths GetCertificate reads per handshake (zero disconnect)
+	// - newly enabled or address changed: bind new first, then drain old
+	applyTLSConfig := func() error {
+		tlsMu.Lock()
+		defer tlsMu.Unlock()
+
+		addr := strings.TrimSpace(cfg.Server.TLSListen)
+		certFile := cfg.Server.CertFile
+		keyFile := cfg.Server.KeyFile
+		if addr == "" {
+			if tlsSrv != nil {
+				httpShutdown(tlsSrv, "https (disabled)")
+				tlsSrv = nil
+				tlsAddr = ""
+			}
+			tlsCertFile = certFile
+			tlsKeyFile = keyFile
+			return nil
+		}
+		if tlsSrv != nil && tlsAddr == addr {
+			if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+				return fmt.Errorf("load tls certificate: %w", err)
+			}
+			tlsCertFile = certFile
+			tlsKeyFile = keyFile
+			slog.Info("HTTPS certificate reloaded (hot)", "addr", addr, "cert", certFile)
+			return nil
+		}
+		// Start new listener first so a bind/cert error never drops an active one.
+		prevCert, prevKey := tlsCertFile, tlsKeyFile
+		tlsCertFile, tlsKeyFile = certFile, keyFile
+		newSrv, err := startTLSServer(addr, certFile, keyFile)
+		if err != nil {
+			tlsCertFile, tlsKeyFile = prevCert, prevKey
+			return err
+		}
+		if tlsSrv != nil {
+			httpShutdown(tlsSrv, "https (rebind)")
+		}
+		tlsSrv = newSrv
+		tlsAddr = addr
+		return nil
+	}
+	api.SetTLSChangeFunc(applyTLSConfig)
+
 	// Desktop tray (windows builds; no-op elsewhere): without it a desktop
 	// run has no discoverable entry to reach the UI or stop the server.
 	trayStop, trayQuit := tray.Start(tray.Options{
@@ -471,8 +533,11 @@ func main() {
 	// HTTP(S): SSE/streaming connections never go idle — httpShutdown (with
 	// the CloseStreams hook registered on every server above) is defined
 	// before the listen-swap closure and reused here.
-	if tlsSrv != nil {
-		httpShutdown(tlsSrv, "https")
+	tlsMu.Lock()
+	activeTLS := tlsSrv
+	tlsMu.Unlock()
+	if activeTLS != nil {
+		httpShutdown(activeTLS, "https")
 	}
 	httpShutdown(httpSrv, "http")
 	if err := a.Stop(); err != nil {
@@ -540,6 +605,18 @@ func mustListenTCP(addr string) net.Listener {
 		os.Exit(1)
 	}
 	return ln
+}
+
+// mustStartTLS wraps startup HTTPS binding in a standalone function so
+// gocritic's exitAfterDefer stays quiet in main (same convention as
+// mustListenTCP / listenGatewaySocket).
+func mustStartTLS(start func() (*http.Server, error)) *http.Server {
+	srv, err := start()
+	if err != nil {
+		slog.Error("https listen", "error", err)
+		os.Exit(1)
+	}
+	return srv
 }
 
 // listenGatewaySocket binds the fnOS unified-gateway Unix socket and starts

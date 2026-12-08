@@ -445,11 +445,25 @@ func registerMediaServices(a *App, deps *appDeps) error {
 		if err := a.Register(&serviceFunc{
 			name: "transcode",
 			startFunc: func(ctx context.Context) error {
-				go deps.transcodeMgr.Run(ctx)
+				deps.transcodeMu.Lock()
+				tm := deps.transcodeMgr
+				deps.transcodeMu.Unlock()
+				if tm != nil {
+					go tm.Run(ctx)
+				}
 				return nil
 			},
 			stopFunc: func() error {
-				deps.transcodeMgr.Stop()
+				deps.transcodeMu.Lock()
+				defer deps.transcodeMu.Unlock()
+				if deps.transcodeCancel != nil {
+					deps.transcodeCancel()
+					deps.transcodeCancel = nil
+				}
+				if deps.transcodeMgr != nil {
+					deps.transcodeMgr.Stop()
+					deps.transcodeMgr = nil
+				}
 				return nil
 			},
 		}); err != nil {

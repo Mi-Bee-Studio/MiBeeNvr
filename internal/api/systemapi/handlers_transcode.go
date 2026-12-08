@@ -232,7 +232,8 @@ func (s *server) handleFFmpegDownloadRetry(w http.ResponseWriter, r *http.Reques
 // handleTranscodingStatus handles GET /api/transcoding/status.
 // Returns the overall transcoding subsystem status: enabled, hardware, queue state.
 func (s *server) handleTranscodingStatus(w http.ResponseWriter, r *http.Request) {
-	if s.deps.TranscodeMgr == nil {
+	tm := s.transcodeMgr()
+	if tm == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"enabled":         false,
 			"disabled_reason": transcoding.GetDisabledReason(),
@@ -244,7 +245,7 @@ func (s *server) handleTranscodingStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	status := s.deps.TranscodeMgr.GetStatus()
+	status := tm.GetStatus()
 	writeJSON(w, http.StatusOK, status)
 }
 
@@ -349,7 +350,8 @@ func (s *server) handleTranscodingTaskCreate(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	if s.deps.TranscodeMgr == nil || s.deps.TranscodeMgr.Queue() == nil {
+	tm := s.transcodeMgr()
+	if tm == nil || tm.Queue() == nil {
 		WriteError(w, http.StatusServiceUnavailable, "transcoding is not enabled")
 		return
 	}
@@ -378,7 +380,7 @@ func (s *server) handleTranscodingTaskCreate(w http.ResponseWriter, r *http.Requ
 		CreatedAt:    now,
 	}
 
-	if err := s.deps.TranscodeMgr.Queue().Enqueue(r.Context(), task); err != nil {
+	if err := tm.Queue().Enqueue(r.Context(), task); err != nil {
 		logger.Warn("failed to enqueue transcode task", "error", err)
 		WriteError(w, http.StatusInternalServerError, "failed to enqueue task")
 		return
@@ -429,8 +431,8 @@ func (s *server) handleTranscodingTaskCancel(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Cancel via queue (kills FFmpeg process if running) then update DB
-	if s.deps.TranscodeMgr != nil && s.deps.TranscodeMgr.Queue() != nil {
-		if err := s.deps.TranscodeMgr.Queue().CancelTask(r.Context(), id); err != nil {
+	if tm := s.transcodeMgr(); tm != nil && tm.Queue() != nil {
+		if err := tm.Queue().CancelTask(r.Context(), id); err != nil {
 			logger.Warn("failed to cancel transcode task", "error", err, "task_id", id)
 			WriteError(w, http.StatusInternalServerError, "failed to cancel task")
 			return
@@ -457,7 +459,8 @@ func (s *server) handleTranscodingTaskRetry(w http.ResponseWriter, r *http.Reque
 		WriteError(w, http.StatusInternalServerError, "database not available")
 		return
 	}
-	if s.deps.TranscodeMgr == nil || s.deps.TranscodeMgr.Queue() == nil {
+	tm := s.transcodeMgr()
+	if tm == nil || tm.Queue() == nil {
 		WriteError(w, http.StatusServiceUnavailable, "transcoding is not enabled")
 		return
 	}
@@ -500,7 +503,7 @@ func (s *server) handleTranscodingTaskRetry(w http.ResponseWriter, r *http.Reque
 		CreatedAt:       now,
 	}
 
-	if err := s.deps.TranscodeMgr.Queue().Enqueue(r.Context(), newTask); err != nil {
+	if err := tm.Queue().Enqueue(r.Context(), newTask); err != nil {
 		logger.Warn("failed to enqueue retry transcode task", "error", err, "task_id", id)
 		WriteError(w, http.StatusInternalServerError, "failed to enqueue retry task")
 		return
@@ -545,7 +548,7 @@ func (s *server) handleTranscodingBackfill(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	if s.deps.TranscodeMgr == nil || s.deps.TranscodeMgr.Queue() == nil {
+	if tm := s.transcodeMgr(); tm == nil || tm.Queue() == nil {
 		WriteError(w, http.StatusServiceUnavailable, "transcoding is not enabled")
 		return
 	}
