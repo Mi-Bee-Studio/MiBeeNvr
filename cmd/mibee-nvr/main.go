@@ -284,6 +284,18 @@ func main() {
 	// process and cannot close the in-process tray quit channel).
 	apiShutdown := make(chan struct{})
 	api.SetShutdownFunc(func() { close(apiShutdown) })
+	// In-process restart (staged backup restore apply): the API asks for a
+	// graceful shutdown, then main re-execs the binary. Only wired where the
+	// platform can do it; elsewhere the API keeps answering restart_required.
+	apiRestart := make(chan struct{}, 1)
+	if canSelfRestart() {
+		api.SetRestartFunc(func() {
+			select {
+			case apiRestart <- struct{}{}:
+			default:
+			}
+		})
+	}
 
 	httpSrv := a.Value("http-server").(*http.Server)
 	apiHandler := httpSrv.Handler
@@ -511,6 +523,7 @@ func main() {
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	restartRequested := false
 	select {
 	case sig := <-sigCh:
 		slog.Info("received signal, shutting down", "signal", sig.String())
@@ -518,6 +531,9 @@ func main() {
 		slog.Info("tray quit requested, shutting down")
 	case <-apiShutdown:
 		slog.Info("local shutdown request received, shutting down")
+	case <-apiRestart:
+		restartRequested = true
+		slog.Info("restart request received, shutting down before re-exec")
 	}
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -551,6 +567,15 @@ func main() {
 	// sticks (menu-bar "退出" field report 2026-09-20). No-op on servers.
 	install.UnloadDesktopAgents()
 	slog.Info("MiBee NVR stopped")
+	if restartRequested {
+		// Every listener is closed and every service stopped at this point, so
+		// the fresh process can rebind immediately. Re-exec preserves the PID
+		// (systemd/docker keep supervising the same main process).
+		if err := restartSelf(); err != nil {
+			slog.Error("in-process restart failed; exiting so the supervisor can restart", "error", err)
+			os.Exit(1)
+		}
+	}
 }
 
 // openDesktopLogWriter tees server logs into <config dir>/nvr.log (10MB
