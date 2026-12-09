@@ -409,6 +409,8 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		// resets its ticker when the interval changed.
 		if s.deps.Cleanup != nil {
 			s.deps.Cleanup.SetConfig(merged)
+		} else {
+			restartFlagged = true
 		}
 	}
 

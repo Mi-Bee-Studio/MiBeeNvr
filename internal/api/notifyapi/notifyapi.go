@@ -31,6 +31,18 @@ type Service interface {
 // Deps is what the API assembly injects.
 type Deps struct {
 	Service Service
+	// ServiceFunc, when set, is consulted on every request so a hot-rebuilt
+	// dispatcher (settings PUT) is visible without re-registering routes.
+	// Takes precedence over Service.
+	ServiceFunc func() Service
+}
+
+// live resolves the service for the current request.
+func (d Deps) live() Service {
+	if d.ServiceFunc != nil {
+		return d.ServiceFunc()
+	}
+	return d.Service
 }
 
 // Register mounts the notification endpoints (inside the authed group).
@@ -43,12 +55,13 @@ func Register(r chi.Router, deps Deps) {
 // and the event-type vocabulary (drives the settings panel's checkboxes).
 func status(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		svc := deps.live()
 		resp := map[string]any{
-			"enabled": deps.Service != nil,
+			"enabled": svc != nil,
 			"types":   notify.KnownTypes(),
 		}
-		if deps.Service != nil {
-			resp["sinks"] = deps.Service.Stats()
+		if svc != nil {
+			resp["sinks"] = svc.Stats()
 		} else {
 			resp["sinks"] = []any{}
 		}
@@ -61,7 +74,8 @@ func status(deps Deps) http.HandlerFunc {
 // not "delivered"; check /status counters for the outcome.
 func test(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Service == nil {
+		svc := deps.live()
+		if svc == nil {
 			httpx.WriteError(w, http.StatusConflict, "notifications are not enabled")
 			return
 		}
@@ -79,7 +93,7 @@ func test(deps Deps) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "severity must be one of info|warning|error|critical")
 			return
 		}
-		deps.Service.SendTest(body.Severity, body.Title)
+		svc.SendTest(body.Severity, body.Title)
 		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"status": "queued"})
 	}
 }

@@ -89,8 +89,8 @@ This project's **ONVIF WS-Discovery uses UDP multicast `239.255.255.250:3702`**,
 |---|---|---|
 | Set port at `init` | ✅ supported | `mibee-nvr init --listen :PORT`, default `:9090`, written to `server.listen` in `mibee-nvr.yaml` |
 | Change port after install | ✅ | Edit `server.listen` in `mibee-nvr.yaml` → **restart** the process/container |
-| Change port via Web UI | ✅ supported | Settings → General exposes the listen port (writes `server.listen`; backend PUT accepted since #270); restart required after saving |
-| Hot reload (no restart) | ❌ not supported | An HTTP listener cannot re-bind at runtime; restart is mandatory |
+| Change port via Web UI | ✅ supported | Settings → General exposes the listen port; the backend binds the new port first, drains the old listener and serves on the new one **without a restart** |
+| Hot reload (no restart) | ✅ supported (Web UI path) | Live listener swap; a hand-edited YAML still needs a restart because nothing watches the file |
 | Avoid conflicts via Docker port mapping | ❌ inert under host networking | All NAS composes use `network_mode: host` |
 
 ### 2.3 Per-package specifics

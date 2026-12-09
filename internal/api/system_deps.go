@@ -27,6 +27,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		FLV:                    h.flvMgr,
 		Cleanup:                h.cleanupMgr,
 		WebDAV:                 h.webdavSrv,
+		WebRTC:                 h.webrtcMgr,
 		GetListenChange:        getListenChangeFunc,
 		OnNotificationsChanged: h.onNotificationsChanged,
 		OnDLNAChanged:          h.onDLNAChanged,
@@ -37,6 +38,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		OnTranscodingChanged:   h.onTranscodingChanged,
 		OnRemoteOffloadChanged: h.onRemoteOffloadChanged,
 		OnGB28181Changed:       h.onGB28181Changed,
+		OnAutoDiscoverChanged:  h.onAutoDiscoverChanged,
 	}
 }
 
@@ -73,6 +75,14 @@ func (h *Handler) SetOnRemoteOffloadChanged(fn func() error) { h.onRemoteOffload
 
 // SetOnGB28181Changed wires the GB28181 SIP hot-rebuild hook (builders_http.go).
 func (h *Handler) SetOnGB28181Changed(fn func() error) { h.onGB28181Changed = fn }
+
+// SetOnAutoDiscoverChanged wires the ONVIF auto-discovery hot-reload hook
+// (internal/app registerCoreServices). Nil keeps the settings PUT boot-gated.
+func (h *Handler) SetOnAutoDiscoverChanged(fn func() error) { h.onAutoDiscoverChanged = fn }
+
+// HasOnAutoDiscoverChanged reports whether the auto-discover hot-reload hook
+// is wired. Observable wiring guard for internal/app regression tests.
+func (h *Handler) HasOnAutoDiscoverChanged() bool { return h.onAutoDiscoverChanged != nil }
 
 // SetOnTimezoneChanged wires the app-layer hot timezone swap invoked by the
 // settings PUT (builders_http.go). Nil = the settings handler skips it.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/codec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -322,6 +323,9 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 			_ = deps.notifySvc.Stop()
 			deps.notifySvc = nil
 		}
+		if deps.handler != nil {
+			deps.handler.SetNotifyService(nil)
+		}
 		if !cfg.Notifications.Enabled {
 			if deps.healthMgr != nil {
 				deps.healthMgr.SetAlertSink(nil)
@@ -335,6 +339,9 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		ctx, cancel := context.WithCancel(context.Background())
 		deps.notifySvc = svc
 		deps.notifyCancel = cancel
+		if deps.handler != nil {
+			deps.handler.SetNotifyService(svc)
+		}
 		if deps.healthMgr != nil {
 			deps.healthMgr.SetAlertSink(svc)
 		}
@@ -416,6 +423,9 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 			deps.doorbellServer.Stop()
 			deps.doorbellServer = nil
 		}
+		if deps.handler != nil {
+			deps.handler.SetDoorbellService(nil)
+		}
 		if !cfg.Doorbell.Enabled {
 			return nil
 		}
@@ -423,6 +433,9 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		ctx, cancel := context.WithCancel(context.Background())
 		deps.doorbellServer = srv
 		deps.doorbellCancel = cancel
+		if deps.handler != nil {
+			deps.handler.SetDoorbellService(api.NewDoorbellAdapter(srv, store))
+		}
 		go func() {
 			if err := srv.Start(ctx); err != nil {
 				slog.Error("doorbell (hot restart)", "error", err)

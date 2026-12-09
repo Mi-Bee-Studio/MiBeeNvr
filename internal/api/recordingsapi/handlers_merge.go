@@ -119,6 +119,11 @@ func (s *server) handleUpdateMergeSettings(w http.ResponseWriter, r *http.Reques
 	if err := config.Save(s.deps.ConfigPath, s.deps.Config); err != nil {
 		logger.Warn("failed to save config", "error", err)
 	}
+	// Apply now: the run loop re-reads the config on wake instead of waiting
+	// out the interval captured before the change.
+	if s.deps.Merge != nil {
+		s.deps.Merge.Reconfigure()
+	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
