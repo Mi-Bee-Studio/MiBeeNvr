@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"time"
 
@@ -266,66 +267,87 @@ func buildRecordingDeps(deps *appDeps) {
 	periodicMergeDir := filepath.Join(cfg.Storage.RootDir, "periodic-merge")
 	mergeScheduler := timelapse.NewMergeScheduler(appLoc)
 	deps.mergeScheduler = mergeScheduler
-	// Pre-create per-camera merge managers and register them in the scheduler
+
+	// mergeDuration resolves a camera's periodic-merge window (invalid → 24h,
+	// matching the startup log).
+	mergeDuration := func(tl config.CameraTimelapseConfig) time.Duration {
+		if tl.MergeDuration == "" {
+			return 24 * time.Hour
+		}
+		dur, err := config.ParseMergeDuration(tl.MergeDuration)
+		if err != nil {
+			slog.Warn(
+				"merge scheduler: invalid merge duration, defaulting to 24h",
+				"merge_duration", tl.MergeDuration,
+				"error", err,
+			)
+			return 24 * time.Hour
+		}
+		return dur
+	}
+
+	// newPeriodicMergeManager builds a manager from a camera's CURRENT
+	// timelapse config. Constructor options (interval/fps/retention) are baked
+	// in, so an edited config needs a fresh manager (see runScheduledMerge).
+	// The timezone comes from the scheduler's live location, not the boot one.
+	newPeriodicMergeManager := func(cam config.CameraConfig) *timelapse.PeriodicMergeManager {
+		tl := cam.Timelapse
+		// Use per-camera MergeOutputFPS (default 30 via ApplyDefaults), fallback to 10.
+		fps := 10
+		if tl.MergeOutputFPS > 0 {
+			fps = tl.MergeOutputFPS
+		}
+		// Frame-sampling interval for recording→timelapse extraction
+		// (timelapse.interval, default 30s via ApplyDefaults). This is the
+		// timelapse compression knob, independent of the output fps above.
+		extractInterval := 30 * time.Second
+		if d, err := time.ParseDuration(tl.Interval); err == nil && d > 0 {
+			extractInterval = d
+		}
+		return timelapse.NewPeriodicMergeManager(
+			db, db, timelapse.NewGoMerger(), fps, periodicMergeDir, mergeDuration(*tl), mergeScheduler.Loc(),
+			timelapse.WithRecordingEnabledProvider(func(cameraID string) bool {
+				cam := camMgr.GetCameraConfig(cameraID)
+				if cam == nil {
+					return true
+				}
+				return cfg.RecordingGate(cam.RecordingEnabled)
+			}),
+			// Persist periodic-merge outputs to the timelapse_merges table so
+			// the frontend can discover / play / delete long-window videos.
+			timelapse.WithMergeStore(db),
+			// Preserve the user-facing label so DB rows record "natural-day"
+			// rather than "24h0m0s".
+			timelapse.WithDurationLabel(tl.MergeDuration),
+			// Prune per-segment rolling-merge .mp4 outputs after the periodic
+			// merge folds them in, unless the camera opts to retain them.
+			timelapse.WithRetainIntermediateMP4(tl.RetainIntermediateMP4Value()),
+			timelapse.WithIntermediateMP4Pruner(db),
+			timelapse.WithExtractionInterval(extractInterval),
+			timelapse.WithDeleteRecordingsAfterMerge(tl.DeleteRecordingsAfterMerge),
+			// Temp-dir sweep grace (storage.periodic_temp_grace_s, #797
+			// review): one global value for every manager — the temp base
+			// is shared, per-camera granularity would let the strictest
+			// camera silently win.
+			timelapse.WithTempDirGrace(time.Duration(cfg.Storage.PeriodicTempGraceS)*time.Second),
+		)
+	}
+
+	// Pre-create per-camera merge managers and register them in the scheduler.
 	periodicMergeManagers := make(map[string]*timelapse.PeriodicMergeManager)
+	// bootTimelapseCfg is a write-once snapshot used by runScheduledMerge to
+	// detect a config edited at runtime. The map is never written after boot,
+	// so the run goroutine can read it without locking.
+	bootTimelapseCfg := make(map[string]config.CameraTimelapseConfig)
 	// Catch-up specs mirror the scheduler registrations (same duration + the
 	// duration_label the manager stamps its timelapse_merges rows with) so the
 	// startup pass can tell missed windows from completed ones.
 	var catchUpSpecs []timelapse.CatchUpCamera
 	for _, cam := range cfg.Cameras {
 		if cam.Timelapse != nil {
-			dur := 24 * time.Hour
-			if cam.Timelapse.MergeDuration != "" {
-				if parsed, err := config.ParseMergeDuration(cam.Timelapse.MergeDuration); err == nil {
-					dur = parsed
-				} else {
-					slog.Warn(
-						"merge scheduler: invalid merge duration, defaulting to 24h",
-						"camera_id", cam.ID,
-						"merge_duration", cam.Timelapse.MergeDuration,
-						"error", err,
-					)
-				}
-			}
-			// Use per-camera MergeOutputFPS (default 30 via ApplyDefaults), fallback to 10.
-			fps := 10
-			if cam.Timelapse.MergeOutputFPS > 0 {
-				fps = cam.Timelapse.MergeOutputFPS
-			}
-			// Frame-sampling interval for recording→timelapse extraction
-			// (timelapse.interval, default 30s via ApplyDefaults). This is the
-			// timelapse compression knob, independent of the output fps above.
-			extractInterval := 30 * time.Second
-			if d, err := time.ParseDuration(cam.Timelapse.Interval); err == nil && d > 0 {
-				extractInterval = d
-			}
-			periodicMergeManagers[cam.ID] = timelapse.NewPeriodicMergeManager(
-				db, db, timelapse.NewGoMerger(), fps, periodicMergeDir, dur, appLoc,
-				timelapse.WithRecordingEnabledProvider(func(cameraID string) bool {
-					cam := camMgr.GetCameraConfig(cameraID)
-					if cam == nil {
-						return true
-					}
-					return cfg.RecordingGate(cam.RecordingEnabled)
-				}),
-				// Persist periodic-merge outputs to the timelapse_merges table so
-				// the frontend can discover / play / delete long-window videos.
-				timelapse.WithMergeStore(db),
-				// Preserve the user-facing label so DB rows record "natural-day"
-				// rather than "24h0m0s".
-				timelapse.WithDurationLabel(cam.Timelapse.MergeDuration),
-				// Prune per-segment rolling-merge .mp4 outputs after the periodic
-				// merge folds them in, unless the camera opts to retain them.
-				timelapse.WithRetainIntermediateMP4(cam.Timelapse.RetainIntermediateMP4Value()),
-				timelapse.WithIntermediateMP4Pruner(db),
-				timelapse.WithExtractionInterval(extractInterval),
-				timelapse.WithDeleteRecordingsAfterMerge(cam.Timelapse.DeleteRecordingsAfterMerge),
-				// Temp-dir sweep grace (storage.periodic_temp_grace_s, #797
-				// review): one global value for every manager — the temp base
-				// is shared, per-camera granularity would let the strictest
-				// camera silently win.
-				timelapse.WithTempDirGrace(time.Duration(cfg.Storage.PeriodicTempGraceS)*time.Second),
-			)
+			dur := mergeDuration(*cam.Timelapse)
+			periodicMergeManagers[cam.ID] = newPeriodicMergeManager(cam)
+			bootTimelapseCfg[cam.ID] = *cam.Timelapse
 			mergeScheduler.AddOrUpdate(cam.ID, dur)
 			catchUpSpecs = append(catchUpSpecs, timelapse.CatchUpCamera{
 				CameraID:      cam.ID,
@@ -345,9 +367,19 @@ func buildRecordingDeps(deps *appDeps) {
 	sort.Slice(catchUpSpecs, func(i, j int) bool { return catchUpSpecs[i].CameraID < catchUpSpecs[j].CameraID })
 	deps.mergeCatchUpSpecs = catchUpSpecs
 	runScheduledMerge := func(ctx context.Context, cameraID string, refTime time.Time) error {
-		manager, ok := periodicMergeManagers[cameraID]
-		if !ok {
-			return fmt.Errorf("merge scheduler: no manager for camera %s", cameraID)
+		cam := camMgr.GetCameraConfig(cameraID)
+		if cam == nil || cam.Timelapse == nil {
+			return fmt.Errorf("merge scheduler: no timelapse config for camera %s", cameraID)
+		}
+		manager := periodicMergeManagers[cameraID]
+		if manager == nil || !reflect.DeepEqual(bootTimelapseCfg[cameraID], *cam.Timelapse) {
+			// Enabled after boot or edited since: the boot manager's baked-in
+			// options are stale. Build a throwaway manager from the live
+			// config (the boot map stays read-only, so no locking).
+			manager = newPeriodicMergeManager(*cam)
+			if deps.timelapseSourceDeleter != nil {
+				manager.SetSourceRecordingDeleter(deps.timelapseSourceDeleter)
+			}
 		}
 		return manager.Run(ctx, cameraID, refTime)
 	}
