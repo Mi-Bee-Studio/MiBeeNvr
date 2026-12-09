@@ -315,8 +315,11 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // instead of a single browser's localStorage). Pure addition; the baseline
 // CREATE covers fresh installs.
 //
+// v47: added ai_events.ended_at (duration events — created_at is the start,
+// ended_at the end; NULL = point event). Ensured via idempotent ALTER.
+//
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "46"
+const currentSchemaVersion = "47"
 
 // CurrentSchemaVersion exposes the schema version as an int for callers that
 // must compare it against a backup manifest (#1216).
@@ -497,7 +500,8 @@ func (d *DB) Init(ctx context.Context) error {
 		snapshot_path TEXT,
 		metadata TEXT,
 		source TEXT DEFAULT '',
-		created_at TEXT DEFAULT (datetime('now'))
+		created_at TEXT DEFAULT (datetime('now')),
+		ended_at TEXT
 	)`
 	timelapseMergesSQL := `CREATE TABLE IF NOT EXISTS timelapse_merges (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -735,6 +739,11 @@ func (d *DB) Init(ctx context.Context) error {
 
 	// ── Column backfill for pre-v43 databases: cameras.audio_link_camera_id ──
 	if err := d.ensureCameraAudioLinkColumn(ctx); err != nil {
+		return err
+	}
+
+	// ── Column backfill for pre-v47 databases: ai_events.ended_at ──
+	if err := d.ensureAIEventsEndedAtColumn(ctx); err != nil {
 		return err
 	}
 

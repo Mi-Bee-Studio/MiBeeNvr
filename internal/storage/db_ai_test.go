@@ -205,3 +205,64 @@ func TestUpdateRecordingAIStatusAggregateGuard(t *testing.T) {
 	require.Equal(t, "completed", set2("completed"), "re-processing after a drop upgrades to completed")
 	require.Equal(t, "completed", set2("skipped"))
 }
+
+// v47: duration events — explicit start/end round-trip through insert, end
+// and list, and the ended_at column is added to pre-v47 databases.
+func TestAIEventDuration(t *testing.T) {
+	dir := t.TempDir()
+	db, err := New(filepath.Join(dir, "ai_duration.db"))
+	require.NoError(t, err)
+	ctx := context.Background()
+	require.NoError(t, db.Init(ctx))
+	t.Cleanup(func() { _ = db.Close() })
+
+	start := time.Date(2026, 12, 8, 2, 0, 0, 125e6, time.UTC)
+	id, err := db.InsertAIEvent(ctx, &AIEvent{CameraID: "cam", EventType: "motion", Severity: "info", StartedAt: &start})
+	require.NoError(t, err)
+	pointID, err := db.InsertAIEvent(ctx, &AIEvent{CameraID: "cam", EventType: "motion", Severity: "info"})
+	require.NoError(t, err)
+
+	evt, err := db.GetAIEvent(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "2026-12-08T02:00:00.125Z", evt.CreatedAt)
+	require.Empty(t, evt.EndedAt, "open event has no end yet")
+
+	require.NoError(t, db.EndAIEvent(ctx, id, start.Add(45*time.Second)))
+	evt, err = db.GetAIEvent(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "2026-12-08T02:00:45.125Z", evt.EndedAt)
+
+	require.ErrorIs(t, db.EndAIEvent(ctx, 987654, start), ErrAIEventNotFound)
+
+	// Time-range filter still works against explicit (millisecond) starts.
+	from := start.Add(-time.Second)
+	to := start.Add(time.Second)
+	got, total, err := db.ListAIEvents(ctx, AIEventFilter{CameraID: "cam", StartTime: &from, EndTime: &to, Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Equal(t, id, got[0].ID)
+	require.Equal(t, "2026-12-08T02:00:45.125Z", got[0].EndedAt)
+
+	point, err := db.GetAIEvent(ctx, pointID)
+	require.NoError(t, err)
+	require.Empty(t, point.EndedAt)
+}
+
+func TestEnsureAIEventsEndedAtColumn(t *testing.T) {
+	dir := t.TempDir()
+	db, err := New(filepath.Join(dir, "ai_legacy.db"))
+	require.NoError(t, err)
+	ctx := context.Background()
+	require.NoError(t, db.Init(ctx))
+	t.Cleanup(func() { _ = db.Close() })
+
+	// Simulate a pre-v47 table, then re-run Init.
+	_, err = db.db.ExecContext(ctx, `ALTER TABLE ai_events DROP COLUMN ended_at`)
+	require.NoError(t, err)
+	require.NoError(t, db.Init(ctx))
+	var n int
+	require.NoError(t, db.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('ai_events') WHERE name='ended_at'`).Scan(&n))
+	require.Equal(t, 1, n)
+	require.NoError(t, db.Init(ctx), "idempotent on a current database")
+}

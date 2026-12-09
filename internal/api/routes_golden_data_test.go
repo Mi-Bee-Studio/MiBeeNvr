@@ -198,6 +198,7 @@ func goldenRoutes() []string {
 		"PATCH /api/recordings/{id}",
 		"PATCH /api/recordings/{id}/ai-status",
 		"POST /api/ai/events",
+		"POST /api/ai/events/{id}/end",
 		"POST /api/ai/events/{id}/snapshot",
 		"POST /api/ai/runtime/download",
 		"POST /api/ai/zones",
