@@ -9,6 +9,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestWebRTCIsEnabled pins the live-toggle accessor: unset defaults to ON
+// (ApplyDefaults materializes it, but the accessor must be nil-safe for a
+// config built before defaults), and an explicit false must win so the
+// settings PUT can turn WHEP off without a restart.
+func TestWebRTCIsEnabled(t *testing.T) {
+	on, off := true, false
+	assert.True(t, WebRTCConfig{}.IsEnabled(), "unset defaults on")
+	assert.True(t, WebRTCConfig{Enabled: &on}.IsEnabled())
+	assert.False(t, WebRTCConfig{Enabled: &off}.IsEnabled())
+}
+
 // TestValidateWebRTCICEServers_Valid covers the happy paths for the new
 // streaming.webrtc.ice_servers section: empty (LAN-only), STUN-only, TURN,
 // and TURNS (TLS) are all accepted.

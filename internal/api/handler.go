@@ -260,6 +260,9 @@ type Handler struct {
 	// onGB28181Changed rebuilds the GB28181 SIP platform server live on
 	// PUT /api/settings gb28181. Nil in tests.
 	onGB28181Changed func() error
+	// onAutoDiscoverChanged re-applies the auto-discover section live
+	// (start/restart/stop the ONVIF listener+scanner). Nil in tests.
+	onAutoDiscoverChanged func() error
 	// gbMu protects the GB28181 runtime fields swapped atomically on hot rebuild.
 	gbMu sync.RWMutex
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
@@ -440,7 +443,7 @@ func (h *Handler) Routes() http.Handler {
 		h.registerViewerRoutes(r)
 		gbapi.Register(r, gbDeps(h))
 		h.registerDoorbellRoutes(r)
-		notifyapi.Register(r, notifyapi.Deps{Service: notifyDeps(h.notifySvc)})
+		notifyapi.Register(r, notifyapi.Deps{ServiceFunc: func() notifyapi.Service { return notifyDeps(h.notifySvc) }})
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)

@@ -153,6 +153,42 @@ func WithICEServers(servers []webrtc.ICEServer) ManagerOption {
 	}
 }
 
+// SetMaxPeers updates the per-camera WHEP viewer cap at runtime (Settings
+// PUT). Ignored when n <= 0 to preserve the default.
+func (m *Manager) SetMaxPeers(n int) {
+	if n <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.maxPeers = n
+}
+
+// MaxPeers reports the current per-camera viewer cap.
+func (m *Manager) MaxPeers() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.maxPeers
+}
+
+// SetIdleTimeout updates the idle eviction timeout at runtime. Running
+// watchdogs read it on every tick, so existing sessions adopt it too.
+func (m *Manager) SetIdleTimeout(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.idleTimeout = d
+}
+
+// IdleTimeout reports the current idle eviction timeout.
+func (m *Manager) IdleTimeout() time.Duration {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.idleTimeout
+}
+
 // NewManager creates a new WebRTC Manager with H.264 video-only support.
 func NewManager(opts ...ManagerOption) *Manager {
 	mediaEngine := &webrtc.MediaEngine{}
@@ -971,19 +1007,19 @@ func (m *Manager) idleWatchdog(ctx context.Context, entry *peerEntry) {
 		}
 	}()
 
-	ticker := time.NewTicker(m.idleTimeout / 2)
-	defer ticker.Stop()
-
+	// Re-arm the wait each iteration from the LIVE timeout so a shortened
+	// idle_timeout (Settings PUT) applies to already-running sessions instead
+	// of waiting out a ticker sized for the old value.
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(m.idleTickInterval()):
 			entry.mu.Lock()
 			lastUsed := time.UnixMilli(entry.lastUsed.Load())
 			entry.mu.Unlock()
 
-			if time.Since(lastUsed) > m.idleTimeout {
+			if time.Since(lastUsed) > m.IdleTimeout() {
 				// The camera may have been restarted (new hub) while the
 				// viewer is still connected: rebind and keep the session.
 				if m.rebindStaleHub(entry.streamKey) {
@@ -999,6 +1035,20 @@ func (m *Manager) idleWatchdog(ctx context.Context, entry *peerEntry) {
 			}
 		}
 	}
+}
+
+// idleTickInterval is the watchdog polling period: half the live idle
+// timeout, clamped to [10ms, 1s] so a shortened timeout reacts within a
+// second and long ones don't wake needlessly often.
+func (m *Manager) idleTickInterval() time.Duration {
+	interval := m.IdleTimeout() / 2
+	if interval < 10*time.Millisecond {
+		interval = 10 * time.Millisecond
+	}
+	if interval > time.Second {
+		interval = time.Second
+	}
+	return interval
 }
 
 // activePeerCount returns the number of active WHEP peers for the given

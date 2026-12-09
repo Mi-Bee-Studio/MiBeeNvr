@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/merge"
@@ -873,6 +874,13 @@ func TestUpdateSettings_Success(t *testing.T) {
 		Cameras: []config.CameraConfig{{ID: "cam-1", Name: "Cam1", Protocol: "rtsp", Encoding: "h264", URL: "rtsp://x"}},
 	}
 	h := newHandlerWithConfig(db, store, cfg)
+	// Production wiring hands the running sweeper to the handler; without it a
+	// cleanup save is honest about needing a restart (see the sibling test).
+	cm, err := cleanup.NewCleanupManager(nil, nil, cfg.Cleanup, nil)
+	if err != nil {
+		t.Fatalf("cleanup manager: %v", err)
+	}
+	h.SetCleanupManager(cm)
 
 	body := strings.NewReader(`{"cleanup":{"retention_days":7,"check_interval":"30m","disk_threshold_percent":80}}`)
 	rr := doRequest(t, h.Routes(), "PUT", "/api/settings", body, "", "")
@@ -899,6 +907,30 @@ func TestUpdateSettings_Success(t *testing.T) {
 	}
 	if cfg.Cleanup.DiskThresholdPercent != 80 {
 		t.Fatalf("expected disk_threshold_percent=80, got %d", cfg.Cleanup.DiskThresholdPercent)
+	}
+}
+
+// A cleanup save with no running sweeper to publish to cannot apply live:
+// the response must say restart_required instead of a misleading success.
+func TestUpdateSettings_CleanupRestartFlagWhenUnwired(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	defer db.Close()
+	cfg := &config.Config{
+		Cleanup: config.CleanupConfig{RetentionDays: 30, CheckInterval: "1h", DiskThresholdPercent: 95},
+		Cameras: []config.CameraConfig{},
+	}
+	h := newHandlerWithConfig(db, store, cfg) // no cleanup manager wired
+
+	body := strings.NewReader(`{"cleanup":{"retention_days":7}}`)
+	rr := doRequest(t, h.Routes(), "PUT", "/api/settings", body, "", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp map[string]any
+	parseJSON(t, rr, &resp)
+	if resp["restart_required"] != true {
+		t.Fatalf("expected restart_required=true without a running sweeper, got %v", resp["restart_required"])
 	}
 }
 

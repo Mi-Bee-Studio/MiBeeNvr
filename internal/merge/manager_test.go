@@ -18,6 +18,62 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestRunHonorsLiveConfig pins the hot-toggle contract of the merge run
+// loop: it always runs (even when merge was disabled at boot) and re-reads
+// the live config every iteration, so enabling merge or changing
+// check_interval from Settings applies without an NVR restart. Reconfigure
+// wakes the loop so the change is immediate instead of waiting out the
+// current interval.
+func TestRunHonorsLiveConfig(t *testing.T) {
+	var mu sync.Mutex
+	cfg := config.MergeConfig{Enabled: false, CheckInterval: "1h"}
+	get := func() config.MergeConfig {
+		mu.Lock()
+		defer mu.Unlock()
+		return cfg
+	}
+	m := NewMergeManager(nil, nil, get, nil, nil, nil, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	passes := make(chan struct{}, 8)
+	go m.runLoop(ctx, func(context.Context) error {
+		passes <- struct{}{}
+		return nil
+	})
+
+	// Disabled: the loop stays alive but performs no pass.
+	select {
+	case <-passes:
+		t.Fatal("merge pass ran while disabled")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Enabling wakes the loop and runs a pass immediately.
+	mu.Lock()
+	cfg.Enabled = true
+	mu.Unlock()
+	m.Reconfigure()
+	select {
+	case <-passes:
+	case <-time.After(2 * time.Second):
+		t.Fatal("merge pass did not start after enabling")
+	}
+
+	// A shorter interval applies to the next wait without another restart.
+	mu.Lock()
+	cfg.CheckInterval = "30ms"
+	mu.Unlock()
+	m.Reconfigure()
+	<-passes // immediate pass from the wake
+	select {
+	case <-passes: // then the loop waits the NEW interval, not the old hour
+	case <-time.After(2 * time.Second):
+		t.Fatal("merge loop kept the old check_interval")
+	}
+}
+
 // mergeTestEnv holds test dependencies for merge manager tests.
 type mergeTestEnv struct {
 	db    *storage.DB

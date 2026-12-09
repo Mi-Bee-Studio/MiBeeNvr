@@ -55,6 +55,10 @@ type MergeManager struct {
 	cameras        func() []config.CameraConfig
 	mergeLocks     sync.Map // map[string]*mergeLock — per-camera merge mutex
 	metrics        *metrics.Metrics
+	// wake interrupts the run loop's sleep so a Settings change (enabled or
+	// check_interval) applies immediately. Buffered 1 with non-blocking send:
+	// a wake already pending covers any number of changes.
+	wake chan struct{}
 }
 
 // NewMergeManager creates a new MergeManager with the given dependencies.
@@ -77,6 +81,16 @@ func NewMergeManager(
 		getAdaptiveCfg: getAdaptiveCfg,
 		cameras:        cameras,
 		metrics:        m,
+		wake:           make(chan struct{}, 1),
+	}
+}
+
+// Reconfigure wakes the run loop so a merge settings change (enabled or
+// check_interval) applies now instead of after the current interval.
+func (m *MergeManager) Reconfigure() {
+	select {
+	case m.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -162,25 +176,30 @@ func (m *MergeManager) PendingCounts(ctx context.Context) map[string]int {
 	return counts
 }
 
+// Run executes merge passes until ctx is cancelled. The loop is always
+// started (even when merge was disabled at boot) and re-reads the live config
+// every iteration, so enabling merge or changing check_interval from Settings
+// applies without an NVR restart; Reconfigure wakes it immediately.
 func (m *MergeManager) Run(ctx context.Context) {
-	cfg := m.getGlobalCfg()
-	interval, err := time.ParseDuration(cfg.CheckInterval)
-	if err != nil || interval <= 0 {
-		interval = time.Hour
-	}
+	m.runLoop(ctx, m.RunOnce)
+}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	// Run once immediately
-	m.RunOnce(ctx)
-
+// runLoop is Run with the pass function injectable for tests.
+func (m *MergeManager) runLoop(ctx context.Context, pass func(context.Context) error) {
 	for {
+		cfg := m.getGlobalCfg()
+		if cfg.Enabled {
+			_ = pass(ctx)
+		}
+		interval, err := time.ParseDuration(cfg.CheckInterval)
+		if err != nil || interval <= 0 {
+			interval = time.Hour
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			m.RunOnce(ctx)
+		case <-m.wake:
+		case <-time.After(interval):
 		}
 	}
 }
