@@ -102,6 +102,18 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		if body.WebRTC.IdleTimeout != nil {
 			s.deps.Config.Streaming.WebRTC.IdleTimeout = *body.WebRTC.IdleTimeout
 		}
+		// The manager is always constructed and the WHEP handler reads
+		// enabled() live; the numeric limits are pushed into it here.
+		if s.deps.WebRTC != nil {
+			if body.WebRTC.MaxViewers != nil {
+				s.deps.WebRTC.SetMaxPeers(*body.WebRTC.MaxViewers)
+			}
+			if body.WebRTC.IdleTimeout != nil {
+				if d, err := time.ParseDuration(*body.WebRTC.IdleTimeout); err == nil {
+					s.deps.WebRTC.SetIdleTimeout(d)
+				}
+			}
+		}
 	}
 
 	flvHot := true
@@ -311,11 +323,9 @@ func (s *server) handleGetAutoDiscoverSettings(w http.ResponseWriter, r *http.Re
 
 // handleUpdateAutoDiscoverSettings updates the auto_discover config and persists
 // it to disk. All fields are optional (nil = unchanged); scan_interval is
-// floored to 30 to respect RPi-3B resource constraints.
-
-// handleUpdateAutoDiscoverSettings updates the auto_discover config and persists
-// it to disk. All fields are optional (nil = unchanged); scan_interval is
-// floored to 30 to respect RPi-3B resource constraints.
+// floored to 30 to respect RPi-3B resource constraints. The running discovery
+// service is reconfigured from the new section (start/restart/stop) so the
+// toggle applies without an NVR restart.
 func (s *server) handleUpdateAutoDiscoverSettings(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Config == nil {
 		WriteError(w, http.StatusInternalServerError, "config not available")
@@ -335,6 +345,7 @@ func (s *server) handleUpdateAutoDiscoverSettings(w http.ResponseWriter, r *http
 		return
 	}
 
+	prev := s.deps.Config.AutoDiscover
 	ad := &s.deps.Config.AutoDiscover
 	if body.Enabled != nil {
 		ad.Enabled = body.Enabled
@@ -366,10 +377,26 @@ func (s *server) handleUpdateAutoDiscoverSettings(w http.ResponseWriter, r *http
 		ad.IgnoreScopes = body.IgnoreScopes
 	}
 
+	// Apply live: the auto-discover service is always registered and rebuilds
+	// its listener/scanner from this section, so enabling, disabling or editing
+	// it takes effect without a restart. On failure roll the section back and
+	// re-apply so runtime and disk agree.
+	hot := s.deps.OnAutoDiscoverChanged != nil
+	if hot {
+		if err := s.deps.OnAutoDiscoverChanged(); err != nil {
+			s.deps.Config.AutoDiscover = prev
+			if rberr := s.deps.OnAutoDiscoverChanged(); rberr != nil {
+				logger.Error("auto-discover rollback failed", "error", rberr)
+			}
+			WriteError(w, http.StatusInternalServerError, "auto-discover apply failed: "+err.Error())
+			return
+		}
+	}
+
 	if err := config.Save(s.deps.ConfigPath, s.deps.Config); err != nil {
 		logger.Warn("failed to save config", "error", err)
 		WriteError(w, http.StatusInternalServerError, "failed to save config")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "restart_required": !hot})
 }

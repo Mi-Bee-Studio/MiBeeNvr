@@ -42,6 +42,13 @@ type WebRTCConfig struct {
 	ICEServers  []ICEServerConfig `yaml:"ice_servers,omitempty"` // STUN/TURN for cross-network access; empty = LAN-only (default)
 }
 
+// IsEnabled reports the effective WebRTC setting; nil (unset) defaults to on.
+// The WHEP handler checks this per request so the Settings toggle applies
+// without a restart.
+func (c WebRTCConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
 // ICEServerConfig describes a single STUN/TURN server used for cross-network
 // (WAN/4G/remote WiFi) WebRTC access. Leave streaming.webrtc.ice_servers empty
 // for LAN-only deployments — this preserves the legacy behavior.

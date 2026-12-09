@@ -15,11 +15,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,6 +70,28 @@ func putSettingsStatus(t *testing.T, s *server, body string) (int, map[string]an
 
 // Sections bound at boot must flag the restart — previously the PUT saved
 // and answered plain "updated", leaving users wondering why nothing changed.
+// TestStreamingPutAppliesWebRTCLive pins the WebRTC half of the streaming
+// settings card: max_viewers and idle_timeout must reach the always-built
+// manager immediately. Previously the manager only existed when WebRTC was
+// enabled at boot and its limits were frozen at construction, so these fields
+// silently needed a restart.
+func TestStreamingPutAppliesWebRTCLive(t *testing.T) {
+	s := newFlagTestServer(t)
+	mgr := webrtc.NewManager()
+	defer mgr.StopAll()
+	s.deps.WebRTC = mgr
+
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/streaming",
+		strings.NewReader(`{"webrtc":{"max_viewers":5,"idle_timeout":"90s"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleUpdateStreamingSettings(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	require.Equal(t, 5, mgr.MaxPeers())
+	require.Equal(t, 90*time.Second, mgr.IdleTimeout())
+}
+
 func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 	t.Run("gb28181 section unwired flags restart", func(t *testing.T) {
 		s := newFlagTestServer(t)
@@ -301,4 +325,55 @@ func putStreaming(t *testing.T, s *server, body string) map[string]any {
 	var out map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
 	return out
+}
+
+// TestAutoDiscoverPutHotHook pins the auto-discover settings contract: a wired
+// hook applies the new section immediately (start/restart/stop discovery, no
+// NVR restart); a failed apply rolls the section back; unwired builds flag the
+// restart so the UI can hint it.
+func TestAutoDiscoverPutHotHook(t *testing.T) {
+	put := func(t *testing.T, s *server, body string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/auto-discover", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.handleUpdateAutoDiscoverSettings(w, req)
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		return w.Code, out
+	}
+
+	t.Run("wired hook applies live", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnAutoDiscoverChanged = func() error { calls++; return nil }
+		code, out := put(t, s, `{"enabled":true,"scan_interval":30}`)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+		require.True(t, s.deps.Config.AutoDiscover.AutoDiscoverEnabled())
+	})
+
+	t.Run("wired hook failure rolls back and re-applies", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnAutoDiscoverChanged = func() error {
+			calls++
+			if calls == 1 {
+				return errors.New("listener bind failed")
+			}
+			return nil
+		}
+		code, _ := put(t, s, `{"enabled":true}`)
+		require.Equal(t, http.StatusInternalServerError, code)
+		require.False(t, s.deps.Config.AutoDiscover.AutoDiscoverEnabled(), "section must be rolled back")
+		require.Equal(t, 2, calls, "rollback must re-apply the previous section")
+	})
+
+	t.Run("unwired flags restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		code, out := put(t, s, `{"enabled":true}`)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, true, out["restart_required"])
+	})
 }

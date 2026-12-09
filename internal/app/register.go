@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
@@ -222,17 +221,17 @@ func registerCoreServices(a *App, deps *appDeps) error {
 		return fmt.Errorf("register recording-auditor: %w", err)
 	}
 
-	// 3.5. auto-discover (optional, default OFF). Continuously discovers ONVIF
-	// devices (passive Hello listener + periodic Probe sweep) and auto-enrolls
-	// them. Registered after camera+health so camMgr.AddCamera is available, and
-	// stops before camera on shutdown (reverse order) so it can't add a camera
-	// while the manager is tearing down.
-	if deps.cfg.AutoDiscover.AutoDiscoverEnabled() {
-		adSvc := autodiscover.New(&deps.cfg.AutoDiscover, deps.camMgr, deps.db, deps.eventBus)
-		if deps.credProbeSvc != nil {
-			adSvc.SetCredentialProber(deps.credProbeSvc)
-		}
-		if err := a.Register(adSvc); err != nil {
+	// 3.5. auto-discover (default OFF, but ALWAYS registered). Continuously
+	// discovers ONVIF devices (passive Hello listener + periodic Probe sweep)
+	// and auto-enrolls them. It must exist even when disabled at boot: the
+	// settings PUT reconfigures it live (start/restart/stop) instead of asking
+	// for an NVR restart. The service and its handler hook are constructed in
+	// buildHTTPDeps (the hook must precede router construction); this only
+	// registers it. Registered after camera+health so camMgr.AddCamera is
+	// available, and stops before camera on shutdown (reverse order) so it
+	// can't add a camera while the manager is tearing down.
+	if deps.autoDiscoverSvc != nil {
+		if err := a.Register(deps.autoDiscoverSvc); err != nil {
 			return fmt.Errorf("register autodiscover: %w", err)
 		}
 	}
@@ -255,10 +254,11 @@ func registerMediaServices(a *App, deps *appDeps) error {
 				mergeDone = make(chan struct{})
 				go func() {
 					defer close(mergeDone)
-					if deps.cfg.Merge.Enabled {
-						deps.mergeMgr.Run(runCtx)
-						slog.Info("merge-manager stopped")
-					}
+					// Always run: the loop reads the live config each
+					// iteration, so enabling merge in Settings starts
+					// merging without a restart.
+					deps.mergeMgr.Run(runCtx)
+					slog.Info("merge-manager stopped")
 				}()
 				return nil
 			},
