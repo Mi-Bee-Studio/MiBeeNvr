@@ -254,10 +254,11 @@ func registerMediaServices(a *App, deps *appDeps) error {
 				mergeDone = make(chan struct{})
 				go func() {
 					defer close(mergeDone)
-					if deps.cfg.Merge.Enabled {
-						deps.mergeMgr.Run(runCtx)
-						slog.Info("merge-manager stopped")
-					}
+					// Always run: the loop reads the live config each
+					// iteration, so enabling merge in Settings starts
+					// merging without a restart.
+					deps.mergeMgr.Run(runCtx)
+					slog.Info("merge-manager stopped")
 				}()
 				return nil
 			},

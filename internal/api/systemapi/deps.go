@@ -21,6 +21,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 )
 
 // Deps is what this domain needs from the API assembly. Optional capabilities
@@ -62,6 +63,10 @@ type Deps struct {
 	// WebDAV is the live WebDAV server. read_write hot-applies via
 	// SetReadWrite; enabled/path_prefix stay boot-bound. Nil in tests.
 	WebDAV *webdav.Server
+	// WebRTC is the always-constructed WHEP manager. The streaming settings
+	// PUT pushes max_viewers/idle_timeout into it live (enabled is read per
+	// request by the WHEP handler). Nil in tests.
+	WebRTC *webrtc.Manager
 	// OnDLNAChanged / OnDoorbellChanged re-run the DLNA media server / SIP
 	// doorbell lifecycle after a settings PUT mutated their sections (stop →
 	// rebuild → start). Nil = not wired → the PUT flags a restart.

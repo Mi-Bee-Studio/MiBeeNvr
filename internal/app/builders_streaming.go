@@ -69,8 +69,11 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	hlsMgr.SetMaxStreams(cfg.HLS.MaxStreams)
 	deps.hlsMgr = hlsMgr
 
-	// Step 7.5: WebRTC manager (H.264 only)
-	if cfg.Streaming.WebRTC.Enabled != nil && *cfg.Streaming.WebRTC.Enabled {
+	// Step 7.5: WebRTC manager (H.264 only). ALWAYS constructed (like WebDAV
+	// and auto-discover): the enabled gate is checked per WHEP request from the
+	// live config, so the Settings toggle applies without a restart, and
+	// max_viewers/idle_timeout are updated through the manager's setters.
+	{
 		idleTimeout, _ := time.ParseDuration(cfg.Streaming.WebRTC.IdleTimeout)
 		deps.webrtcMgr = webrtc.NewManager(
 			webrtc.WithMaxPeers(cfg.Streaming.WebRTC.MaxViewers),
@@ -93,6 +96,7 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 		deps.webrtcMgr.SetHubProvider(camMgr.GetHub)
 		slog.Info(
 			"WebRTC manager initialized",
+			"enabled", cfg.Streaming.WebRTC.IsEnabled(),
 			"max_viewers", cfg.Streaming.WebRTC.MaxViewers,
 			"ice_servers", len(cfg.Streaming.WebRTC.ICEServers),
 		)

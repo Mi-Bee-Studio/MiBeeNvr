@@ -102,6 +102,18 @@ func (s *server) handleUpdateStreamingSettings(w http.ResponseWriter, r *http.Re
 		if body.WebRTC.IdleTimeout != nil {
 			s.deps.Config.Streaming.WebRTC.IdleTimeout = *body.WebRTC.IdleTimeout
 		}
+		// The manager is always constructed and the WHEP handler reads
+		// enabled() live; the numeric limits are pushed into it here.
+		if s.deps.WebRTC != nil {
+			if body.WebRTC.MaxViewers != nil {
+				s.deps.WebRTC.SetMaxPeers(*body.WebRTC.MaxViewers)
+			}
+			if body.WebRTC.IdleTimeout != nil {
+				if d, err := time.ParseDuration(*body.WebRTC.IdleTimeout); err == nil {
+					s.deps.WebRTC.SetIdleTimeout(d)
+				}
+			}
+		}
 	}
 
 	flvHot := true

@@ -15,11 +15,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,6 +70,28 @@ func putSettingsStatus(t *testing.T, s *server, body string) (int, map[string]an
 
 // Sections bound at boot must flag the restart — previously the PUT saved
 // and answered plain "updated", leaving users wondering why nothing changed.
+// TestStreamingPutAppliesWebRTCLive pins the WebRTC half of the streaming
+// settings card: max_viewers and idle_timeout must reach the always-built
+// manager immediately. Previously the manager only existed when WebRTC was
+// enabled at boot and its limits were frozen at construction, so these fields
+// silently needed a restart.
+func TestStreamingPutAppliesWebRTCLive(t *testing.T) {
+	s := newFlagTestServer(t)
+	mgr := webrtc.NewManager()
+	defer mgr.StopAll()
+	s.deps.WebRTC = mgr
+
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/streaming",
+		strings.NewReader(`{"webrtc":{"max_viewers":5,"idle_timeout":"90s"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleUpdateStreamingSettings(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	require.Equal(t, 5, mgr.MaxPeers())
+	require.Equal(t, 90*time.Second, mgr.IdleTimeout())
+}
+
 func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 	t.Run("gb28181 section unwired flags restart", func(t *testing.T) {
 		s := newFlagTestServer(t)

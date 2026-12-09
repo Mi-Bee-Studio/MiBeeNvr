@@ -27,6 +27,7 @@ func systemDeps(h *Handler) systemapi.Deps {
 		FLV:                    h.flvMgr,
 		Cleanup:                h.cleanupMgr,
 		WebDAV:                 h.webdavSrv,
+		WebRTC:                 h.webrtcMgr,
 		GetListenChange:        getListenChangeFunc,
 		OnNotificationsChanged: h.onNotificationsChanged,
 		OnDLNAChanged:          h.onDLNAChanged,
