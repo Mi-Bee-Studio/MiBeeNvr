@@ -113,3 +113,30 @@ func TestTest_EmptyBodyAllowed(t *testing.T) {
 		t.Fatalf("SendTest calls = %d, want 1", svc.calls)
 	}
 }
+
+// TestServiceFuncReadsLiveService pins the hot-reload contract: routes are
+// registered once, but a rebuilt dispatcher (settings PUT) must be visible to
+// /status and /test without re-registering.
+func TestServiceFuncReadsLiveService(t *testing.T) {
+	first, second := &fakeSvc{}, &fakeSvc{}
+	live := Service(first)
+	r := router(Deps{ServiceFunc: func() Service { return live }})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/notifications/status", nil))
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got["enabled"] != true {
+		t.Fatalf("enabled = %v, want true via ServiceFunc", got["enabled"])
+	}
+
+	live = second // simulates the settings hook swapping in a rebuilt service
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/notifications/test",
+		strings.NewReader(`{"severity":"warning","title":"t"}`)))
+	if first.calls != 0 || second.calls != 1 {
+		t.Fatalf("test-send must reach the live service, got first=%d second=%d", first.calls, second.calls)
+	}
+}

@@ -430,6 +430,11 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	davSrv.SetEnabled(cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled)
 	deps.webdavSrv = davSrv
 	davHandler := davSrv.Handler()
+	// Settings hot-reload hooks read these through systemapi's Deps snapshot,
+	// which is taken when the router is built below (buildRouter) — wire them
+	// BEFORE that or the PUT falls back to restart_required / a silent no-op.
+	handler.SetCleanupManager(deps.cleanupMgr)
+	handler.SetWebDAVServer(davSrv)
 
 	// Upload handler
 	uploadHandler := upload.NewHandler(store, db, 100<<20) // 100MB max

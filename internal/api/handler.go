@@ -443,7 +443,7 @@ func (h *Handler) Routes() http.Handler {
 		h.registerViewerRoutes(r)
 		gbapi.Register(r, gbDeps(h))
 		h.registerDoorbellRoutes(r)
-		notifyapi.Register(r, notifyapi.Deps{Service: notifyDeps(h.notifySvc)})
+		notifyapi.Register(r, notifyapi.Deps{ServiceFunc: func() notifyapi.Service { return notifyDeps(h.notifySvc) }})
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)
