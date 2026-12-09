@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
@@ -226,20 +225,15 @@ func registerCoreServices(a *App, deps *appDeps) error {
 	// discovers ONVIF devices (passive Hello listener + periodic Probe sweep)
 	// and auto-enrolls them. It must exist even when disabled at boot: the
 	// settings PUT reconfigures it live (start/restart/stop) instead of asking
-	// for an NVR restart. Registered after camera+health so camMgr.AddCamera is
+	// for an NVR restart. The service and its handler hook are constructed in
+	// buildHTTPDeps (the hook must precede router construction); this only
+	// registers it. Registered after camera+health so camMgr.AddCamera is
 	// available, and stops before camera on shutdown (reverse order) so it
 	// can't add a camera while the manager is tearing down.
-	adSvc := autodiscover.New(&deps.cfg.AutoDiscover, deps.camMgr, deps.db, deps.eventBus)
-	if deps.credProbeSvc != nil {
-		adSvc.SetCredentialProber(deps.credProbeSvc)
-	}
-	deps.autoDiscoverSvc = adSvc
-	deps.onAutoDiscoverChanged = func() error { return adSvc.Reconfigure() }
-	if deps.handler != nil {
-		deps.handler.SetOnAutoDiscoverChanged(deps.onAutoDiscoverChanged)
-	}
-	if err := a.Register(adSvc); err != nil {
-		return fmt.Errorf("register autodiscover: %w", err)
+	if deps.autoDiscoverSvc != nil {
+		if err := a.Register(deps.autoDiscoverSvc); err != nil {
+			return fmt.Errorf("register autodiscover: %w", err)
+		}
 	}
 
 	return nil

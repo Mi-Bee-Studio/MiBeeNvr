@@ -24,6 +24,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ai"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/audit"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
@@ -90,6 +91,17 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onRemoteOffloadChanged != nil {
 		handler.SetOnRemoteOffloadChanged(deps.onRemoteOffloadChanged)
 	}
+	// Auto-discover is ALWAYS constructed (default OFF) so the settings PUT can
+	// start/stop it live. It is registered as a service later in registerServices;
+	// the hook must be set on the handler BEFORE the router is built (systemapi
+	// snapshots the Deps at route registration).
+	adSvc := autodiscover.New(&cfg.AutoDiscover, camMgr, deps.db, deps.eventBus)
+	if deps.credProbeSvc != nil {
+		adSvc.SetCredentialProber(deps.credProbeSvc)
+	}
+	deps.autoDiscoverSvc = adSvc
+	deps.onAutoDiscoverChanged = func() error { return adSvc.Reconfigure() }
+	handler.SetOnAutoDiscoverChanged(deps.onAutoDiscoverChanged)
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)
