@@ -281,7 +281,12 @@ func TestProbeOracle_GOPPrediction(t *testing.T) {
 	path := buildTestMP4(t, dir, "seg.mp4", 500, 50)
 	info, err := merge.ParseSegmentNoProbe(path)
 	require.NoError(t, err)
-	require.False(t, info.KeyframesFromStss)
+	// The fixture muxer writes stss, but this test targets the stss-less
+	// fallback: drop the parsed flags so the oracle has to probe.
+	for i := range info.Samples {
+		info.Samples[i].IsKeyFrame = false
+	}
+	info.KeyframesFromStss = false
 
 	f, err := os.Open(path)
 	require.NoError(t, err)
