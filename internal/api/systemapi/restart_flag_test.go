@@ -302,3 +302,54 @@ func putStreaming(t *testing.T, s *server, body string) map[string]any {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
 	return out
 }
+
+// TestAutoDiscoverPutHotHook pins the auto-discover settings contract: a wired
+// hook applies the new section immediately (start/restart/stop discovery, no
+// NVR restart); a failed apply rolls the section back; unwired builds flag the
+// restart so the UI can hint it.
+func TestAutoDiscoverPutHotHook(t *testing.T) {
+	put := func(t *testing.T, s *server, body string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/auto-discover", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.handleUpdateAutoDiscoverSettings(w, req)
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		return w.Code, out
+	}
+
+	t.Run("wired hook applies live", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnAutoDiscoverChanged = func() error { calls++; return nil }
+		code, out := put(t, s, `{"enabled":true,"scan_interval":30}`)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, false, out["restart_required"])
+		require.Equal(t, 1, calls)
+		require.True(t, s.deps.Config.AutoDiscover.AutoDiscoverEnabled())
+	})
+
+	t.Run("wired hook failure rolls back and re-applies", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		calls := 0
+		s.deps.OnAutoDiscoverChanged = func() error {
+			calls++
+			if calls == 1 {
+				return errors.New("listener bind failed")
+			}
+			return nil
+		}
+		code, _ := put(t, s, `{"enabled":true}`)
+		require.Equal(t, http.StatusInternalServerError, code)
+		require.False(t, s.deps.Config.AutoDiscover.AutoDiscoverEnabled(), "section must be rolled back")
+		require.Equal(t, 2, calls, "rollback must re-apply the previous section")
+	})
+
+	t.Run("unwired flags restart", func(t *testing.T) {
+		s := newFlagTestServer(t)
+		code, out := put(t, s, `{"enabled":true}`)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, true, out["restart_required"])
+	})
+}

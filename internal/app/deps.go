@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -166,21 +167,26 @@ type appDeps struct {
 	doorbellServer      *doorbell.Server
 	// onboarding is the zero-touch camera onboarding manager (#1120); nil
 	// unless camera_onboarding.enabled.
-	onboarding        *onboarding.Manager
-	rtmpServer        *rtmp.Server
-	srtListener       *srt.Listener
-	whipServer        *whip.Server
-	rtspServer        *rtsp.Server
-	gbMu              sync.Mutex
-	gb28181Server     *gbsip.Server
-	talkUplinks       *gb28181.TalkUplinkRegistry
-	gb28181Cascade    *gbcascade.Service
-	gb28181DevMgr     *platform.DeviceManager
-	gb28181SessionMgr *platform.SessionManager
-	gbSnapMgr         *gb28181.SnapshotSessionManager
-	gbPTZ             *platform.PTZController
-	gbCancel          context.CancelFunc
-	onGB28181Changed  func() error
+	onboarding *onboarding.Manager
+	// autoDiscoverSvc is ALWAYS constructed so the settings PUT can toggle
+	// discovery live; onAutoDiscoverSvc applies the current config to it
+	// (start/restart/stop listener+scanner, no NVR restart).
+	autoDiscoverSvc       *autodiscover.Service
+	onAutoDiscoverChanged func() error
+	rtmpServer            *rtmp.Server
+	srtListener           *srt.Listener
+	whipServer            *whip.Server
+	rtspServer            *rtsp.Server
+	gbMu                  sync.Mutex
+	gb28181Server         *gbsip.Server
+	talkUplinks           *gb28181.TalkUplinkRegistry
+	gb28181Cascade        *gbcascade.Service
+	gb28181DevMgr         *platform.DeviceManager
+	gb28181SessionMgr     *platform.SessionManager
+	gbSnapMgr             *gb28181.SnapshotSessionManager
+	gbPTZ                 *platform.PTZController
+	gbCancel              context.CancelFunc
+	onGB28181Changed      func() error
 
 	// Cleanup
 	cleanupMgr     *cleanup.CleanupManager

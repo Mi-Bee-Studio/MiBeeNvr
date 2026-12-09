@@ -260,6 +260,9 @@ type Handler struct {
 	// onGB28181Changed rebuilds the GB28181 SIP platform server live on
 	// PUT /api/settings gb28181. Nil in tests.
 	onGB28181Changed func() error
+	// onAutoDiscoverChanged re-applies the auto-discover section live
+	// (start/restart/stop the ONVIF listener+scanner). Nil in tests.
+	onAutoDiscoverChanged func() error
 	// gbMu protects the GB28181 runtime fields swapped atomically on hot rebuild.
 	gbMu sync.RWMutex
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch

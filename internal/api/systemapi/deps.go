@@ -81,6 +81,10 @@ type Deps struct {
 	// OnGB28181Changed rebuilds the GB28181 SIP platform server live on
 	// PUT /api/settings gb28181. Nil = not wired → restart flag.
 	OnGB28181Changed func() error
+	// OnAutoDiscoverChanged starts/restarts/stops the ONVIF auto-discovery
+	// listener+scanner from the live config on PUT /api/settings/auto-discover.
+	// Nil = not wired → restart flag.
+	OnAutoDiscoverChanged func() error
 	// OnNotificationsChanged re-runs the notifications dispatcher lifecycle
 	// after a settings PUT mutated cfg.Notifications (hot rebuild, no
 	// restart). Nil = not wired → the PUT flags a restart instead.
