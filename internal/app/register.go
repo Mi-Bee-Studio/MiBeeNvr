@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
@@ -222,17 +221,17 @@ func registerCoreServices(a *App, deps *appDeps) error {
 		return fmt.Errorf("register recording-auditor: %w", err)
 	}
 
-	// 3.5. auto-discover (optional, default OFF). Continuously discovers ONVIF
-	// devices (passive Hello listener + periodic Probe sweep) and auto-enrolls
-	// them. Registered after camera+health so camMgr.AddCamera is available, and
-	// stops before camera on shutdown (reverse order) so it can't add a camera
-	// while the manager is tearing down.
-	if deps.cfg.AutoDiscover.AutoDiscoverEnabled() {
-		adSvc := autodiscover.New(&deps.cfg.AutoDiscover, deps.camMgr, deps.db, deps.eventBus)
-		if deps.credProbeSvc != nil {
-			adSvc.SetCredentialProber(deps.credProbeSvc)
-		}
-		if err := a.Register(adSvc); err != nil {
+	// 3.5. auto-discover (default OFF, but ALWAYS registered). Continuously
+	// discovers ONVIF devices (passive Hello listener + periodic Probe sweep)
+	// and auto-enrolls them. It must exist even when disabled at boot: the
+	// settings PUT reconfigures it live (start/restart/stop) instead of asking
+	// for an NVR restart. The service and its handler hook are constructed in
+	// buildHTTPDeps (the hook must precede router construction); this only
+	// registers it. Registered after camera+health so camMgr.AddCamera is
+	// available, and stops before camera on shutdown (reverse order) so it
+	// can't add a camera while the manager is tearing down.
+	if deps.autoDiscoverSvc != nil {
+		if err := a.Register(deps.autoDiscoverSvc); err != nil {
 			return fmt.Errorf("register autodiscover: %w", err)
 		}
 	}
@@ -255,10 +254,11 @@ func registerMediaServices(a *App, deps *appDeps) error {
 				mergeDone = make(chan struct{})
 				go func() {
 					defer close(mergeDone)
-					if deps.cfg.Merge.Enabled {
-						deps.mergeMgr.Run(runCtx)
-						slog.Info("merge-manager stopped")
-					}
+					// Always run: the loop reads the live config each
+					// iteration, so enabling merge in Settings starts
+					// merging without a restart.
+					deps.mergeMgr.Run(runCtx)
+					slog.Info("merge-manager stopped")
 				}()
 				return nil
 			},
@@ -445,11 +445,25 @@ func registerMediaServices(a *App, deps *appDeps) error {
 		if err := a.Register(&serviceFunc{
 			name: "transcode",
 			startFunc: func(ctx context.Context) error {
-				go deps.transcodeMgr.Run(ctx)
+				deps.transcodeMu.Lock()
+				tm := deps.transcodeMgr
+				deps.transcodeMu.Unlock()
+				if tm != nil {
+					go tm.Run(ctx)
+				}
 				return nil
 			},
 			stopFunc: func() error {
-				deps.transcodeMgr.Stop()
+				deps.transcodeMu.Lock()
+				defer deps.transcodeMu.Unlock()
+				if deps.transcodeCancel != nil {
+					deps.transcodeCancel()
+					deps.transcodeCancel = nil
+				}
+				if deps.transcodeMgr != nil {
+					deps.transcodeMgr.Stop()
+					deps.transcodeMgr = nil
+				}
 				return nil
 			},
 		}); err != nil {
@@ -572,7 +586,32 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 	// order) halts uploads before the DB closes; it never holds resources
 	// the streaming services need.
 	if deps.offloadMgr != nil {
-		if err := a.Register(deps.offloadMgr); err != nil {
+		if err := a.Register(&serviceFunc{
+			name: "offload",
+			startFunc: func(ctx context.Context) error {
+				deps.offloadMu.Lock()
+				mgr := deps.offloadMgr
+				deps.offloadMu.Unlock()
+				if mgr == nil {
+					return nil
+				}
+				return mgr.Start(ctx)
+			},
+			stopFunc: func() error {
+				deps.offloadMu.Lock()
+				defer deps.offloadMu.Unlock()
+				if deps.offloadCancel != nil {
+					deps.offloadCancel()
+					deps.offloadCancel = nil
+				}
+				if deps.offloadMgr != nil {
+					err := deps.offloadMgr.Stop()
+					deps.offloadMgr = nil
+					return err
+				}
+				return nil
+			},
+		}); err != nil {
 			return fmt.Errorf("register offload: %w", err)
 		}
 	}
@@ -623,6 +662,11 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return deps.notifySvc.Start(ctx)
 			},
 			stopFunc: func() error {
+				// A hot-restarted dispatcher runs on the hook's own context,
+				// not this registry context — cancel it alongside the stop.
+				if deps.notifyCancel != nil {
+					deps.notifyCancel()
+				}
 				return deps.notifySvc.Stop()
 			},
 		}); err != nil {
@@ -666,6 +710,10 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted server runs on the hook's own context.
+				if deps.dlnaCancel != nil {
+					deps.dlnaCancel()
+				}
 				return deps.dlnaServer.Stop()
 			},
 		}); err != nil {
@@ -704,6 +752,10 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted server runs on the hook's own context.
+				if deps.doorbellCancel != nil {
+					deps.doorbellCancel()
+				}
 				deps.doorbellServer.Stop()
 				return nil
 			},

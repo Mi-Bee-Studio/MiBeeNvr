@@ -202,6 +202,7 @@ type Handler struct {
 	stabilityProvider StabilityProvider
 	cloudProxy        CloudAuthProxy
 	streamRegistry    *StreamRegistry
+	transcodeMu       sync.RWMutex
 	downloader        TranscodeDownloader
 	transcodeMgr      TranscodeManagerAPI
 	eventBus          *event.EventBus
@@ -238,8 +239,35 @@ type Handler struct {
 	// config, WebDAV read_write). Nil in tests — hooks skip them.
 	cleanupMgr *cleanup.CleanupManager
 	webdavSrv  *webdav.Server
+	// onNotificationsChanged hot-rebuilds the notifications dispatcher on a
+	// settings PUT. Wired by the app layer; nil in tests.
+	onNotificationsChanged func() error
+	// onDLNAChanged / onDoorbellChanged — same lifecycle hooks for the DLNA
+	// media server and the SIP doorbell ingress.
+	onDLNAChanged     func() error
+	onDoorbellChanged func() error
+	// onRTMPChanged / onSRTChanged / onRTSPOutputChanged — listener lifecycle
+	// hooks for the ingest/egress listeners.
+	onRTMPChanged       func() error
+	onSRTChanged        func() error
+	onRTSPOutputChanged func() error
+	// onTranscodingChanged starts/updates/stops the transcoding manager live
+	// on PUT /api/settings/transcoding. Nil in tests.
+	onTranscodingChanged func() error
+	// onRemoteOffloadChanged rebuilds the S3 offload uploader and playback
+	// proxy live on PUT /api/settings storage.remote. Nil in tests.
+	onRemoteOffloadChanged func() error
+	// onGB28181Changed rebuilds the GB28181 SIP platform server live on
+	// PUT /api/settings gb28181. Nil in tests.
+	onGB28181Changed func() error
+	// onAutoDiscoverChanged re-applies the auto-discover section live
+	// (start/restart/stop the ONVIF listener+scanner). Nil in tests.
+	onAutoDiscoverChanged func() error
+	// gbMu protects the GB28181 runtime fields swapped atomically on hot rebuild.
+	gbMu sync.RWMutex
 	// Remote offload playback proxy (handlers_offload.go, issue #874 batch
 	// 2). Nil = remote offload disabled — endpoints degrade to 404.
+	offloadMu       sync.RWMutex
 	offloadPlayback OffloadPlaybackProxy
 	gb28181PTZ      *platform.PTZController
 	// xiaomiPTZMotor overrides Xiaomi motor dispatch when set (tests); nil
@@ -415,7 +443,7 @@ func (h *Handler) Routes() http.Handler {
 		h.registerViewerRoutes(r)
 		gbapi.Register(r, gbDeps(h))
 		h.registerDoorbellRoutes(r)
-		notifyapi.Register(r, notifyapi.Deps{Service: notifyDeps(h.notifySvc)})
+		notifyapi.Register(r, notifyapi.Deps{ServiceFunc: func() notifyapi.Service { return notifyDeps(h.notifySvc) }})
 		h.registerMediaRoutes(r)
 		// 预投产调试：App 诊断上报（authed；文件落盘不进 DB）。
 		r.Post("/api/diagnostics/app", h.handleAppDiagnosticsReport)
@@ -686,11 +714,15 @@ func (h *Handler) SetXiaomiPTZMotor(f func(cameraID, direction string, speed int
 
 // SetGB28181PTZ wires the GB28181 PTZ controller for the channel PTZ endpoint.
 func (h *Handler) SetGB28181PTZ(ptz *platform.PTZController) {
+	h.gbMu.Lock()
 	h.gb28181PTZ = ptz
+	h.gbMu.Unlock()
 }
 
 // SetGB28181Catalog wires the GB28181 catalog controller for the device
 // catalog-refresh endpoint.
 func (h *Handler) SetGB28181Catalog(c *platform.CatalogController) {
+	h.gbMu.Lock()
 	h.gb28181Catalog = c
+	h.gbMu.Unlock()
 }

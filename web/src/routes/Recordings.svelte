@@ -504,6 +504,7 @@ function handlePresetGenerated() {
         id: e.id,
         camera_id: e.camera_id,
         created_at: e.created_at,
+        ended_at: e.ended_at,
         event_type: e.event_type,
         severity: e.severity,
         class_name: e.class_name,

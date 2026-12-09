@@ -464,3 +464,21 @@ func ptrToNullInt64(v *int) sql.NullInt64 {
 	}
 	return sql.NullInt64{Valid: true, Int64: int64(*v)}
 }
+
+// ensureAIEventsEndedAtColumn adds ai_events.ended_at (v47, duration events)
+// to databases created before v47. Idempotent: checks pragma table_info
+// before the ALTER, so re-running on a current database is a no-op.
+func (d *DB) ensureAIEventsEndedAtColumn(ctx context.Context) error {
+	var colExists int
+	if err := d.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('ai_events') WHERE name='ended_at'`,
+	).Scan(&colExists); err != nil {
+		return fmt.Errorf("check ai_events.ended_at column: %w", err)
+	}
+	if colExists == 0 {
+		if _, err := d.db.ExecContext(ctx, `ALTER TABLE ai_events ADD COLUMN ended_at TEXT`); err != nil {
+			return fmt.Errorf("add ai_events.ended_at column: %w", err)
+		}
+	}
+	return nil
+}

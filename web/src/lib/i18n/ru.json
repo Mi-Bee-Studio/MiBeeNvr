@@ -2409,8 +2409,8 @@
   "tls.generate": "Создать и включить",
   "tls.regenerate": "Пересоздать сертификат",
   "tls.download": "Скачать сертификат",
-  "tls.restartRequired": "Сертификат записан; перезапустите для применения ({listen})"
-,
+  "tls.restartRequired": "Сертификат записан; перезапустите для применения ({listen})",
+  "tls.appliedLive": "Сертификат создан и применён без перезапуска ({listen})",
   "cameras.batch.selected": "Выбрано: {n}",
   "cameras.batch.selectOne": "Выбрать устройство",
   "cameras.batch.actionEnable": "Запустить",

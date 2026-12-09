@@ -27,6 +27,10 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted listener runs on the hook's own context.
+				if deps.rtmpCancel != nil {
+					deps.rtmpCancel()
+				}
 				_ = deps.rtmpServer.Stop()
 				return nil
 			},
@@ -68,6 +72,10 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 				return nil
 			},
 			stopFunc: func() error {
+				// A hot-restarted listener runs on the hook's own context.
+				if deps.rtspOutCancel != nil {
+					deps.rtspOutCancel()
+				}
 				_ = deps.rtspServer.Stop()
 				return nil
 			},
@@ -150,21 +158,20 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 		if err := a.Register(&serviceFunc{
 			name: "gb28181",
 			startFunc: func(ctx context.Context) error {
-				if err := deps.gb28181Server.Start(ctx); err != nil {
-					slog.Error("gb28181", "error", err)
+				deps.gbMu.Lock()
+				srv := deps.gb28181Server
+				deps.gbMu.Unlock()
+				if srv != nil {
+					if err := srv.Start(ctx); err != nil {
+						slog.Error("gb28181", "error", err)
+					}
 				}
 				return nil
 			},
 			stopFunc: func() error {
-				// BYE active dialogs FIRST (while the SIP stack is still up)
-				// so single-stream devices release their dialog, resume
-				// re-registering, and stop streaming into recycled ports.
-				deps.gb28181Server.ByeAllSessions()
-				_ = deps.gb28181Server.Stop()
-				// Reap all media sessions (UDP sockets, receiver goroutines,
-				// port pool) before process exit — the SIP stack alone does
-				// not own them.
-				deps.gb28181SessionMgr.StopAll()
+				deps.gbMu.Lock()
+				stopGB28181Locked(deps)
+				deps.gbMu.Unlock()
 				return nil
 			},
 		}); err != nil {
@@ -289,6 +296,37 @@ func registerEgressServices(a *App, deps *appDeps) error {
 			return nil
 		},
 		stopFunc: func() error {
+			// Also stop any transcode manager hot-started after boot when the
+			// "transcode" service was not registered at startup.
+			deps.transcodeMu.Lock()
+			if deps.transcodeCancel != nil {
+				deps.transcodeCancel()
+				deps.transcodeCancel = nil
+			}
+			if deps.transcodeMgr != nil {
+				deps.transcodeMgr.Stop()
+				deps.transcodeMgr = nil
+			}
+			deps.transcodeMu.Unlock()
+			// Also stop any remote offload manager hot-started after boot when
+			// the "offload" service was not registered at startup.
+			deps.offloadMu.Lock()
+			if deps.offloadCancel != nil {
+				deps.offloadCancel()
+				deps.offloadCancel = nil
+			}
+			if deps.offloadMgr != nil {
+				if err := deps.offloadMgr.Stop(); err != nil {
+					slog.Warn("offload stop (hot-started)", "error", err)
+				}
+				deps.offloadMgr = nil
+			}
+			deps.offloadMu.Unlock()
+			// Also stop any GB28181 SIP stack hot-started after boot when the
+			// "gb28181" service was not registered at startup.
+			deps.gbMu.Lock()
+			stopGB28181Locked(deps)
+			deps.gbMu.Unlock()
 			deps.handler.Close()
 			return nil
 		},

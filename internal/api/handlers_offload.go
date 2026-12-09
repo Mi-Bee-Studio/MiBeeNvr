@@ -36,9 +36,18 @@ type OffloadPlaybackProxy interface {
 }
 
 // SetOffloadPlayback wires the remote playback proxy (nil = remote offload
-// disabled; the endpoints degrade to 404).
+// disabled; the endpoints degrade to 404). Thread-safe for hot-rebuilds.
 func (h *Handler) SetOffloadPlayback(p OffloadPlaybackProxy) {
+	h.offloadMu.Lock()
 	h.offloadPlayback = p
+	h.offloadMu.Unlock()
+}
+
+func (h *Handler) getOffloadPlayback() OffloadPlaybackProxy {
+	h.offloadMu.RLock()
+	p := h.offloadPlayback
+	h.offloadMu.RUnlock()
+	return p
 }
 
 // handleListOffloadRecordings handles GET /api/offload/recordings.
@@ -83,7 +92,8 @@ func (h *Handler) handleListOffloadRecordings(w http.ResponseWriter, r *http.Req
 // handleOffloadObject handles GET/HEAD /api/offload/objects/{id} — ranged
 // playback of a remote-only (evicted) archive object through the proxy.
 func (h *Handler) handleOffloadObject(w http.ResponseWriter, r *http.Request) {
-	if h.offloadPlayback == nil {
+	proxy := h.getOffloadPlayback()
+	if proxy == nil {
 		WriteError(w, http.StatusNotFound, "remote offload is not enabled")
 		return
 	}
@@ -120,7 +130,7 @@ func (h *Handler) handleOffloadObject(w http.ResponseWriter, r *http.Request) {
 		if ttl <= 0 {
 			ttl = time.Hour
 		}
-		if url, err := h.offloadPlayback.PresignGet(r.Context(), item.Bucket, item.ObjectKey, ttl); err == nil {
+		if url, err := proxy.PresignGet(r.Context(), item.Bucket, item.ObjectKey, ttl); err == nil {
 			// Range headers ride along — the browser re-issues its range
 			// against the signed URL.
 			http.Redirect(w, r, url, http.StatusFound)
@@ -151,7 +161,7 @@ func (h *Handler) handleOffloadObject(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		return
 	}
-	rc, err := h.offloadPlayback.ServeRange(r.Context(), item.Bucket, item.ObjectKey, serveStart, serveEnd, total)
+	rc, err := proxy.ServeRange(r.Context(), item.Bucket, item.ObjectKey, serveStart, serveEnd, total)
 	if err != nil {
 		// Headers are already set; the honest status at this point is 502
 		// (upstream object store).

@@ -12,6 +12,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/codec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -61,13 +62,11 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		}
 	}
 
-	// Wire transcode orphan cleanup into periodic cleanup
-	if deps.transcodeMgr != nil {
-		dataDir := cfg.Storage.RootDir
-		cleanupMgr.SetTranscodeOrphanCleanup(func(ctx context.Context) error {
-			return transcoding.CleanOrphanedTranscodes(ctx, dataDir, db)
-		})
-	}
+	// Wire transcode orphan cleanup into periodic cleanup unconditionally so
+	// transcoding enabled at runtime gets orphan cleanup without a restart.
+	cleanupMgr.SetTranscodeOrphanCleanup(func(ctx context.Context) error {
+		return transcoding.CleanOrphanedTranscodes(ctx, cfg.Storage.RootDir, db)
+	})
 	// Wire transcode history retention cleanup
 	if cfg.Transcoding.HistoryRetention != "" {
 		if hr, err := time.ParseDuration(cfg.Transcoding.HistoryRetention); err == nil {
@@ -93,7 +92,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// the "offload" tenant. Construction only validates config (no dial) —
 	// an unreachable endpoint surfaces as retried upload errors, never a
 	// startup crash.
-	if cfg.Storage.Remote.Enabled {
+	buildRemoteOffload := func() (objectstore.Store, *offload.Manager, *offload.Proxy, error) {
 		rc := cfg.Storage.Remote
 		os, err := objectstore.NewS3(objectstore.Config{
 			EndpointURL:     rc.EndpointURL,
@@ -104,14 +103,13 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 			SecretAccessKey: rc.SecretAccessKey,
 		})
 		if err != nil {
-			return timelapseSourceDeleter{}, nil, nil, fmt.Errorf("offload store: %w", err)
+			return nil, nil, nil, fmt.Errorf("offload store: %w", err)
 		}
-		deps.offloadStore = os
 		routes := make(map[string]offload.CameraRoute, len(rc.CameraOverrides))
 		for camID, ov := range rc.CameraOverrides {
 			routes[camID] = offload.CameraRoute{Bucket: ov.Bucket, Prefix: ov.Prefix}
 		}
-		deps.offloadMgr = offload.NewManager(db, offload.Options{
+		mgr := offload.NewManager(db, offload.Options{
 			Store: os,
 			NewBucketStore: func(bucket string) (objectstore.Store, error) {
 				return objectstore.NewS3(objectstore.Config{
@@ -140,7 +138,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 				m.OffloadUploadedBytesTotal.Add(float64(bytes))
 			},
 		})
-		deps.offloadProxy = offload.NewProxy(os, offload.ProxyOptions{
+		proxy := offload.NewProxy(os, offload.ProxyOptions{
 			NewBucketStore: func(bucket string) (objectstore.Store, error) {
 				return objectstore.NewS3(objectstore.Config{
 					EndpointURL:     rc.EndpointURL,
@@ -173,9 +171,84 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 				return objectstore.NewS3Presigner(pc)
 			},
 		})
+		return os, mgr, proxy, nil
+	}
+	if cfg.Storage.Remote.Enabled {
+		os, mgr, proxy, err := buildRemoteOffload()
+		if err != nil {
+			return timelapseSourceDeleter{}, nil, nil, err
+		}
+		deps.offloadStore = os
+		deps.offloadMgr = mgr
+		deps.offloadProxy = proxy
+		rc := cfg.Storage.Remote
 		slog.Info("remote offload enabled",
 			"bucket", rc.Bucket, "prefix", rc.Prefix, "workers", rc.Upload.MaxConcurrency,
 			"auto_evict_after_days", rc.Evict.AfterDays)
+	}
+	// Hot-rebuild hook for PUT /api/settings storage.remote: build and validate
+	// the new S3 client/manager/proxy BEFORE stopping the running instance so
+	// an invalid config never drops an active uploader.
+	deps.onRemoteOffloadChanged = func() error {
+		deps.offloadMu.Lock()
+		defer deps.offloadMu.Unlock()
+
+		var (
+			newStore objectstore.Store
+			newMgr   *offload.Manager
+			newProxy *offload.Proxy
+			err      error
+		)
+		if cfg.Storage.Remote.Enabled {
+			newStore, newMgr, newProxy, err = buildRemoteOffload()
+			if err != nil {
+				return err
+			}
+		}
+
+		// Stop the previous uploader (if any).
+		if deps.offloadCancel != nil {
+			deps.offloadCancel()
+			deps.offloadCancel = nil
+		}
+		if deps.offloadMgr != nil {
+			if serr := deps.offloadMgr.Stop(); serr != nil {
+				slog.Warn("offload stop (hot rebuild)", "error", serr)
+			}
+		}
+
+		deps.offloadStore = newStore
+		deps.offloadMgr = newMgr
+		deps.offloadProxy = newProxy
+		if deps.handler != nil {
+			if newProxy != nil {
+				deps.handler.SetOffloadPlayback(newProxy)
+			} else {
+				deps.handler.SetOffloadPlayback(nil)
+			}
+		}
+		if newMgr == nil {
+			slog.Info("remote offload disabled (hot)")
+			return nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.offloadCancel = cancel
+		if err := newMgr.Start(ctx); err != nil {
+			cancel()
+			deps.offloadCancel = nil
+			deps.offloadStore = nil
+			deps.offloadMgr = nil
+			deps.offloadProxy = nil
+			if deps.handler != nil {
+				deps.handler.SetOffloadPlayback(nil)
+			}
+			return err
+		}
+		rc := cfg.Storage.Remote
+		slog.Info("remote offload rebuilt (hot)",
+			"bucket", rc.Bucket, "prefix", rc.Prefix, "workers", rc.Upload.MaxConcurrency,
+			"auto_evict_after_days", rc.Evict.AfterDays)
+		return nil
 	}
 
 	// Wire the opt-in delete_recordings_after_merge source deleter into the
@@ -237,6 +310,48 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// dispatcher subscribes to whitelisted event-bus topics and, via the
 	// health pipeline sink, camera offline/frozen events. Config errors fail
 	// startup — a silently dead alert path is worse than no startup.
+	// Hot-rebuild hook (settings PUT): stop the current dispatcher, rebuild
+	// from the live config, start on a fresh context owned by the hook (the
+	// boot registry context only covers the boot instance). The health alert
+	// sink is re-pointed to the new instance.
+	deps.onNotificationsChanged = func() error {
+		if deps.notifySvc != nil {
+			if deps.notifyCancel != nil {
+				deps.notifyCancel()
+				deps.notifyCancel = nil
+			}
+			_ = deps.notifySvc.Stop()
+			deps.notifySvc = nil
+		}
+		if deps.handler != nil {
+			deps.handler.SetNotifyService(nil)
+		}
+		if !cfg.Notifications.Enabled {
+			if deps.healthMgr != nil {
+				deps.healthMgr.SetAlertSink(nil)
+			}
+			return nil
+		}
+		svc, err := buildNotifyService(cfg, deps)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.notifySvc = svc
+		deps.notifyCancel = cancel
+		if deps.handler != nil {
+			deps.handler.SetNotifyService(svc)
+		}
+		if deps.healthMgr != nil {
+			deps.healthMgr.SetAlertSink(svc)
+		}
+		go func() {
+			if err := svc.Start(ctx); err != nil {
+				slog.Error("notifications dispatcher (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.Notifications.Enabled {
 		svc, err := buildNotifyService(cfg, deps)
 		if err != nil {
@@ -263,27 +378,91 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// Step 10b: Optional DLNA media server (#970) — SSDP + ContentDirectory
 	// for TVs/players on the LAN. Default off; binds only to the configured
 	// (or auto-detected LAN) interfaces.
-	if cfg.DLNA.Enabled {
-		friendly := cfg.DLNA.FriendlyName
-		if friendly == "" {
-			friendly = cfg.Server.DeviceName
+	// Hot-rebuild hook (settings PUT): stop the running server, rebuild from
+	// the live config, start on a hook-owned context. Start stays
+	// best-effort (bind failure logs and disables, same as boot).
+	deps.onDLNAChanged = func() error {
+		if deps.dlnaServer != nil {
+			if deps.dlnaCancel != nil {
+				deps.dlnaCancel()
+				deps.dlnaCancel = nil
+			}
+			if err := deps.dlnaServer.Stop(); err != nil {
+				slog.Warn("dlna stop (hot rebuild)", "error", err)
+			}
+			deps.dlnaServer = nil
 		}
-		host, _ := os.Hostname()
-		deps.dlnaServer = dlna.NewServer(dlna.ServerConfig{
-			Port:         cfg.DLNA.Port,
-			Interfaces:   cfg.DLNA.Interfaces,
-			FriendlyName: friendly,
-		}, db, store, host+"|"+store.RootDir())
+		if !cfg.DLNA.Enabled {
+			return nil
+		}
+		srv := buildDLNAServer(cfg, deps)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.dlnaServer = srv
+		deps.dlnaCancel = cancel
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("dlna (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
+	if cfg.DLNA.Enabled {
+		deps.dlnaServer = buildDLNAServer(cfg, deps)
 	}
 
 	// Step 10c: Optional SIP doorbell ingress (#971) — registrar + INVITE
 	// handling; ring events flow to the bus, snapshots reuse the shared
 	// runner (#656). Default off; lan_only refuses WAN sources outright.
+	// Same hot-rebuild hook shape as DLNA.
+	deps.onDoorbellChanged = func() error {
+		if deps.doorbellServer != nil {
+			if deps.doorbellCancel != nil {
+				deps.doorbellCancel()
+				deps.doorbellCancel = nil
+			}
+			deps.doorbellServer.Stop()
+			deps.doorbellServer = nil
+		}
+		if deps.handler != nil {
+			deps.handler.SetDoorbellService(nil)
+		}
+		if !cfg.Doorbell.Enabled {
+			return nil
+		}
+		srv := doorbell.NewServer(doorbell.ConfigFrom(cfg.Doorbell), deps.eventBus, deps.snapRunner)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.doorbellServer = srv
+		deps.doorbellCancel = cancel
+		if deps.handler != nil {
+			deps.handler.SetDoorbellService(api.NewDoorbellAdapter(srv, store))
+		}
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("doorbell (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.Doorbell.Enabled {
 		deps.doorbellServer = doorbell.NewServer(doorbell.ConfigFrom(cfg.Doorbell), deps.eventBus, deps.snapRunner)
 	}
 
 	return tlSourceDeleter, snapCapturer, triggerDispatcher, nil
+}
+
+// buildDLNAServer maps the DLNA config onto the media server (shared by the
+// boot construction and the settings PUT hot-rebuild hook).
+func buildDLNAServer(cfg *config.Config, deps *appDeps) *dlna.Server {
+	friendly := cfg.DLNA.FriendlyName
+	if friendly == "" {
+		friendly = cfg.Server.DeviceName
+	}
+	host, _ := os.Hostname()
+	return dlna.NewServer(dlna.ServerConfig{
+		Port:         cfg.DLNA.Port,
+		Interfaces:   cfg.DLNA.Interfaces,
+		FriendlyName: friendly,
+	}, deps.db, deps.store, host+"|"+deps.store.RootDir())
 }
 
 // buildNotifyService maps the notifications config onto the dispatcher,

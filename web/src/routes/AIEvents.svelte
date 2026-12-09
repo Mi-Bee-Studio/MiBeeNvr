@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listAIEvents, getAIEventStats } from '$lib/api/ai-events';
+  import { listAIEvents, getAIEventStats, aiEventDurationSec } from '$lib/api/ai-events';
   import type { AIEvent, AIEventStats } from '$lib/api/ai-events';
   import { listCameras, getRecordingsTimeline } from '$lib/api';
   import type { Camera } from '$lib/api';
-  import { findSegmentAt } from '$lib/timeline-utils';
+  import { findSegmentAt, formatLength } from '$lib/timeline-utils';
   import { getMiBeeVisionConnected, getMiBeeVisionLoaded, refreshMiBeeVisionStatus } from '$lib/mibeevision-status.svelte';
   import { t } from '$lib/i18n';
   import { formatDate, parseServerDate } from '$lib/format';
@@ -314,7 +314,7 @@
                   {/if}
                 </div>
                 <div class="text-xs th-text-muted mt-0.5">
-                  {cameraName(evt.camera_id)} · {formatDate(evt.created_at)}
+                  {cameraName(evt.camera_id)} · {formatDate(evt.created_at)}{#if aiEventDurationSec(evt) !== null}<span data-testid="ai-event-duration">{' · ' + formatLength(aiEventDurationSec(evt)!)}</span>{/if}
                 </div>
               </div>
               <!-- Confidence -->

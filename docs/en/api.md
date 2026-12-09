@@ -48,12 +48,38 @@ curl -H "Authorization: Bearer mbv_xxx" http://localhost:9090/api/recordings
 | Live streams | `GET /api/cameras/{id}/stream.flv`, HLS / WebRTC / MJPEG endpoints | pull streams (FLV needs BasicAuth) |
 | Recordings | `GET /api/recordings` | list / filter / paginate |
 | Playback | `GET /api/cameras/{id}/playback/playlist.m3u8` | per-recording playback |
-| AI events | `POST /api/ai/events`, `GET /api/ai/events`, `GET /api/ai/events/{id}`, `GET /api/ai/events/{id}/snapshot` | write from external AI backends (Bearer), query stats; event snapshot images |
+| AI events | `POST /api/ai/events`, `POST /api/ai/events/{id}/end`, `GET /api/ai/events`, `GET /api/ai/events/{id}`, `GET /api/ai/events/{id}/snapshot` | write from external AI backends (Bearer), query stats; event snapshot images |
 | Triggers | `POST /api/trigger/webhook/{camera_id}` | HMAC-signed webhook trigger for record / stop / snapshot (full docs: [Webhook Integration](webhook-integration.md)) |
 | Settings | `GET/PUT /api/settings`, `POST /api/settings/api-keys` | runtime config and keys |
 | Storage | `GET /api/storage`, `GET/POST/DELETE /api/storage/candidates`, `POST /api/storage/migrate` | storage stats, candidate volumes, batch migration ([Storage Management](storage-management.md)) |
 | GB28181 | `/api/gb28181/*` | devices / channels / PTZ / playback |
 | System | `GET /api/version`, `GET /api/capabilities`, `GET /api/stats` | version / capabilities / stats |
+
+## Duration AI Events
+
+An AI event is a point in time by default (`created_at` = server receive time).
+Writers that know how long something lasted can record a span instead:
+
+```bash
+# open the event when the detection starts (started_at optional, defaults to now)
+curl -X POST -H "Authorization: Bearer mbv_…" -H "Content-Type: application/json" \
+  -d '{"camera_id":"cam-1","event_type":"motion","started_at":"2026-12-08T10:00:01+08:00"}' \
+  "http://localhost:9090/api/ai/events"            # → {"id":7142,"status":"stored"}
+
+# close it when the detection ends (body optional, ended_at defaults to now)
+curl -X POST -H "Authorization: Bearer mbv_…" -d '{"ended_at":"2026-12-08T10:00:46+08:00"}' \
+  "http://localhost:9090/api/ai/events/7142/end"
+```
+
+- `started_at` / `ended_at` are RFC3339; `started_at` is stored as `created_at`
+  (normalized to UTC, millisecond precision)
+- A complete event can be posted in one call with both `started_at` and
+  `ended_at`; `ended_at` without `started_at`, or an end before the start,
+  returns 400
+- Calling `/end` again overwrites the end, so a writer can extend an ongoing
+  event; API-key auth, like creation
+- Reads return `ended_at` (omitted for point events); the recording timelines
+  draw duration events as a translucent span from start to end
 
 ## AI Event Snapshots
 

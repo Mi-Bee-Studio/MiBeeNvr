@@ -12,6 +12,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webdav"
 )
 
 func (s *server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -372,6 +373,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// when a later field failed.
 	webdavChanged := false
 	listenChanged := false
+	restartFlagged := false // sections whose services stayed boot-bound on unwired builds
 	hotListenAddr := ""
 	if body.Cleanup != nil {
 
@@ -407,6 +409,8 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		// resets its ticker when the interval changed.
 		if s.deps.Cleanup != nil {
 			s.deps.Cleanup.SetConfig(merged)
+		} else {
+			restartFlagged = true
 		}
 	}
 
@@ -520,11 +524,29 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		prev := s.deps.Config.Storage.Remote
 		s.deps.Config.Storage.Remote = merged
-		remoteOffloadChanged = true
+		if s.deps.OnRemoteOffloadChanged != nil {
+			if err := s.deps.OnRemoteOffloadChanged(); err != nil {
+				s.deps.Config.Storage.Remote = prev
+				WriteError(w, http.StatusInternalServerError, "remote offload apply failed: "+err.Error())
+				return
+			}
+		} else {
+			remoteOffloadChanged = true
+		}
 	}
 
 	if body.WebDAV != nil {
+		var validatedPrefix string
+		if body.WebDAV.PathPrefix != nil {
+			p, err := webdav.ValidatePathPrefix(*body.WebDAV.PathPrefix)
+			if err != nil {
+				WriteError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			validatedPrefix = p
+		}
 		if body.WebDAV.Enabled != nil {
 			if s.deps.Config.WebDAV.Enabled == nil {
 				s.deps.Config.WebDAV.Enabled = new(bool)
@@ -532,21 +554,24 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			*s.deps.Config.WebDAV.Enabled = *body.WebDAV.Enabled
 		}
 		if body.WebDAV.PathPrefix != nil {
-			s.deps.Config.WebDAV.PathPrefix = *body.WebDAV.PathPrefix
+			s.deps.Config.WebDAV.PathPrefix = validatedPrefix
 		}
 		if body.WebDAV.ReadWrite != nil {
 			s.deps.Config.WebDAV.ReadWrite = *body.WebDAV.ReadWrite
-			// read_write gates methods per request — hot-swap it; the handler
-			// construction and route mount (enabled/prefix) stay boot-bound.
-			if s.deps.WebDAV != nil {
+		}
+		// Enabled, read_write, and path_prefix all hot-swap on the live WebDAV
+		// server (dynamic prefix dispatch in the router) — no restart needed.
+		if s.deps.WebDAV != nil {
+			if body.WebDAV.ReadWrite != nil {
 				s.deps.WebDAV.SetReadWrite(*body.WebDAV.ReadWrite)
-				webdavChanged = body.WebDAV.Enabled != nil || body.WebDAV.PathPrefix != nil
-			} else {
-				webdavChanged = true
+			}
+			if body.WebDAV.Enabled != nil {
+				s.deps.WebDAV.SetEnabled(*body.WebDAV.Enabled)
+			}
+			if body.WebDAV.PathPrefix != nil {
+				s.deps.WebDAV.SetPrefix(validatedPrefix)
 			}
 		} else {
-			// The WebDAV handler + route mount are built at boot — enabled /
-			// prefix changes apply on the next start.
 			webdavChanged = true
 		}
 	}
@@ -639,7 +664,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		addr := fmt.Sprintf(":%d", port)
-		if s.deps.ListenChange != nil {
+		if listenFn := s.listenChange(); listenFn != nil {
 			// The listener-swap func is wired (binary/desktop installs): hand
 			// the whole change to it — it validates, mutates, persists and
 			// rebinds bind-new → drain-old, keeping the old port serving if
@@ -653,7 +678,7 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				if err := fn(a); err != nil {
 					logger.Error("settings: listen rebind failed", "addr", a, "error", err)
 				}
-			}(s.deps.ListenChange, addr)
+			}(listenFn, addr)
 		} else {
 			s.deps.Config.Server.Listen = addr
 			// Not wired (tests / in-process API builds): the listener bound
@@ -664,59 +689,61 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	gbChanged := false
 	if body.GB28181 != nil {
+		prev := s.deps.Config.GB28181
+		merged := prev
 		if body.GB28181.Enabled != nil {
-			s.deps.Config.GB28181.Enabled = *body.GB28181.Enabled
+			merged.Enabled = *body.GB28181.Enabled
 		}
 		if body.GB28181.SIPListen != nil {
-			s.deps.Config.GB28181.SIPListen = *body.GB28181.SIPListen
+			merged.SIPListen = *body.GB28181.SIPListen
 		}
 		if body.GB28181.ServerID != nil {
-			s.deps.Config.GB28181.ServerID = *body.GB28181.ServerID
+			merged.ServerID = *body.GB28181.ServerID
 		}
 		if body.GB28181.Realm != nil {
-			s.deps.Config.GB28181.Realm = *body.GB28181.Realm
+			merged.Realm = *body.GB28181.Realm
 		}
 		if body.GB28181.Password != nil {
 			// Blank password = keep current (the GET no longer returns the
 			// password, so the UI round-trips an empty field when unchanged).
 			if trimmed := strings.TrimSpace(*body.GB28181.Password); trimmed != "" {
-				s.deps.Config.GB28181.Password = trimmed
+				merged.Password = trimmed
 			}
 		}
 		if body.GB28181.PortRange != nil {
-			s.deps.Config.GB28181.PortRange = *body.GB28181.PortRange
+			merged.PortRange = *body.GB28181.PortRange
 		}
 		if body.GB28181.AllowedDeviceIDs != nil {
-			s.deps.Config.GB28181.AllowedDeviceIDs = *body.GB28181.AllowedDeviceIDs
+			merged.AllowedDeviceIDs = *body.GB28181.AllowedDeviceIDs
 		}
 		if body.GB28181.HeartbeatInterval != nil {
-			s.deps.Config.GB28181.HeartbeatInterval = *body.GB28181.HeartbeatInterval
+			merged.HeartbeatInterval = *body.GB28181.HeartbeatInterval
 		}
 		if body.GB28181.CatalogInterval != nil {
-			s.deps.Config.GB28181.CatalogInterval = *body.GB28181.CatalogInterval
+			merged.CatalogInterval = *body.GB28181.CatalogInterval
 		}
 		if body.GB28181.TCPMode != nil {
-			s.deps.Config.GB28181.TCPMode = *body.GB28181.TCPMode
+			merged.TCPMode = *body.GB28181.TCPMode
 		}
 		if body.GB28181.TCPFraming != nil {
-			s.deps.Config.GB28181.TCPFraming = *body.GB28181.TCPFraming
+			merged.TCPFraming = *body.GB28181.TCPFraming
 		}
 		if body.GB28181.MediaTransport != nil {
-			s.deps.Config.GB28181.MediaTransport = *body.GB28181.MediaTransport
+			merged.MediaTransport = *body.GB28181.MediaTransport
 			// Keep the legacy alias coherent for older config readers.
-			s.deps.Config.GB28181.TCPMode = *body.GB28181.MediaTransport != "udp"
+			merged.TCPMode = *body.GB28181.MediaTransport != "udp"
 		}
 		if body.GB28181.SIPTransport != nil {
-			s.deps.Config.GB28181.SIPTransport = *body.GB28181.SIPTransport
+			merged.SIPTransport = *body.GB28181.SIPTransport
 		}
 		if body.GB28181.SubscribeCatalog != nil {
-			s.deps.Config.GB28181.SubscribeCatalog = body.GB28181.SubscribeCatalog
+			merged.SubscribeCatalog = body.GB28181.SubscribeCatalog
 		}
 		if body.GB28181.SubscribeAlarm != nil {
-			s.deps.Config.GB28181.SubscribeAlarm = body.GB28181.SubscribeAlarm
+			merged.SubscribeAlarm = body.GB28181.SubscribeAlarm
 		}
 		if body.GB28181.SubscribeMobilePosition != nil {
-			s.deps.Config.GB28181.SubscribeMobilePosition = *body.GB28181.SubscribeMobilePosition
+			merged.SubscribeMobilePosition = *body.GB28181.SubscribeMobilePosition
 		}
 		if body.GB28181.SubscribeExpires != nil {
 			if trimmed := strings.TrimSpace(*body.GB28181.SubscribeExpires); trimmed != "" {
@@ -724,17 +751,31 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 					WriteError(w, http.StatusBadRequest, "subscribe_expires must be a valid duration (e.g., \"3600s\", \"2h\")")
 					return
 				}
-				s.deps.Config.GB28181.SubscribeExpires = trimmed
+				merged.SubscribeExpires = trimmed
 			}
 		}
 		// Validate the updated config (catches invalid server_id, sip_listen, etc.)
+		s.deps.Config.GB28181 = merged
 		if err := config.Validate(s.deps.Config); err != nil {
+			s.deps.Config.GB28181 = prev
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		// The SIP server + RTP port pool are built and bound at boot —
-		// section changes apply on the next start.
-		gbChanged = true
+		// Hot-rebuild the SIP server + RTP port pool when wired (rebind drops
+		// active GB28181 dialogs and devices re-REGISTER automatically, while
+		// non-GB cameras keep recording uninterrupted). Roll back on failure.
+		if s.deps.OnGB28181Changed != nil {
+			if err := s.deps.OnGB28181Changed(); err != nil {
+				s.deps.Config.GB28181 = prev
+				if rberr := s.deps.OnGB28181Changed(); rberr != nil {
+					logger.Error("gb28181 rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "gb28181 apply failed: "+err.Error())
+				return
+			}
+		} else {
+			gbChanged = true
+		}
 	}
 
 	// Doorbell ingress (#971). The SIP listener and the popup talk bridge
@@ -743,7 +784,6 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// validate with the SAME rules the startup load enforces
 	// (config.Validate), rolling the section back on failure (#867
 	// discipline).
-	doorbellChanged := false
 	if body.Doorbell != nil {
 		merged := s.deps.Config.Doorbell
 		db := body.Doorbell
@@ -826,11 +866,24 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		doorbellChanged = true
+		// Hot lifecycle: stop → rebuild → start (or plain stop when
+		// disabled). On apply failure roll the section back and rebuild the
+		// previous server.
+		if s.deps.OnDoorbellChanged != nil {
+			if err := s.deps.OnDoorbellChanged(); err != nil {
+				s.deps.Config.Doorbell = prev
+				if rberr := s.deps.OnDoorbellChanged(); rberr != nil {
+					logger.Error("doorbell rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "doorbell apply failed: "+err.Error())
+				return
+			}
+		} else {
+			restartFlagged = true
+		}
 	}
 
 	// DLNA media server (#970) — same next-start semantics as doorbell.
-	dlnaChanged := false
 	if body.DLNA != nil {
 		merged := s.deps.Config.DLNA
 		if body.DLNA.Enabled != nil {
@@ -852,12 +905,23 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		dlnaChanged = true
+		// Hot lifecycle, same shape as doorbell/notifications.
+		if s.deps.OnDLNAChanged != nil {
+			if err := s.deps.OnDLNAChanged(); err != nil {
+				s.deps.Config.DLNA = prev
+				if rberr := s.deps.OnDLNAChanged(); rberr != nil {
+					logger.Error("dlna rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "dlna apply failed: "+err.Error())
+				return
+			}
+		} else {
+			restartFlagged = true
+		}
 	}
 
 	// Outbound alert forwarding (notifications) — same next-start semantics
 	// as doorbell/DLNA: the dispatcher and its sinks are constructed at boot.
-	notificationsChanged := false
 	if body.Notifications != nil {
 		merged := s.deps.Config.Notifications
 		if body.Notifications.Enabled != nil {
@@ -903,7 +967,20 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		notificationsChanged = true
+		// Hot-rebuild the dispatcher from the mutated config; on failure roll
+		// the section back and rebuild the previous instance.
+		if s.deps.OnNotificationsChanged != nil {
+			if err := s.deps.OnNotificationsChanged(); err != nil {
+				s.deps.Config.Notifications = prev
+				if rberr := s.deps.OnNotificationsChanged(); rberr != nil {
+					logger.Error("notifications rollback failed", "error", rberr)
+				}
+				WriteError(w, http.StatusInternalServerError, "notifications apply failed: "+err.Error())
+				return
+			}
+		} else {
+			restartFlagged = true
+		}
 	}
 
 	// Persist config to disk
@@ -914,14 +991,13 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// Hot listen rebind scheduled and nothing else needs a restart — report
 	// the applying semantics (the swap lands right after this response).
 	if hotListenAddr != "" && !listenChanged &&
-		!(remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
-			gbChanged || webdavChanged) {
+		!(remoteOffloadChanged || restartFlagged || gbChanged || webdavChanged) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status": "applying", "listen": hotListenAddr, "restart_required": false,
 		})
 		return
 	}
-	if remoteOffloadChanged || doorbellChanged || dlnaChanged || notificationsChanged ||
+	if remoteOffloadChanged || restartFlagged ||
 		gbChanged || webdavChanged || listenChanged {
 		// These sections apply on the next start: their services/components
 		// are constructed and bound at boot (remote offload, doorbell, DLNA,

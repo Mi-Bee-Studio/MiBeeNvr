@@ -103,7 +103,8 @@ type viewerConn struct {
 type Manager struct {
 	mu           sync.RWMutex
 	streams      map[string]*streamEntry
-	maxViewers   int
+	maxViewers   atomic.Int64
+	enabled      atomic.Bool
 	writeBufSize int
 	metrics      *metrics.Metrics
 }
@@ -115,7 +116,7 @@ type Option func(*Manager)
 func WithMaxViewers(n int) Option {
 	return func(m *Manager) {
 		if n > 0 {
-			m.maxViewers = n
+			m.maxViewers.Store(int64(n))
 		}
 	}
 }
@@ -140,13 +141,38 @@ func WithMetrics(m *metrics.Metrics) Option {
 func NewManager(opts ...Option) *Manager {
 	m := &Manager{
 		streams:      make(map[string]*streamEntry),
-		maxViewers:   defaultMaxViewers,
 		writeBufSize: defaultWriteBufSize,
 	}
+	m.maxViewers.Store(defaultMaxViewers)
+	m.enabled.Store(true)
 	for _, opt := range opts {
 		opt(m)
 	}
 	return m
+}
+
+// SetEnabled hot-toggles FLV serving (settings PUT hook). Existing viewers
+// keep draining until disconnect; new requests and protocol discovery read
+// the gate immediately.
+func (m *Manager) SetEnabled(on bool) {
+	m.enabled.Store(on)
+}
+
+// IsEnabled reports whether FLV streaming is currently enabled.
+func (m *Manager) IsEnabled() bool {
+	return m.enabled.Load()
+}
+
+// SetMaxViewers hot-updates the concurrent viewer cap per stream.
+func (m *Manager) SetMaxViewers(n int) {
+	if n > 0 {
+		m.maxViewers.Store(int64(n))
+	}
+}
+
+// MaxViewers returns the active concurrent viewer cap per stream.
+func (m *Manager) MaxViewers() int {
+	return int(m.maxViewers.Load())
 }
 
 // RegisterStream registers a camera stream for FLV output.
@@ -612,7 +638,7 @@ func (m *Manager) ServeFLV(camID string, w http.ResponseWriter, r *http.Request)
 	// Register the viewer (holds its slot) and snapshot the GOP cache under
 	// the lock — everything below is lock-free.
 	entry.viewerMu.Lock()
-	if len(entry.viewers) >= m.maxViewers {
+	if len(entry.viewers) >= int(m.maxViewers.Load()) {
 		entry.viewerMu.Unlock()
 		return ErrMaxViewers
 	}

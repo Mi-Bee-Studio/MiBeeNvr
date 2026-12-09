@@ -306,6 +306,52 @@ func TestIdleEviction(t *testing.T) {
 	require.ErrorIs(t, err, ErrSessionNotFound)
 }
 
+// TestSetMaxPeersLive verifies that the per-camera viewer cap can be raised
+// while sessions are running: the Settings PUT applies max_viewers through
+// this setter instead of requiring a restart.
+func TestSetMaxPeersLive(t *testing.T) {
+	mgr := NewManager(WithMaxPeers(1))
+	defer mgr.StopAll()
+
+	c1 := newTestClient(t, false)
+	defer c1.close()
+	offer1 := createOfferSDP(t, c1.pc)
+	_, sid1 := connectWHEP(t, mgr, "test-cam", c1.pc, offer1)
+	require.NotEmpty(t, sid1)
+
+	c2 := newTestClient(t, false)
+	defer c2.close()
+	offer2 := createOfferSDP(t, c2.pc)
+	_, _, err := mgr.CreateWHEPSession("test-cam", offer2)
+	require.ErrorIs(t, err, ErrMaxPeersReached)
+
+	mgr.SetMaxPeers(2)
+	require.Equal(t, 2, mgr.MaxPeers())
+	connectWHEP(t, mgr, "test-cam", c2.pc, offer2)
+	require.Equal(t, 2, mgr.activePeerCount("test-cam"))
+}
+
+// TestSetIdleTimeoutLive verifies that a shortened idle timeout evicts an
+// already-running session: the watchdog must read the live value instead of
+// the timeout captured when the session started.
+func TestSetIdleTimeoutLive(t *testing.T) {
+	mgr := NewManager(WithIdleTimeout(time.Hour))
+	defer mgr.StopAll()
+
+	client := newTestClient(t, false)
+	defer client.close()
+	offer := createOfferSDP(t, client.pc)
+	_, sid := connectWHEP(t, mgr, "test-cam", client.pc, offer)
+	require.NotEmpty(t, sid)
+	require.Equal(t, 1, mgr.activePeerCount("test-cam"))
+
+	mgr.SetIdleTimeout(300 * time.Millisecond)
+	require.Equal(t, 300*time.Millisecond, mgr.IdleTimeout())
+	require.Eventually(t, func() bool {
+		return mgr.activePeerCount("test-cam") == 0
+	}, 3*time.Second, 100*time.Millisecond, "peer should be evicted under the live idle timeout")
+}
+
 // TestSDPAudioRejection verifies that the SDP answer rejects audio m-lines
 // by setting the port to 0.
 func TestSDPAudioRejection(t *testing.T) {

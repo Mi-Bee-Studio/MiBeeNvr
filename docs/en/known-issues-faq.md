@@ -45,6 +45,12 @@ Currently covering: **v0.16 (v0.16.0 – v0.16.2, latest) · v0.15 (v0.15.0) · 
 - **Affected**: all versions (a GB/T 28181 quirk; older versions are equally affected). Camera timestamps differ from the NVR by tens of seconds and recordings land off-position on the timeline.
 - **Explanation & workaround**: the GB standard has no platform-to-device time-sync channel — configure NTP **on the camera** (available in the web admin of Hikvision and similar devices). Since v0.16.2 the settings page shows each camera's clock offset, making it easy to spot which one drifts.
 
+### Switching a Xiaomi camera to H.264
+
+- **Affected**: all versions (Xiaomi cameras). The NVR has no codec-switch control — the codec is decided by the camera's firmware; the NVR probes it automatically and displays/records exactly what the camera sends.
+- **Explanation & how-to**: switch it in the **Mi Home app**: camera → top-right Settings → Picture quality / encoding format → choose H.264 (the menu name varies slightly between firmware versions). The NVR picks up the new codec automatically; no NVR-side change is needed. Note that at 4K, H.264 bitrate and storage use are roughly double those of H.265.
+- **If you don't want to touch the camera**: watching live in a browser needs no switch — the web UI ships an H.265 software decoder and picks playback protocols automatically; to feed H.264-only downstream devices, edit the camera → push targets → set the transcode policy to "Auto" (transcodes to H.264 in real time on push); to play existing recordings on legacy devices, use Settings → Transcoding to convert them in the background.
+
 
 ### Daily timelapse spans 08:00 → next-day 08:00 instead of a full day
 

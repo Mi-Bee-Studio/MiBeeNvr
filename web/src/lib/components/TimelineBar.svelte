@@ -13,7 +13,7 @@
    *   - Hit a gap (no recording) → snap to nearest segment edge + warn
    */
   import { getRecordingsTimeline, type Recording, type RecordingTimelineSegment } from '$lib/api';
-  import { listAIEvents, type AIEvent } from '$lib/api/ai-events';
+  import { listAIEvents, aiEventDurationSec, type AIEvent } from '$lib/api/ai-events';
   import { t } from '$lib/i18n';
   import { formatDate, parseServerDate } from '$lib/format';
   import { findSegmentAt, formatLength as formatLengthUtil, type TimelineSegment } from '$lib/timeline-utils';
@@ -533,10 +533,25 @@
             {#each aiEvents as evt}
               {@const evtMs = parseServerDate(evt.created_at).getTime()}
               {@const evtColor = eventColor(evt)}
+              {@const evtDur = aiEventDurationSec(evt)}
+              {#if evtDur !== null}
+                <!-- Duration event (v47): translucent band from start to end,
+                     clamped to the visible window; the start marker below
+                     stays the precise anchor. -->
+                {@const l = Math.max(0, msToPct(evtMs))}
+                {@const r = Math.min(100, msToPct(evtMs + evtDur * 1000))}
+                {#if r > l}
+                  <div
+                    class="timeline-event-range"
+                    style="left: {l}%; width: {Math.max(0.2, r - l)}%; background-color: {evtColor};"
+                    title="{evt.class_name || evt.event_type} · {formatDate(evt.created_at)} · {formatLength(evtDur)}"
+                  ></div>
+                {/if}
+              {/if}
               <div
                 class="timeline-event-marker"
                 style="left: {msToPct(evtMs)}%; background-color: {evtColor};"
-                title="{evt.class_name || evt.event_type} · {evt.severity} · {Math.round(evt.confidence * 100)}% · {formatDate(evt.created_at)}"
+                title="{evt.class_name || evt.event_type} · {evt.severity} · {Math.round(evt.confidence * 100)}% · {formatDate(evt.created_at)}{evtDur !== null ? ' · ' + formatLength(evtDur) : ''}"
               ></div>
             {/each}
           {/if}
@@ -739,6 +754,15 @@
     pointer-events: auto;
     cursor: help;
     transition: opacity 0.15s;
+  }
+  .timeline-event-range {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    opacity: 0.3;
+    z-index: 7;
+    pointer-events: auto;
+    cursor: help;
   }
   .timeline-event-marker:hover {
     opacity: 1;

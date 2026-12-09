@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ai"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/audit"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
@@ -65,6 +67,41 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	// periodicMergeManagers map is write-once at startup, so reading it here
 	// is race-free. GB28181 components keep their startup timezone (out of
 	// scope for this hook).
+	if deps.onNotificationsChanged != nil {
+		handler.SetOnNotificationsChanged(deps.onNotificationsChanged)
+	}
+	if deps.onDLNAChanged != nil {
+		handler.SetOnDLNAChanged(deps.onDLNAChanged)
+	}
+	if deps.onDoorbellChanged != nil {
+		handler.SetOnDoorbellChanged(deps.onDoorbellChanged)
+	}
+	if deps.onRTMPChanged != nil {
+		handler.SetOnRTMPChanged(deps.onRTMPChanged)
+	}
+	if deps.onSRTChanged != nil {
+		handler.SetOnSRTChanged(deps.onSRTChanged)
+	}
+	if deps.onRTSPOutputChanged != nil {
+		handler.SetOnRTSPOutputChanged(deps.onRTSPOutputChanged)
+	}
+	if deps.onTranscodingChanged != nil {
+		handler.SetOnTranscodingChanged(deps.onTranscodingChanged)
+	}
+	if deps.onRemoteOffloadChanged != nil {
+		handler.SetOnRemoteOffloadChanged(deps.onRemoteOffloadChanged)
+	}
+	// Auto-discover is ALWAYS constructed (default OFF) so the settings PUT can
+	// start/stop it live. It is registered as a service later in registerServices;
+	// the hook must be set on the handler BEFORE the router is built (systemapi
+	// snapshots the Deps at route registration).
+	adSvc := autodiscover.New(&cfg.AutoDiscover, camMgr, deps.db, deps.eventBus)
+	if deps.credProbeSvc != nil {
+		adSvc.SetCredentialProber(deps.credProbeSvc)
+	}
+	deps.autoDiscoverSvc = adSvc
+	deps.onAutoDiscoverChanged = func() error { return adSvc.Reconfigure() }
+	handler.SetOnAutoDiscoverChanged(deps.onAutoDiscoverChanged)
 	handler.SetOnTimezoneChanged(func(loc *time.Location) {
 		if deps.mergeScheduler != nil {
 			deps.mergeScheduler.SetLocation(loc)
@@ -76,6 +113,18 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		}
 		if camMgr != nil {
 			camMgr.SetTimezone(loc)
+		}
+		deps.gbMu.Lock()
+		deps.appLoc = loc
+		gbSrv := deps.gb28181Server
+		gbCascade := deps.gb28181Cascade
+		deps.gbMu.Unlock()
+		handler.SetGB28181Timezone(loc)
+		if gbSrv != nil {
+			gbSrv.SetGBTimezone(loc)
+		}
+		if gbCascade != nil {
+			gbCascade.SetGBTimezone(loc)
 		}
 	})
 	// Share clips (#1218): files live next to the database, 24h TTL.
@@ -176,64 +225,27 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	// opt-in delete_recordings_after_merge mechanism as the scheduled path.
 	handler.SetTimelapseSourceDeleter(tlSourceDeleter)
 	handler.SetRelayManager(relayMgr)
-	// Wire GB28181 PTZ controller (sends DeviceControl via the SIP server) when
-	// the GB28181 platform server is enabled.
-	var gbPTZController *platform.PTZController
-	if deps.gb28181Server != nil {
-		gbPTZController = platform.NewPTZController(deps.gb28181DevMgr, deps.gb28181Server)
-		handler.SetGB28181PTZ(gbPTZController)
-		// GB/T 28181-2022 on-demand snapshot + manual record (#708): the
-		// DeviceControl sender (snapshot/record handlers) and the session
-		// registry backing the public upload endpoint. Frames persist under
-		// the storage root like any snapshot and publish camera.snapshot.
-		handler.SetGB28181Commander(gbPTZController)
-		gbSnapMgr := gb28181.NewSnapshotSessionManager(
+	// Wire GB28181 runtime (shared between boot and settings PUT hot-rebuild).
+	wireGB28181Runtime := func(devMgr *platform.DeviceManager, sessMgr *platform.SessionManager, srv *gbsip.Server, uplinks *gb28181.TalkUplinkRegistry, evBus *gbsip.EventBus, loc *time.Location) (*platform.PTZController, *gb28181.SnapshotSessionManager) {
+		ptz := platform.NewPTZController(devMgr, srv)
+		snapMgr := gb28181.NewSnapshotSessionManager(
 			&snapshot.Persistor{Root: store.RootDir()},
 			30*time.Second,
 			gb28181.WithSnapshotPublisher(func(topic string, data any) {
 				deps.eventBus.Publish(context.Background(), topic, data)
 			}),
 		)
-		gbSnapMgr.Start()
+		snapMgr.Start()
 		// #708 loop closure: the device's UploadSnapShotFinished notify
 		// (gb28181-go PR #54) closes snapshot sessions on completion instead
 		// of timing out after the 30s TTL.
-		gbSnapMgr.SubscribeFinished(gbLibEvents)
-		handler.SetGB28181SnapshotManager(gbSnapMgr)
-		handler.SetGB28181Catalog(platform.NewCatalogController(deps.gb28181DevMgr, deps.gb28181Server))
-		handler.SetGB28181Inviter(deps.gb28181Server)
-		handler.SetGB28181ByeSender(deps.gb28181Server)
-		handler.SetGB28181DeviceMedia(gb28181.ServerAdapter{Server: deps.gb28181Server, Uplinks: deps.talkUplinks})
-		handler.SetGB28181Timezone(appLoc)
-		// Auto-create cameras when GB28181 devices register, matching ONVIF auto-add.
-		deps.gb28181Server.SetCameraEnroller(camMgr)
-		// Dual-spectrum auto-labeling: a catalog channel marked thermal
-		// (PhotoelectricImagingType=2, GB/T 28181-2022 — gb28181-go v0.15.1
-		// carries the marking on platform.Channel) enrolls with
-		// imaging_type=thermal (+ the AI-push skip default policy).
-		camMgr.SetGB28181ChannelImagingProbe(camera.NewGBChannelImagingProbe(deps.gb28181DevMgr))
-		// Auto-INVITE when GB28181 recorders start (pull media on camera creation).
-		camMgr.SetGB28181Inviter(deps.gb28181Server)
-		camMgr.SetGB28181SessionEnder(deps.gb28181Server)
-		// GB sub-channel pull sessions (#560): the SIP server structurally
-		// implements substream.GBPuller (EnsureSubChannelRegistered +
-		// InviteSubChannel).
-		if subs := camMgr.SubStreams(); subs != nil {
-			subs.SetGBPuller(deps.gb28181Server)
-		}
-		// Naive GB device-clock timestamps follow the app timezone — hosts in
-		// a different zone than the devices (UTC container, CST cameras) would
-		// otherwise skew every record window by the TZ offset.
-		deps.gb28181Server.SetGBTimezone(appLoc)
-		// Emission watchdog (gb28181-go #144): recycle sessions whose RTP
-		// keeps arriving while the demuxer produces nothing, then re-invite
-		// immediately — recovery bounded by the stall window, not the
-		// device's REGISTER expires. Configured via gb28181.stall_watchdog.
-		armGB28181StallWatchdog(deps)
-		// GB session observability: /api/streams gains a gb28181 section.
-		if deps.gb28181SessionMgr != nil {
-			sm := deps.gb28181SessionMgr
-			handler.SetGB28181Sessions(func() ([]api.GB28181SessionStatus, int64) {
+		snapMgr.SubscribeFinished(evBus)
+		catalog := platform.NewCatalogController(devMgr, srv)
+		media := gb28181.ServerAdapter{Server: srv, Uplinks: uplinks}
+		var sessionsFn func() ([]api.GB28181SessionStatus, int64)
+		if sessMgr != nil {
+			sm := sessMgr
+			sessionsFn = func() ([]api.GB28181SessionStatus, int64) {
 				sts := sm.Statuses()
 				out := make([]api.GB28181SessionStatus, 0, len(sts))
 				for _, st := range sts {
@@ -247,9 +259,110 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 					})
 				}
 				return out, sm.StallRecycles()
-			})
+			}
 		}
+		handler.SetGB28181Runtime(api.GB28181Runtime{
+			DeviceMgr:  devMgr,
+			SessionMgr: sessMgr,
+			SnapMgr:    snapMgr,
+			PTZ:        ptz,
+			Catalog:    catalog,
+			Inviter:    srv,
+			Bye:        srv,
+			Commander:  ptz,
+			Media:      media,
+			Sessions:   sessionsFn,
+		})
+		handler.SetGB28181Timezone(loc)
+		// Auto-create cameras when GB28181 devices register, matching ONVIF auto-add.
+		srv.SetCameraEnroller(camMgr)
+		// Dual-spectrum auto-labeling (PhotoelectricImagingType=2, GB/T 28181-2022).
+		camMgr.SetGB28181ChannelImagingProbe(camera.NewGBChannelImagingProbe(devMgr))
+		// Auto-INVITE when GB28181 recorders start (pull media on camera creation).
+		camMgr.SetGB28181Inviter(srv)
+		camMgr.SetGB28181SessionEnder(srv)
+		// GB sub-channel pull sessions (#560).
+		if subs := camMgr.SubStreams(); subs != nil {
+			subs.SetGBPuller(srv)
+		}
+		srv.SetGBTimezone(loc)
+		// Emission watchdog (gb28181-go #144).
+		armGB28181StallWatchdog(deps)
+		return ptz, snapMgr
 	}
+
+	// Wire GB28181 PTZ controller (sends DeviceControl via the SIP server) when
+	// the GB28181 platform server is enabled.
+	if deps.gb28181Server != nil {
+		ptz, snapMgr := wireGB28181Runtime(deps.gb28181DevMgr, deps.gb28181SessionMgr, deps.gb28181Server, deps.talkUplinks, gbLibEvents, appLoc)
+		deps.gbPTZ = ptz
+		deps.gbSnapMgr = snapMgr
+	}
+
+	// Hot-rebuild hook for PUT /api/settings gb28181: validates and builds the
+	// new SIP stack before tearing down the active one, stops old dialogs cleanly
+	// (BYE → Stop → StopAll), re-wires all consumers, and starts on a hook-owned
+	// context. Non-GB cameras keep recording uninterrupted.
+	deps.onGB28181Changed = func() error {
+		deps.gbMu.Lock()
+		defer deps.gbMu.Unlock()
+
+		var (
+			newDevMgr  *platform.DeviceManager
+			newSessMgr *platform.SessionManager
+			newSrv     *gbsip.Server
+			newUplinks *gb28181.TalkUplinkRegistry
+			newEvBus   *gbsip.EventBus
+			err        error
+		)
+		if cfg.GB28181.Enabled {
+			newDevMgr, newSessMgr, newSrv, newUplinks, newEvBus, err = buildGB28181Stack(deps)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Tear down the running GB28181 stack (releases SIP port + RTP pool
+		// before starting the rebuilt instance on the same or new address).
+		stopGB28181Locked(deps)
+
+		if !cfg.GB28181.Enabled {
+			handler.SetGB28181Runtime(api.GB28181Runtime{})
+			camMgr.SetGB28181ChannelImagingProbe(nil)
+			camMgr.SetGB28181Inviter(nil)
+			camMgr.SetGB28181SessionEnder(nil)
+			if subs := camMgr.SubStreams(); subs != nil {
+				subs.SetGBPuller(nil)
+			}
+			slog.Info("GB28181 SIP server disabled (hot)")
+			return nil
+		}
+
+		deps.gb28181DevMgr = newDevMgr
+		deps.gb28181SessionMgr = newSessMgr
+		deps.gb28181Server = newSrv
+		deps.talkUplinks = newUplinks
+		ptz, snapMgr := wireGB28181Runtime(newDevMgr, newSessMgr, newSrv, newUplinks, newEvBus, deps.appLoc)
+		deps.gbPTZ = ptz
+		deps.gbSnapMgr = snapMgr
+
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.gbCancel = cancel
+		if err := newSrv.Start(ctx); err != nil {
+			stopGB28181Locked(deps)
+			handler.SetGB28181Runtime(api.GB28181Runtime{})
+			camMgr.SetGB28181ChannelImagingProbe(nil)
+			camMgr.SetGB28181Inviter(nil)
+			camMgr.SetGB28181SessionEnder(nil)
+			if subs := camMgr.SubStreams(); subs != nil {
+				subs.SetGBPuller(nil)
+			}
+			return err
+		}
+		slog.Info("GB28181 SIP server rebuilt (hot)", "sip_listen", cfg.GB28181.SIPListen)
+		return nil
+	}
+	handler.SetOnGB28181Changed(deps.onGB28181Changed)
 	// SIP doorbell API seam (#971): calls list / answer / reject / talk WS.
 	if deps.doorbellServer != nil {
 		handler.SetDoorbellService(api.NewDoorbellAdapter(deps.doorbellServer, store))
@@ -268,9 +381,14 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.gb28181Cascade != nil {
 		handler.SetGB28181Cascade(deps.gb28181Cascade)
 		deps.gb28181Cascade.SetGBTimezone(appLoc)
-		var gbSend func(channelID, direction string, speed byte) error
-		if gbPTZController != nil {
-			gbSend = gbPTZController.SendPTZ
+		gbSend := func(channelID, direction string, speed byte) error {
+			deps.gbMu.Lock()
+			ptz := deps.gbPTZ
+			deps.gbMu.Unlock()
+			if ptz == nil {
+				return fmt.Errorf("gb28181 PTZ controller not active")
+			}
+			return ptz.SendPTZ(channelID, direction, speed)
 		}
 		deps.gb28181Cascade.SetPTZForwarder(func(cameraID, direction string, speed byte) error {
 			return camera.ForwardPTZ(context.Background(), camMgr, gbSend, cameraID, direction, speed)
@@ -287,7 +405,7 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		reg.Register(&api.WebRTCStreamHandler{})
 	}
 	if flvMgr != nil {
-		reg.Register(&api.FLVStreamHandler{})
+		reg.Register(&api.FLVStreamHandler{Mgr: flvMgr})
 	}
 	// WebSocket stream handler is always available
 	reg.Register(&api.WSStreamHandler{})
@@ -305,13 +423,18 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 		handler.SetDownloader(transcoding.NewDownloader(cfg.Storage.RootDir, nil))
 	}
 
-	// WebDAV
-	var davHandler http.Handler
-	if cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled {
-		davSrv := webdav.NewServer(store, cfg.WebDAV.PathPrefix, authMW, db, cfg.WebDAV.ReadWrite)
-		deps.webdavSrv = davSrv
-		davHandler = davSrv.Handler()
-	}
+	// WebDAV: always constructed and mounted — the enabled gate lives inside
+	// the handler (SetEnabled, settings PUT hook) so toggling applies without
+	// a restart. Disabled answers 404, matching an unmounted route.
+	davSrv := webdav.NewServer(store, cfg.WebDAV.PathPrefix, authMW, db, cfg.WebDAV.ReadWrite)
+	davSrv.SetEnabled(cfg.WebDAV.Enabled != nil && *cfg.WebDAV.Enabled)
+	deps.webdavSrv = davSrv
+	davHandler := davSrv.Handler()
+	// Settings hot-reload hooks read these through systemapi's Deps snapshot,
+	// which is taken when the router is built below (buildRouter) — wire them
+	// BEFORE that or the PUT falls back to restart_required / a silent no-op.
+	handler.SetCleanupManager(deps.cleanupMgr)
+	handler.SetWebDAVServer(davSrv)
 
 	// Upload handler
 	uploadHandler := upload.NewHandler(store, db, 100<<20) // 100MB max
@@ -325,7 +448,7 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	chi.RegisterMethod("MOVE")
 
 	// ---- Build HTTP router ----
-	r, err := buildRouter(cfg, authMW, handler, m, davHandler, uploadHandler, apiKeyStore)
+	r, err := buildRouter(cfg, authMW, handler, m, davSrv, davHandler, uploadHandler, apiKeyStore)
 	if err != nil {
 		return err
 	}

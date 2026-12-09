@@ -35,7 +35,7 @@ Web 界面在 `http://<IP>:9090` 下能完整使用（录像、回放、HLS / FL
 
 浏览器早已忽略 `CN`，只看 `subjectAltName`（SAN）。**必须把访问用的 IP 和主机名都写进 SAN**，否则换一种访问方式就报 `ERR_CERT_COMMON_NAME_INVALID`。
 
-**v0.15 起可一键完成**：设置 → 常规 →「HTTPS（自签证书）」→「生成并启用」。系统自动收集本机所有网卡 IP、`localhost`、`127.0.0.1`、`::1` 写入 SAN，签发 ECDSA P-256、有效期 825 天的证书到数据目录 `tls/`，并把 `server.tls_listen` 设为 `:9443`；重启后生效。点「下载证书」得到 `mibee-nvr-ca.crt`，按 §9 安装为受信任根证书。证书已存在时不会静默覆盖，需显式点「重新生成证书」。
+**v0.15 起可一键完成**：设置 → 常规 →「HTTPS（自签证书）」→「生成并启用」。系统自动收集本机所有网卡 IP、`localhost`、`127.0.0.1`、`::1` 写入 SAN，签发 ECDSA P-256、有效期 825 天的证书到数据目录 `tls/`，把 `server.tls_listen` 设为 `:9443` 并**即时启动/重载 HTTPS 监听（无需重启）**。点「下载证书」得到 `mibee-nvr-ca.crt`，按 §9 安装为受信任根证书。证书已存在时不会静默覆盖，需显式点「重新生成证书」。
 
 下面的 openssl 步骤适用于旧版本或需要自定义 CN/SAN 的场景。
 
@@ -108,12 +108,7 @@ server:
 要点：
 
 - **必须用 `fullchain.pem`**（叶子 + 中间证书）。只给叶子证书时，桌面浏览器常会自动补链而正常，Android / iOS / 部分播放器则会报「证书链不完整」。
-- 证书**不热加载**：`certbot renew` 成功后需要 `systemctl restart mibee-nvr`。可以挂一个 deploy hook：
-  ```sh
-  # /etc/letsencrypt/renewal-hooks/deploy/mibee-nvr.sh
-  #!/bin/sh
-  systemctl restart mibee-nvr
-  ```
+- **证书按握手热加载**：每次新建 TLS 握手都会实时从磁盘读取 `cert_file` / `key_file`，因此 `certbot renew` 原地更新证书后**无需重启**即可生效（已有连接保持不断，新连接立即拿到新证书）。
 - 内网 PKI（mkcert / step-ca / 企业 CA）更省事：签一张含内网域名的证书，客户端装根证书后无警告，也不用处理 ACME。
 - 还需要保留 `:9090` 给只支持 HTTP 的脚本或 ffmpeg？可以，但请把 HTTP 监听绑到回环，或只在内网防火墙上放行 9443。
 

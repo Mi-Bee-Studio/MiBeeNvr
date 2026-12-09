@@ -39,7 +39,9 @@ func TestSettings_NotificationsRoundTrip(t *testing.T) {
 			]
 		}}`)), "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	require.Contains(t, rr.Body.String(), `"restart_required":true`)
+	// Notifications rebuild hot (batch C2a) — the dispatcher restarts in
+	// place, no service restart required.
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
 
 	require.True(t, cfg.Notifications.Enabled)
 	require.Equal(t, "http://10.0.0.5:9090", cfg.Notifications.BaseURL)

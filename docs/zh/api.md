@@ -48,12 +48,32 @@ curl -H "Authorization: Bearer mbv_xxx" http://localhost:9090/api/recordings
 | 实时流 | `GET /api/cameras/{id}/stream.flv`、HLS / WebRTC / MJPEG 端点 | 拉流（FLV 需 BasicAuth） |
 | 录像 | `GET /api/recordings` | 列表 / 筛选 / 分页 |
 | 回放 | `GET /api/cameras/{id}/playback/playlist.m3u8` | 按录像回放 |
-| AI 事件 | `POST /api/ai/events`、`GET /api/ai/events`、`GET /api/ai/events/{id}`、`GET /api/ai/events/{id}/snapshot` | 外部 AI 后端写入（Bearer）与查询统计；事件快照图片 |
+| AI 事件 | `POST /api/ai/events`、`POST /api/ai/events/{id}/end`、`GET /api/ai/events`、`GET /api/ai/events/{id}`、`GET /api/ai/events/{id}/snapshot` | 外部 AI 后端写入（Bearer）与查询统计；事件快照图片 |
 | 触发 | `POST /api/trigger/webhook/{camera_id}` | HMAC 签名 webhook 触发录像 / 停止 / 抓拍（完整文档见 [Webhook 集成](webhook-integration.md)） |
 | 设置 | `GET/PUT /api/settings`、`POST /api/settings/api-keys` | 运行配置与密钥 |
 | 存储 | `GET /api/storage`、`GET/POST/DELETE /api/storage/candidates`、`POST /api/storage/migrate` | 存储统计、候选卷管理、批量迁移（[存储管理](storage-management.md)） |
 | GB28181 | `/api/gb28181/*` | 设备 / 通道 / PTZ / 回放 |
 | 系统 | `GET /api/version`、`GET /api/capabilities`、`GET /api/stats` | 版本 / 能力 / 统计 |
+
+## 持续型 AI 事件
+
+AI 事件默认是一个时间点（`created_at` = 服务端收到的时间）。写入方如果知道事件持续了多久，可以记录成一段：
+
+```bash
+# 检测开始时创建事件（started_at 可选，默认当前时间）
+curl -X POST -H "Authorization: Bearer mbv_…" -H "Content-Type: application/json" \
+  -d '{"camera_id":"cam-1","event_type":"motion","started_at":"2026-12-08T10:00:01+08:00"}' \
+  "http://localhost:9090/api/ai/events"            # → {"id":7142,"status":"stored"}
+
+# 检测结束时关闭事件（请求体可选，ended_at 默认当前时间）
+curl -X POST -H "Authorization: Bearer mbv_…" -d '{"ended_at":"2026-12-08T10:00:46+08:00"}' \
+  "http://localhost:9090/api/ai/events/7142/end"
+```
+
+- `started_at` / `ended_at` 为 RFC3339；`started_at` 存为 `created_at`（统一转 UTC，毫秒精度）
+- 也可以一次提交完整事件（同时带 `started_at` 和 `ended_at`）；只有 `ended_at` 没有 `started_at`、或结束早于开始，返回 400
+- 重复调用 `/end` 会覆盖结束时间，可用于延长进行中的事件；与创建一样需要 API Key
+- 查询结果带 `ended_at`（时间点事件不返回该字段）；录像时间轴把持续型事件画成从开始到结束的半透明区间
 
 ## AI 事件快照
 

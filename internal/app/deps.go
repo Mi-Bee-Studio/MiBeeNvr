@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -97,7 +98,10 @@ type appDeps struct {
 	// Merge / transcode / timelapse
 	mergeMgr              *merge.MergeManager
 	recordRollingMergeMgr *merge.RollingMergeCoordinator // quasi-real-time merge (registered as "rolling-merge" service)
+	transcodeMu           sync.Mutex
 	transcodeMgr          *transcoding.TranscodeManager
+	transcodeCancel       context.CancelFunc
+	onTranscodingChanged  func() error
 	rollingMergeMgr       *timelapse.RollingMergeManager // timelapse rolling merge (wired to API handler)
 	mergeScheduler        *timelapse.MergeScheduler
 	periodicMergeManagers map[string]*timelapse.PeriodicMergeManager // per-camera (nil Timelapse = absent); asserted by wiring tests
@@ -129,25 +133,60 @@ type appDeps struct {
 	wsMgr     *wsstream.Manager
 
 	// Ingest listeners (optional)
-	mqttClient     *mqtt.Client
-	mqttStatusPub  *mqtt.StatusPublisher
-	notifySvc      *notify.Service  // outbound alert webhook dispatcher (optional)
-	snapRunner     *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
-	ftpServer      *ftp.Server
-	dlnaServer     *dlna.Server
-	doorbellServer *doorbell.Server
+	mqttClient    *mqtt.Client
+	mqttStatusPub *mqtt.StatusPublisher
+	notifySvc     *notify.Service // outbound alert webhook dispatcher (optional)
+	// notifyCancel cancels a HOT-restarted dispatcher's context (settings
+	// PUT hook rebuilds it outside the boot registry).
+	notifyCancel context.CancelFunc
+	// dlnaCancel / doorbellCancel — same hot-restart context ownership for
+	// the DLNA and doorbell servers.
+	dlnaCancel     context.CancelFunc
+	doorbellCancel context.CancelFunc
+	// rtmpCancel / rtspOutCancel — hot-restart contexts for the RTMP and
+	// RTSP-output listeners (SRT starts without a context).
+	rtmpCancel    context.CancelFunc
+	rtspOutCancel context.CancelFunc
+	// onNotificationsChanged re-runs the dispatcher lifecycle after a
+	// settings PUT mutated cfg.Notifications (stop old → rebuild → start).
+	// Wired in builders_maintenance; nil = the PUT flags a restart.
+	onNotificationsChanged func() error
+	// onDLNAChanged / onDoorbellChanged — same lifecycle hooks for the DLNA
+	// media server and the SIP doorbell ingress.
+	onDLNAChanged     func() error
+	onDoorbellChanged func() error
+	// onRTMPChanged / onSRTChanged / onRTSPOutputChanged — listener lifecycle
+	// hooks for the ingest/egress listeners. A port rebind drops in-flight
+	// publisher/puller connections (clients auto-retry).
+	onRTMPChanged       func() error
+	onSRTChanged        func() error
+	onRTSPOutputChanged func() error
+	snapRunner          *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
+	ftpServer           *ftp.Server
+	dlnaServer          *dlna.Server
+	doorbellServer      *doorbell.Server
 	// onboarding is the zero-touch camera onboarding manager (#1120); nil
 	// unless camera_onboarding.enabled.
-	onboarding        *onboarding.Manager
-	rtmpServer        *rtmp.Server
-	srtListener       *srt.Listener
-	whipServer        *whip.Server
-	rtspServer        *rtsp.Server
-	gb28181Server     *gbsip.Server
-	talkUplinks       *gb28181.TalkUplinkRegistry
-	gb28181Cascade    *gbcascade.Service
-	gb28181DevMgr     *platform.DeviceManager
-	gb28181SessionMgr *platform.SessionManager
+	onboarding *onboarding.Manager
+	// autoDiscoverSvc is ALWAYS constructed so the settings PUT can toggle
+	// discovery live; onAutoDiscoverSvc applies the current config to it
+	// (start/restart/stop listener+scanner, no NVR restart).
+	autoDiscoverSvc       *autodiscover.Service
+	onAutoDiscoverChanged func() error
+	rtmpServer            *rtmp.Server
+	srtListener           *srt.Listener
+	whipServer            *whip.Server
+	rtspServer            *rtsp.Server
+	gbMu                  sync.Mutex
+	gb28181Server         *gbsip.Server
+	talkUplinks           *gb28181.TalkUplinkRegistry
+	gb28181Cascade        *gbcascade.Service
+	gb28181DevMgr         *platform.DeviceManager
+	gb28181SessionMgr     *platform.SessionManager
+	gbSnapMgr             *gb28181.SnapshotSessionManager
+	gbPTZ                 *platform.PTZController
+	gbCancel              context.CancelFunc
+	onGB28181Changed      func() error
 
 	// Cleanup
 	cleanupMgr     *cleanup.CleanupManager
@@ -156,9 +195,12 @@ type appDeps struct {
 
 	// Offload (optional, issue #874): S3-compatible remote upload of merged
 	// recordings. nil = storage.remote disabled.
-	offloadMgr   *offload.Manager
-	offloadStore objectstore.Store
-	offloadProxy *offload.Proxy
+	offloadMu              sync.Mutex
+	offloadMgr             *offload.Manager
+	offloadStore           objectstore.Store
+	offloadProxy           *offload.Proxy
+	offloadCancel          context.CancelFunc
+	onRemoteOffloadChanged func() error
 
 	// HTTP layer
 	handler    *api.Handler

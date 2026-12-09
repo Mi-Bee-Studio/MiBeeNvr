@@ -22,6 +22,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/webrtc"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/whip"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/wsstream"
+	"github.com/mickeyzzc/gb28181-go/platform"
 )
 
 func (h *Handler) SetWebRTCManager(mgr *webrtc.Manager) {
@@ -143,7 +144,9 @@ func (h *Handler) SetOnboardingService(svc OnboardingService) {
 }
 
 func (h *Handler) SetGB28181Cascade(s GB28181CascadeStatus) {
+	h.gbMu.Lock()
 	h.gb28181Cascade = s
+	h.gbMu.Unlock()
 }
 
 func (h *Handler) SetGB28181Timezone(loc *time.Location) {
@@ -151,26 +154,74 @@ func (h *Handler) SetGB28181Timezone(loc *time.Location) {
 }
 
 func (h *Handler) SetGB28181Inviter(s GB28181InviteSender) {
+	h.gbMu.Lock()
 	h.gb28181Inviter = s
+	h.gbMu.Unlock()
 }
 
 func (h *Handler) SetGB28181Sessions(fn func() ([]GB28181SessionStatus, int64)) {
+	h.gbMu.Lock()
 	h.gb28181Sessions = fn
+	h.gbMu.Unlock()
 }
 
 func (h *Handler) SetGB28181ByeSender(s GB28181ByeSender) {
+	h.gbMu.Lock()
 	h.gb28181Bye = s
+	h.gbMu.Unlock()
 }
 
 func (h *Handler) SetGB28181DeviceMedia(s GB28181DeviceMedia) {
+	h.gbMu.Lock()
 	h.gb28181Media = s
+	h.gbMu.Unlock()
 	h.gb28181Records.SetMedia(s)
 }
 
 func (h *Handler) SetGB28181Commander(c GBCommander) {
+	h.gbMu.Lock()
 	h.gb28181Commander = c
+	h.gbMu.Unlock()
 }
 
 func (h *Handler) SetGB28181SnapshotManager(m *gb28181.SnapshotSessionManager) {
+	h.gbMu.Lock()
 	h.gb28181SnapMgr = m
+	h.gbMu.Unlock()
+}
+
+// GB28181Runtime bundles the live GB28181 platform pointers swapped as a
+// coherent snapshot when GB28181 settings hot-rebuild. Passing a zero value
+// clears the runtime (disabled state).
+type GB28181Runtime struct {
+	DeviceMgr  *platform.DeviceManager
+	SessionMgr *platform.SessionManager
+	SnapMgr    *gb28181.SnapshotSessionManager
+	PTZ        *platform.PTZController
+	Catalog    *platform.CatalogController
+	Inviter    GB28181InviteSender
+	Bye        GB28181ByeSender
+	Commander  GBCommander
+	Media      GB28181DeviceMedia
+	Sessions   func() ([]GB28181SessionStatus, int64)
+}
+
+// SetGB28181Runtime atomically swaps the live GB28181 platform components.
+func (h *Handler) SetGB28181Runtime(rt GB28181Runtime) {
+	h.gbMu.Lock()
+	h.gb28181DeviceMgr = rt.DeviceMgr
+	h.gb28181SessionMgr = rt.SessionMgr
+	h.gb28181SnapMgr = rt.SnapMgr
+	h.gb28181PTZ = rt.PTZ
+	h.gb28181Catalog = rt.Catalog
+	h.gb28181Inviter = rt.Inviter
+	h.gb28181Bye = rt.Bye
+	h.gb28181Commander = rt.Commander
+	h.gb28181Media = rt.Media
+	h.gb28181Sessions = rt.Sessions
+	h.gbMu.Unlock()
+	if h.gb28181Records != nil {
+		h.gb28181Records.SetDeviceManager(rt.DeviceMgr)
+		h.gb28181Records.SetMedia(rt.Media)
+	}
 }

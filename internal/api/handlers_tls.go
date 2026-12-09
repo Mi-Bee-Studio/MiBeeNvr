@@ -6,10 +6,33 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/tlsutil"
 )
+
+// tlsChangeFn reconciles the live HTTPS listener with cfg.Server.TLSListen /
+// CertFile / KeyFile (starts it when first enabled, rebinds on address change,
+// verifies cert material when already listening). Injected once from main.
+var (
+	tlsChangeMu sync.Mutex
+	tlsChangeFn func() error
+)
+
+// SetTLSChangeFunc wires the live HTTPS listener reconciliation hook.
+func SetTLSChangeFunc(f func() error) {
+	tlsChangeMu.Lock()
+	tlsChangeFn = f
+	tlsChangeMu.Unlock()
+}
+
+func getTLSChangeFunc() func() error {
+	tlsChangeMu.Lock()
+	fn := tlsChangeFn
+	tlsChangeMu.Unlock()
+	return fn
+}
 
 // tlsStatus is the read-only view of the TLS listener for the settings UI.
 type tlsStatus struct {
@@ -69,17 +92,33 @@ func (h *Handler) handleGenerateSelfSignedTLS(w http.ResponseWriter, r *http.Req
 		}
 		return
 	}
+	prevListen := h.config.Server.TLSListen
+	prevCert := h.config.Server.CertFile
+	prevKey := h.config.Server.KeyFile
 	if h.config.Server.TLSListen == "" {
 		h.config.Server.TLSListen = ":9443"
 	}
 	h.config.Server.CertFile = info.CertPath
 	h.config.Server.KeyFile = info.KeyPath
+
+	restartRequired := true
+	if fn := getTLSChangeFunc(); fn != nil {
+		if err := fn(); err != nil {
+			h.config.Server.TLSListen = prevListen
+			h.config.Server.CertFile = prevCert
+			h.config.Server.KeyFile = prevKey
+			WriteError(w, http.StatusInternalServerError, "failed to apply TLS listener: "+err.Error())
+			return
+		}
+		restartRequired = false
+	}
+
 	if err := config.Save(h.configPath, h.config); err != nil {
 		WriteError(w, http.StatusInternalServerError, "failed to save configuration")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"restart_required": true,
+		"restart_required": restartRequired,
 		"listen":           h.config.Server.TLSListen,
 		"cert":             info,
 	})

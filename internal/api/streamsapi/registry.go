@@ -3,11 +3,11 @@ package streamsapi
 import (
 	"errors"
 
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
-
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/recorder"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 )
 
@@ -284,11 +284,17 @@ func (h *WebRTCStreamHandler) StopStream(camID string) error {
 // FLV streams start/stop on-demand via GET /stream.flv, so StartStream
 // and StopStream are no-ops. This registration exists purely for protocol
 // discovery (so /api/cameras/{id}/protocols returns the correct list).
-type FLVStreamHandler struct{}
+// Mgr is optional (nil = always enabled, preserving zero-value tests).
+type FLVStreamHandler struct {
+	Mgr *flv.Manager
+}
 
 func (h *FLVStreamHandler) Name() string { return "flv" }
 
 func (h *FLVStreamHandler) CanHandle(codec model.Format) bool {
+	if h.Mgr != nil && !h.Mgr.IsEnabled() {
+		return false
+	}
 	// The FLV manager muxes both H.264 and H.265 into FLV containers. Whether
 	// the browser can actually DECODE the chosen codec (mpegts.js relies on MSE,
 	// and Chrome/Firefox MSE lacks H.265) is a client-side concern — the frontend

@@ -69,8 +69,11 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	hlsMgr.SetMaxStreams(cfg.HLS.MaxStreams)
 	deps.hlsMgr = hlsMgr
 
-	// Step 7.5: WebRTC manager (H.264 only)
-	if cfg.Streaming.WebRTC.Enabled != nil && *cfg.Streaming.WebRTC.Enabled {
+	// Step 7.5: WebRTC manager (H.264 only). ALWAYS constructed (like WebDAV
+	// and auto-discover): the enabled gate is checked per WHEP request from the
+	// live config, so the Settings toggle applies without a restart, and
+	// max_viewers/idle_timeout are updated through the manager's setters.
+	{
 		idleTimeout, _ := time.ParseDuration(cfg.Streaming.WebRTC.IdleTimeout)
 		deps.webrtcMgr = webrtc.NewManager(
 			webrtc.WithMaxPeers(cfg.Streaming.WebRTC.MaxViewers),
@@ -93,22 +96,24 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 		deps.webrtcMgr.SetHubProvider(camMgr.GetHub)
 		slog.Info(
 			"WebRTC manager initialized",
+			"enabled", cfg.Streaming.WebRTC.IsEnabled(),
 			"max_viewers", cfg.Streaming.WebRTC.MaxViewers,
 			"ice_servers", len(cfg.Streaming.WebRTC.ICEServers),
 		)
 	}
 
-	// Step 7.6: FLV manager (constructed for the stream registry; not registered as a service)
-	if cfg.Streaming.FLV.Enabled != nil && *cfg.Streaming.FLV.Enabled {
-		flvMgr = flv.NewManager(
-			flv.WithMaxViewers(cfg.Streaming.FLV.MaxViewers),
-			flv.WithMetrics(m),
-		)
+	// Step 7.6: FLV manager (always constructed for the stream registry + hot
+	// toggle via settings PUT; not registered as a service — FLV has no Stop
+	// lifecycle).
+	flvMgr = flv.NewManager(
+		flv.WithMaxViewers(cfg.Streaming.FLV.MaxViewers),
+		flv.WithMetrics(m),
+	)
+	flvEnabled := cfg.Streaming.FLV.Enabled != nil && *cfg.Streaming.FLV.Enabled
+	flvMgr.SetEnabled(flvEnabled)
+	if flvEnabled {
 		slog.Info("FLV manager initialized", "max_viewers", cfg.Streaming.FLV.MaxViewers)
 	}
-	// NOTE: flvMgr is intentionally NOT stored in appDeps — it is only consumed
-	// by the stream registry below and never registered as a service. Keeping
-	// it local preserves the original behavior (FLV has no Stop lifecycle).
 
 	// Step 7.7: WebSocket stream manager (always available)
 	wsMgr := wsstream.NewManager(
@@ -201,49 +206,37 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	deps.relayMgr = relayMgr
 
 	// Step 7.7: RTMP server (optional)
+	// Hot-rebuild hooks (settings PUT): stop → rebuild → start on hook-owned
+	// contexts. A port rebind drops in-flight publisher/puller connections —
+	// publish clients auto-retry. SRT starts without a context (own
+	// goroutines), so it needs no cancel slot.
+	deps.onRTMPChanged = func() error {
+		if deps.rtmpServer != nil {
+			if deps.rtmpCancel != nil {
+				deps.rtmpCancel()
+				deps.rtmpCancel = nil
+			}
+			if err := deps.rtmpServer.Stop(); err != nil {
+				slog.Warn("rtmp stop (hot rebuild)", "error", err)
+			}
+			deps.rtmpServer = nil
+		}
+		if cfg.RTMP.Enabled == nil || !*cfg.RTMP.Enabled {
+			return nil
+		}
+		srv := buildRTMPServer(cfg, camMgr)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.rtmpServer = srv
+		deps.rtmpCancel = cancel
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("rtmp (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.RTMP.Enabled != nil && *cfg.RTMP.Enabled {
-		deps.rtmpServer = rtmp.NewServer(
-			rtmp.Config{Addr: fmt.Sprintf(":%d", cfg.RTMP.Port)},
-			// StreamKeyResolver: LIVE lookup (reflects cameras added at runtime,
-			// not just those present at startup).
-			camMgr.ResolveStreamKey,
-			// CameraHubProvider: hand the publisher the SAME hub the recorder owns.
-			camMgr.GetOrCreateHub,
-			// OnPublisherConnect: mark the IngestRecorder as streaming.
-			func(cameraID string, _ *streamhub.StreamHub) {
-				if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
-					ir.WriteConnected()
-				}
-			},
-			// OnPublisherDisconnect: close in-flight segment, return to Idle.
-			func(cameraID string) {
-				if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
-					ir.OnDisconnect()
-				}
-			},
-		)
-		// NALUProvider: forward each access unit to the IngestRecorder for MP4 recording.
-		deps.rtmpServer.NALUProvider = func(cameraID string) rtmp.NALUCallback {
-			ir := camMgr.GetIngestRecorder(cameraID)
-			if ir == nil {
-				return nil
-			}
-			return func(au [][]byte, ptsTicks int64, isIDR bool) {
-				ir.WriteNALU(au, ptsTicks, isIDR)
-			}
-		}
-		// CodecSink: keep the camera entry's encoding in sync with what the
-		// publisher actually sends (auto-detect first, manual config as
-		// fallback) — a stale annotation sends the player down an unplayable
-		// protocol path. Two destinations: the IngestRecorder's runtime codec
-		// (what CodecParams()/resolveEncoding serve, effective immediately)
-		// and the persisted config+DB (what survives restarts).
-		deps.rtmpServer.CodecSink = func(cameraID, encoding string) {
-			if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
-				ir.SetObservedCodec(encoding)
-			}
-			camMgr.SyncIngestEncoding(cameraID, encoding)
-		}
+		deps.rtmpServer = buildRTMPServer(cfg, camMgr)
 		slog.Info("RTMP server configured", "port", cfg.RTMP.Port)
 	}
 
@@ -315,62 +308,63 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	// Step 7.7c: RTSP output server (#522/#499) — serves
 	// rtsp://<host>:<port>/<camera_id> pull URLs for third-party platforms.
 	// Enabled by default; a bind failure only logs (see register.go).
+	deps.onRTSPOutputChanged = func() error {
+		if deps.rtspServer != nil {
+			if deps.rtspOutCancel != nil {
+				deps.rtspOutCancel()
+				deps.rtspOutCancel = nil
+			}
+			if err := deps.rtspServer.Stop(); err != nil {
+				slog.Warn("rtsp-out stop (hot rebuild)", "error", err)
+			}
+			deps.rtspServer = nil
+		}
+		if cfg.Server.RTSP.Enabled == nil || !*cfg.Server.RTSP.Enabled {
+			return nil
+		}
+		srv := buildRTSPOutServer(cfg, camMgr)
+		ctx, cancel := context.WithCancel(context.Background())
+		deps.rtspServer = srv
+		deps.rtspOutCancel = cancel
+		go func() {
+			if err := srv.Start(ctx); err != nil {
+				slog.Error("rtsp-out (hot restart)", "error", err)
+			}
+		}()
+		return nil
+	}
 	if cfg.Server.RTSP.Enabled != nil && *cfg.Server.RTSP.Enabled {
-		deps.rtspServer = rtsp.NewServer(
-			rtsp.Config{
-				Addr:     fmt.Sprintf(":%d", cfg.Server.RTSP.Port),
-				Username: cfg.Server.RTSP.Username,
-				Password: cfg.Server.RTSP.Password,
-			},
-			rtspStreamProvider(camMgr),
-		)
+		deps.rtspServer = buildRTSPOutServer(cfg, camMgr)
 		slog.Info("RTSP output server configured", "port", cfg.Server.RTSP.Port,
 			"auth", cfg.Server.RTSP.Username != "" || cfg.Server.RTSP.Password != "")
 	}
 
-	// Step 7.8: SRT listener (optional)
+	// Step 7.8: SRT listener (optional) — hot-rebuild hook, same shape as
+	// RTMP. The stream-table merge into cfg.SRT.Streams is idempotent (the
+	// lookup updates in place), so re-running the factory on apply is safe.
+	deps.onSRTChanged = func() error {
+		if deps.srtListener != nil {
+			if err := deps.srtListener.Stop(); err != nil {
+				slog.Warn("srt stop (hot rebuild)", "error", err)
+			}
+			deps.srtListener = nil
+		}
+		if cfg.SRT.Enabled == nil || !*cfg.SRT.Enabled {
+			return nil
+		}
+		deps.srtListener = buildSRTListener(cfg, camMgr)
+		go func() {
+			if err := deps.srtListener.Start(); err != nil {
+				slog.Error("srt (hot restart)", "error", err)
+			}
+		}()
+		if err := deps.srtListener.StartCallers(); err != nil {
+			slog.Error("srt callers (hot restart)", "error", err)
+		}
+		return nil
+	}
 	if cfg.SRT.Enabled != nil && *cfg.SRT.Enabled {
-		// Merge per-camera SRT push params into cfg.SRT.Streams so the listener's
-		// passphrase/streamid lookup covers both configuration styles.
-		for _, sc := range camMgr.SRTStreamConfigs() {
-			found := false
-			for i := range cfg.SRT.Streams {
-				if cfg.SRT.Streams[i].CameraID == sc.CameraID {
-					if sc.Passphrase != "" {
-						cfg.SRT.Streams[i].Passphrase = sc.Passphrase
-					}
-					if sc.StreamID != "" {
-						cfg.SRT.Streams[i].StreamID = sc.StreamID
-					}
-					found = true
-					break
-				}
-			}
-			if !found {
-				cfg.SRT.Streams = append(cfg.SRT.Streams, sc)
-			}
-		}
-		deps.srtListener = srt.NewListener(cfg.SRT)
-		deps.srtListener.HubProvider = camMgr.GetOrCreateHub
-		deps.srtListener.OnConnect = func(cameraID string, _ *streamhub.StreamHub) {
-			if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
-				ir.WriteConnected()
-			}
-		}
-		deps.srtListener.OnDisconnect = func(cameraID string) {
-			if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
-				ir.OnDisconnect()
-			}
-		}
-		deps.srtListener.NALUProvider = func(cameraID string) func(au [][]byte, ptsTicks int64, isIDR bool) {
-			ir := camMgr.GetIngestRecorder(cameraID)
-			if ir == nil {
-				return nil
-			}
-			return func(au [][]byte, ptsTicks int64, isIDR bool) {
-				ir.WriteNALU(au, ptsTicks, isIDR)
-			}
-		}
+		deps.srtListener = buildSRTListener(cfg, camMgr)
 		slog.Info("SRT listener configured", "port", cfg.SRT.Port)
 	}
 	// Step 7.9: GB28181 SIP platform server (optional). Constructed after the
@@ -378,43 +372,15 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	// service between srt and ws. The DeviceManager heartbeat checker is owned
 	// by the SIP server's service lifecycle.
 	if cfg.GB28181.Enabled {
-		if len(cfg.GB28181.AllowedDeviceIDs) == 0 {
-			slog.Warn("gb28181: allowed_device_ids 未配置——知晓共享口令的任意设备均可注册;列出设备 ID 以限制接入 / allowed_device_ids is empty: any device holding the shared password can register")
-		}
-		heartbeatInterval, err := time.ParseDuration(cfg.GB28181.HeartbeatInterval)
+		devMgr, sessMgr, srv, uplinks, evBus, err := buildGB28181Stack(deps)
 		if err != nil {
-			heartbeatInterval = platform.DefaultHeartbeatInterval
-		}
-		deps.gb28181DevMgr = platform.NewDeviceManager(heartbeatInterval)
-		deps.gb28181DevMgr.SetOfflineCallback(func(id string) {
-			if err := db.MarkDeviceOffline(context.Background(), id); err != nil {
-				slog.Warn("gb28181: failed to mark device offline in DB", "device", id, "error", err)
-			}
-			// Tear down the device's media sessions and flip its cameras'
-			// recorders to Reconnecting (they recover on the next re-REGISTER).
-			deps.gb28181Server.OnDeviceOffline(id)
-		})
-		deps.gb28181SessionMgr = newGB28181SessionManager(cfg.GB28181)
-		sipCfg := gb28181.SIPConfig(cfg.GB28181)
-		// GB 35114 A-level seam (#707): no-op in default builds, wires the
-		// SM2 REGISTER authenticator under -tags gb35114. Boot-fatal when the
-		// section is enabled but the certificates don't load — a half-configured
-		// security layer must not come up silently.
-		if err := gb28181.ApplySecurity35114(&sipCfg, cfg.GB28181); err != nil {
 			return nil, nil, err
 		}
-		deps.gb28181Server = gbsip.NewServer(sipCfg, deps.gb28181DevMgr, deps.gb28181SessionMgr, gb28181.NewDeviceStore(deps.db))
-		// GB35114 B/C observability (#1079): AU-signature failures land in
-		// the metrics registry and a rate-limited tamper warning.
-		deps.gb28181Server.SetMetricsHooks(gb28181.NewMetricsBridge(deps.metrics.GB35114AUVerifyFailures))
-		// Return audio (#341 full duplex): the uplink hook must be wired
-		// before serving — the library captures it per session at StartTalk.
-		deps.talkUplinks = gb28181.NewTalkUplinkRegistry()
-		deps.talkUplinks.Attach(deps.gb28181Server)
-		// Alarm notifications surface on the event bus (SSE /api/events).
-		gbLibEvents = gb28181.NewEventBridge(deps.eventBus)
-		deps.gb28181Server.SetEventBus(gbLibEvents)
-		slog.Info("GB28181 SIP server configured", "sip_listen", cfg.GB28181.SIPListen)
+		deps.gb28181DevMgr = devMgr
+		deps.gb28181SessionMgr = sessMgr
+		deps.gb28181Server = srv
+		deps.talkUplinks = uplinks
+		gbLibEvents = evBus
 	}
 
 	// Step 7.95: GB28181 cascade client (optional, #364). The NVR registers
@@ -432,6 +398,81 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	}
 
 	return flvMgr, gbLibEvents, nil
+}
+
+// buildGB28181Stack constructs the GB28181 platform SIP stack from live config
+// (shared by boot wiring and the settings PUT hot-rebuild hook). Does not bind
+// sockets yet — Start(ctx) performs the bind.
+func buildGB28181Stack(deps *appDeps) (*platform.DeviceManager, *platform.SessionManager, *gbsip.Server, *gb28181.TalkUplinkRegistry, *gbsip.EventBus, error) {
+	cfg := deps.cfg
+	db := deps.db
+	if len(cfg.GB28181.AllowedDeviceIDs) == 0 {
+		slog.Warn("gb28181: allowed_device_ids 未配置——知晓共享口令的任意设备均可注册;列出设备 ID 以限制接入 / allowed_device_ids is empty: any device holding the shared password can register")
+	}
+	heartbeatInterval, err := time.ParseDuration(cfg.GB28181.HeartbeatInterval)
+	if err != nil {
+		heartbeatInterval = platform.DefaultHeartbeatInterval
+	}
+	devMgr := platform.NewDeviceManager(heartbeatInterval)
+	sessionMgr := newGB28181SessionManager(cfg.GB28181)
+	sipCfg := gb28181.SIPConfig(cfg.GB28181)
+	// GB 35114 A-level seam (#707): no-op in default builds, wires the
+	// SM2 REGISTER authenticator under -tags gb35114. Fails fast when the
+	// section is enabled but the certificates don't load.
+	if err := gb28181.ApplySecurity35114(&sipCfg, cfg.GB28181); err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
+	srv := gbsip.NewServer(sipCfg, devMgr, sessionMgr, gb28181.NewDeviceStore(db))
+	devMgr.SetOfflineCallback(func(id string) {
+		if err := db.MarkDeviceOffline(context.Background(), id); err != nil {
+			slog.Warn("gb28181: failed to mark device offline in DB", "device", id, "error", err)
+		}
+		// Tear down the device's media sessions and flip its cameras'
+		// recorders to Reconnecting (they recover on the next re-REGISTER).
+		srv.OnDeviceOffline(id)
+	})
+	// GB35114 B/C observability (#1079): AU-signature failures land in
+	// the metrics registry and a rate-limited tamper warning.
+	srv.SetMetricsHooks(gb28181.NewMetricsBridge(deps.metrics.GB35114AUVerifyFailures))
+	// Return audio (#341 full duplex): the uplink hook must be wired
+	// before serving — the library captures it per session at StartTalk.
+	uplinks := gb28181.NewTalkUplinkRegistry()
+	uplinks.Attach(srv)
+	// Alarm notifications surface on the event bus (SSE /api/events).
+	gbLibEvents := gb28181.NewEventBridge(deps.eventBus)
+	srv.SetEventBus(gbLibEvents)
+	slog.Info("GB28181 SIP server configured", "sip_listen", cfg.GB28181.SIPListen)
+	return devMgr, sessionMgr, srv, uplinks, gbLibEvents, nil
+}
+
+// stopGB28181Locked tears down the running GB28181 SIP server, media sessions,
+// and snapshot session sweeper cleanly. Caller must hold deps.gbMu.
+func stopGB28181Locked(deps *appDeps) {
+	if deps.gb28181Server != nil {
+		// BYE active dialogs FIRST (while the SIP stack is still up)
+		// so single-stream devices release their dialog, resume
+		// re-registering, and stop streaming into recycled ports.
+		deps.gb28181Server.ByeAllSessions()
+		_ = deps.gb28181Server.Stop()
+		deps.gb28181Server = nil
+	}
+	if deps.gbCancel != nil {
+		deps.gbCancel()
+		deps.gbCancel = nil
+	}
+	if deps.gb28181SessionMgr != nil {
+		// Reap all media sessions (UDP sockets, receiver goroutines,
+		// port pool) before rebind or exit.
+		deps.gb28181SessionMgr.StopAll()
+		deps.gb28181SessionMgr = nil
+	}
+	if deps.gbSnapMgr != nil {
+		deps.gbSnapMgr.Stop()
+		deps.gbSnapMgr = nil
+	}
+	deps.gb28181DevMgr = nil
+	deps.talkUplinks = nil
+	deps.gbPTZ = nil
 }
 
 // newGB28181SessionManager builds the media SessionManager from config. The
@@ -491,4 +532,114 @@ func armGB28181StallWatchdog(deps *appDeps) {
 	})
 	slog.Info("gb28181: session stall watchdog armed",
 		"stall_window", window, "check_every", checkEvery)
+}
+
+// buildRTMPServer maps the RTMP config onto the ingest server (shared by the
+// boot construction and the settings PUT hot-rebuild hook): stream-key
+// resolution, hub ownership, ingest recorder lifecycle and codec syncing are
+// all wired against the live camera manager.
+func buildRTMPServer(cfg *config.Config, camMgr *camera.CameraManager) *rtmp.Server {
+	srv := rtmp.NewServer(
+		rtmp.Config{Addr: fmt.Sprintf(":%d", cfg.RTMP.Port)},
+		// StreamKeyResolver: LIVE lookup (reflects cameras added at runtime,
+		// not just those present at startup).
+		camMgr.ResolveStreamKey,
+		// CameraHubProvider: hand the publisher the SAME hub the recorder owns.
+		camMgr.GetOrCreateHub,
+		// OnPublisherConnect: mark the IngestRecorder as streaming.
+		func(cameraID string, _ *streamhub.StreamHub) {
+			if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
+				ir.WriteConnected()
+			}
+		},
+		// OnPublisherDisconnect: close in-flight segment, return to Idle.
+		func(cameraID string) {
+			if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
+				ir.OnDisconnect()
+			}
+		},
+	)
+	// NALUProvider: forward each access unit to the IngestRecorder for MP4 recording.
+	srv.NALUProvider = func(cameraID string) rtmp.NALUCallback {
+		ir := camMgr.GetIngestRecorder(cameraID)
+		if ir == nil {
+			return nil
+		}
+		return func(au [][]byte, ptsTicks int64, isIDR bool) {
+			ir.WriteNALU(au, ptsTicks, isIDR)
+		}
+	}
+	// CodecSink: keep the camera entry's encoding in sync with what the
+	// publisher actually sends (auto-detect first, manual config as
+	// fallback) — a stale annotation sends the player down an unplayable
+	// protocol path. Two destinations: the IngestRecorder's runtime codec
+	// (what CodecParams()/resolveEncoding serve, effective immediately)
+	// and the persisted config+DB (what survives restarts).
+	srv.CodecSink = func(cameraID, encoding string) {
+		if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
+			ir.SetObservedCodec(encoding)
+		}
+		camMgr.SyncIngestEncoding(cameraID, encoding)
+	}
+	return srv
+}
+
+// buildSRTListener maps the SRT config plus the camera manager's per-camera
+// push params onto the listener (shared by boot and the hot-rebuild hook).
+func buildSRTListener(cfg *config.Config, camMgr *camera.CameraManager) *srt.Listener {
+	// Merge per-camera SRT push params into cfg.SRT.Streams so the listener's
+	// passphrase/streamid lookup covers both configuration styles.
+	for _, sc := range camMgr.SRTStreamConfigs() {
+		found := false
+		for i := range cfg.SRT.Streams {
+			if cfg.SRT.Streams[i].CameraID == sc.CameraID {
+				if sc.Passphrase != "" {
+					cfg.SRT.Streams[i].Passphrase = sc.Passphrase
+				}
+				if sc.StreamID != "" {
+					cfg.SRT.Streams[i].StreamID = sc.StreamID
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			cfg.SRT.Streams = append(cfg.SRT.Streams, sc)
+		}
+	}
+	l := srt.NewListener(cfg.SRT)
+	l.HubProvider = camMgr.GetOrCreateHub
+	l.OnConnect = func(cameraID string, _ *streamhub.StreamHub) {
+		if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
+			ir.WriteConnected()
+		}
+	}
+	l.OnDisconnect = func(cameraID string) {
+		if ir := camMgr.GetIngestRecorder(cameraID); ir != nil {
+			ir.OnDisconnect()
+		}
+	}
+	l.NALUProvider = func(cameraID string) func(au [][]byte, ptsTicks int64, isIDR bool) {
+		ir := camMgr.GetIngestRecorder(cameraID)
+		if ir == nil {
+			return nil
+		}
+		return func(au [][]byte, ptsTicks int64, isIDR bool) {
+			ir.WriteNALU(au, ptsTicks, isIDR)
+		}
+	}
+	return l
+}
+
+// buildRTSPOutServer maps the RTSP-output config onto the egress server
+// (shared by boot and the hot-rebuild hook).
+func buildRTSPOutServer(cfg *config.Config, camMgr *camera.CameraManager) *rtsp.Server {
+	return rtsp.NewServer(
+		rtsp.Config{
+			Addr:     fmt.Sprintf(":%d", cfg.Server.RTSP.Port),
+			Username: cfg.Server.RTSP.Username,
+			Password: cfg.Server.RTSP.Password,
+		},
+		rtspStreamProvider(camMgr),
+	)
 }

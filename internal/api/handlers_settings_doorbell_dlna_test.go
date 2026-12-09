@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -21,6 +22,11 @@ func setupSettingsHandler(t *testing.T) *Handler {
 	cfg.ApplyDefaults()
 	h := newHandlerWithConfig(db, store, cfg)
 	h.configPath = filepath.Join(t.TempDir(), "cfg.yaml")
+	// Production wires the hot-lifecycle hooks (builders_maintenance); the
+	// shared harness mirrors that so round-trips exercise the live contract.
+	h.SetOnNotificationsChanged(func() error { return nil })
+	h.SetOnDoorbellChanged(func() error { return nil })
+	h.SetOnDLNAChanged(func() error { return nil })
 	return h
 }
 
@@ -51,7 +57,7 @@ func TestSettings_DoorbellRoundTrip(t *testing.T) {
 			"outbound":{"enabled":true,"server":"pbx.example.com:5060","username":"nvr","secret":"pbx-secret","expires":"600s"}}
 		}`)), "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	require.Contains(t, rr.Body.String(), `"restart_required":true`)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
 
 	require.True(t, cfg.Doorbell.Enabled)
 	require.Equal(t, ":5080", cfg.Doorbell.Listen)
@@ -122,7 +128,7 @@ func TestSettings_DlnaRoundTrip(t *testing.T) {
 	rr := doRequest(t, h.Routes(), "PUT", "/api/settings",
 		bytes.NewReader([]byte(`{"dlna":{"enabled":true,"port":8200,"interfaces":["eth0","enp3s0"],"friendly_name":"Living room NVR"}}`)), "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	require.Contains(t, rr.Body.String(), `"restart_required":true`)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
 
 	require.True(t, cfg.DLNA.Enabled)
 	require.Equal(t, 8200, cfg.DLNA.Port)
@@ -170,4 +176,45 @@ func TestDoorbellStatus_AbsentAndPresent(t *testing.T) {
 	require.Contains(t, rr.Body.String(), `"running":true`)
 	require.Contains(t, rr.Body.String(), `"user":"door1"`)
 	require.Contains(t, rr.Body.String(), "192.0.2.50:5060")
+}
+
+// Wired hot-lifecycle hooks: the same saves apply without a restart and the
+// hooks run (batch C2). Failure rolls the section back and answers 500.
+func TestSettings_DoorbellDLNA_HotLifecycle(t *testing.T) {
+	t.Parallel()
+	h := setupSettingsHandler(t)
+	cfg := h.config
+
+	doorbellCalls, dlnaCalls := 0, 0
+	var doorbellErr, dlnaErr error
+	h.SetOnDoorbellChanged(func() error {
+		doorbellCalls++
+		return doorbellErr
+	})
+	h.SetOnDLNAChanged(func() error {
+		dlnaCalls++
+		return dlnaErr
+	})
+
+	rr := doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"doorbell":{"enabled":true,"listen":":5080","realm":"home","transport":"tcp","users":[{"username":"door1","name":"Front","camera_id":"cam-1","secret":"s"}]}}`)), "", "")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
+	require.Equal(t, 1, doorbellCalls)
+
+	rr = doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"dlna":{"enabled":true,"port":8200,"friendly_name":"Living room"}}`)), "", "")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `"restart_required":false`)
+	require.Equal(t, 1, dlnaCalls)
+
+	// Apply failure → 500, section rolled back, hook re-run to rebuild the
+	// previous server.
+	dlnaErr = errors.New("bind failed")
+	prev := cfg.DLNA.FriendlyName
+	rr = doRequest(t, h.Routes(), "PUT", "/api/settings",
+		bytes.NewReader([]byte(`{"dlna":{"friendly_name":"Renamed"}}`)), "", "")
+	require.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.Equal(t, prev, cfg.DLNA.FriendlyName)
+	require.Equal(t, 3, dlnaCalls, "rollback must rebuild the previous server")
 }

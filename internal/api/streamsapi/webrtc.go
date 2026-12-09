@@ -37,7 +37,10 @@ func (s *server) handleCreateWHEPSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if s.deps.WebRTC == nil {
+	// The manager is always constructed; availability is a live setting so
+	// toggling WebRTC off/on in Settings applies without a restart.
+	if s.deps.WebRTC == nil ||
+		(s.deps.Config != nil && !s.deps.Config.Streaming.WebRTC.IsEnabled()) {
 		WriteError(w, http.StatusServiceUnavailable, "WebRTC not available")
 		return
 	}

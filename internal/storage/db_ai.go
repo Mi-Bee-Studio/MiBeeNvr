@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -26,6 +27,47 @@ type AIEvent struct {
 	Metadata       string  `json:"metadata,omitempty"` // JSON
 	Source         string  `json:"source,omitempty"`   // 写入方 API Key 名(多 Vision 实例归因;空=旧数据/匿名)
 	CreatedAt      string  `json:"created_at"`
+	// EndedAt closes a duration event (v47): created_at is the start, ended_at
+	// the end. Empty = point event (or a duration event still in progress).
+	EndedAt string `json:"ended_at,omitempty"`
+	// StartedAt, when set on insert, overrides the created_at default
+	// (datetime('now')) so writers can report the device-side start time.
+	// Insert-only; reads surface the stored value through CreatedAt.
+	StartedAt *time.Time `json:"-"`
+}
+
+// aiEventTimeLayout is how explicit (writer-supplied) start/end instants are
+// stored: zoneless UTC like datetime('now'), plus milliseconds. Keeping the
+// same zoneless shape keeps lexicographic range filters on created_at valid.
+const aiEventTimeLayout = "2006-01-02 15:04:05.000"
+
+// FormatAIEventTime renders t in the storage layout used by ai_events.
+func FormatAIEventTime(t time.Time) string {
+	return t.UTC().Format(aiEventTimeLayout)
+}
+
+// FormatAIEventTimeRFC3339 renders t the way reads surface stored instants
+// (UTC RFC3339, millisecond precision as stored).
+func FormatAIEventTimeRFC3339(t time.Time) string {
+	return aiCreatedAtToRFC3339(FormatAIEventTime(t))
+}
+
+// ErrAIEventNotFound is returned when an AI event ID does not exist.
+var ErrAIEventNotFound = errors.New("ai event not found")
+
+// EndAIEvent sets ended_at on an existing event (closing a duration event).
+// Calling it again overwrites the previous end, so a writer can extend an
+// ongoing event. The caller validates ended_at >= created_at.
+func (d *DB) EndAIEvent(ctx context.Context, id int64, endedAt time.Time) error {
+	defer d.observeTxn(ctx, "ai_event", time.Now())
+	res, err := d.db.ExecContext(ctx, `UPDATE ai_events SET ended_at = ? WHERE id = ?;`, FormatAIEventTime(endedAt), id)
+	if err != nil {
+		return fmt.Errorf("end ai event: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrAIEventNotFound
+	}
+	return nil
 }
 
 // UpdateAIEventSnapshotPath backfills the storage-root-relative snapshot
@@ -47,13 +89,21 @@ func (d *DB) UpdateAIEventSnapshotPath(ctx context.Context, id int64, snapshotPa
 // InsertAIEvent stores a new AI event from MiBeeVision.
 func (d *DB) InsertAIEvent(ctx context.Context, e *AIEvent) (int64, error) {
 	defer d.observeTxn(ctx, "ai_event", time.Now())
-	q := `INSERT INTO ai_events (camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+	var startedAt, endedAt interface{}
+	if e.StartedAt != nil {
+		startedAt = FormatAIEventTime(*e.StartedAt)
+	}
+	if e.EndedAt != "" {
+		endedAt = e.EndedAt
+	}
+	q := `INSERT INTO ai_events (camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at, ended_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?);`
 	result, err := d.db.ExecContext(
 		ctx, q,
 		e.CameraID, e.RecordingID, e.EventType, e.Severity,
 		e.ZoneName, e.ClassName, e.Confidence, e.FrameIdx,
 		e.FrameTimestamp, e.BBox, e.SnapshotPath, e.Metadata, e.Source,
+		startedAt, endedAt,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert ai event: %w", err)
@@ -137,7 +187,7 @@ func (d *DB) ListAIEvents(ctx context.Context, f AIEventFilter) ([]AIEvent, int,
 	}
 
 	// Data
-	dataQ := `SELECT id, camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at
+	dataQ := `SELECT id, camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at, ended_at
 		FROM ai_events` + whereClause + orderClause + ` LIMIT ? OFFSET ?`
 	rows, err := d.readConn().QueryContext(ctx, dataQ, append(args, f.Limit, f.Offset)...)
 	if err != nil {
@@ -148,10 +198,10 @@ func (d *DB) ListAIEvents(ctx context.Context, f AIEventFilter) ([]AIEvent, int,
 	var events []AIEvent
 	for rows.Next() {
 		var e AIEvent
-		var recordingID, zoneName, className, frameTS, bbox, snapshotPath, metadata, source sql.NullString
+		var recordingID, zoneName, className, frameTS, bbox, snapshotPath, metadata, source, endedAt sql.NullString
 		if err := rows.Scan(&e.ID, &e.CameraID, &recordingID, &e.EventType, &e.Severity,
 			&zoneName, &className, &e.Confidence, &e.FrameIdx, &frameTS,
-			&bbox, &snapshotPath, &metadata, &source, &e.CreatedAt); err != nil {
+			&bbox, &snapshotPath, &metadata, &source, &e.CreatedAt, &endedAt); err != nil {
 			return nil, 0, err
 		}
 		e.RecordingID = recordingID.String
@@ -163,6 +213,7 @@ func (d *DB) ListAIEvents(ctx context.Context, f AIEventFilter) ([]AIEvent, int,
 		e.Metadata = metadata.String
 		e.Source = source.String
 		e.CreatedAt = aiCreatedAtToRFC3339(e.CreatedAt)
+		e.EndedAt = aiCreatedAtToRFC3339(endedAt.String)
 		events = append(events, e)
 	}
 	if err := rows.Err(); err != nil {
@@ -190,14 +241,14 @@ func aiCreatedAtToRFC3339(s string) string {
 
 // GetAIEvent returns a single AI event by ID.
 func (d *DB) GetAIEvent(ctx context.Context, id int64) (*AIEvent, error) {
-	q := `SELECT id, camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at
+	q := `SELECT id, camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at, ended_at
 		FROM ai_events WHERE id = ?`
 	row := d.readConn().QueryRowContext(ctx, q, id)
 	var e AIEvent
-	var recordingID, zoneName, className, frameTS, bbox, snapshotPath, metadata, source sql.NullString
+	var recordingID, zoneName, className, frameTS, bbox, snapshotPath, metadata, source, endedAt sql.NullString
 	err := row.Scan(&e.ID, &e.CameraID, &recordingID, &e.EventType, &e.Severity,
 		&zoneName, &className, &e.Confidence, &e.FrameIdx, &frameTS,
-		&bbox, &snapshotPath, &metadata, &source, &e.CreatedAt)
+		&bbox, &snapshotPath, &metadata, &source, &e.CreatedAt, &endedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -213,6 +264,7 @@ func (d *DB) GetAIEvent(ctx context.Context, id int64) (*AIEvent, error) {
 	e.Metadata = metadata.String
 	e.Source = source.String
 	e.CreatedAt = aiCreatedAtToRFC3339(e.CreatedAt)
+	e.EndedAt = aiCreatedAtToRFC3339(endedAt.String)
 	return &e, nil
 }
 
