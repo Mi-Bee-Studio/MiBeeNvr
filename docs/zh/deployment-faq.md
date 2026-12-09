@@ -89,8 +89,8 @@ sudo install.sh --version v0.16.0
 |---|---|---|
 | `init` 时设端口 | ✅ 支持 | `mibee-nvr init --listen :PORT`，默认 `:9090`，写入 `mibee-nvr.yaml` 的 `server.listen` 字段 |
 | 装完后改端口 | ✅ 可改 | 编辑 `mibee-nvr.yaml` 的 `server.listen` → **重启**进程/容器 |
-| Web UI 改端口 | ✅ 支持 | 设置页「通用/General」可改监听端口（写入 `server.listen`，后端 PUT 自 #270 起接受），保存后重启生效 |
-| 热重载（不重启生效） | ❌ 不支持 | HTTP listener 无法运行时重新 bind，必须重启 |
+| Web UI 改端口 | ✅ 支持 | 设置页「通用/General」可改监听端口；后端先绑定新端口、再排空旧监听器，**无需重启**即在新端口服务 |
+| 热重载（不重启生效） | ✅ 支持（Web UI 路径） | 监听器运行时热切换；直接手改 YAML 仍需重启（没有文件监视） |
 | Docker 端口映射规避冲突 | ❌ host 网络下失效 | 所有 NAS compose 用 `network_mode: host` |
 
 ### 2.3 各"打包安装包"的具体情况
