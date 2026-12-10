@@ -111,9 +111,13 @@ type appDeps struct {
 	// them so windows missed across a restart are re-merged.
 	mergeCatchUpSpecs []timelapse.CatchUpCamera
 	mergeRunFunc      func(ctx context.Context, cameraID string, refTime time.Time) error
-	visionMgr         *vision.Coordinator // NVR→Vision push coordinator
-	motionAnalyzer    *motion.Analyzer    // offline motion-score service (issue #435)
-	pixgateMgr        *pixgate.Manager    // pixel-domain fine gate (issue #636)
+	// timelapseSourceDeleter backs the per-camera delete_recordings_after_merge
+	// option; shared by boot managers and lazily rebuilt ones (config edited at
+	// runtime), wired in buildMaintenanceDeps.
+	timelapseSourceDeleter timelapse.SourceRecordingDeleter
+	visionMgr              *vision.Coordinator // NVR→Vision push coordinator
+	motionAnalyzer         *motion.Analyzer    // offline motion-score service (issue #435)
+	pixgateMgr             *pixgate.Manager    // pixel-domain fine gate (issue #636)
 
 	// Camera + health + relay
 	camMgr       *camera.CameraManager
