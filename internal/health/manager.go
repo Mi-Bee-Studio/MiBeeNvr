@@ -20,6 +20,12 @@ import (
 //   - AlertPipeline — deduplicates and dispatches events to storage + MQTT
 //
 // StatusFunc returns current camera statuses as map[cameraID]status.
+
+// streamAnomalyRetention bounds how long stream_anomaly events are kept at
+// startup cleanup (#83): history stays answerable across restarts, stale rows
+// still expire.
+const streamAnomalyRetention = 7 * 24 * time.Hour
+
 type (
 	StatusFunc func() map[string]string
 	Manager    struct {
@@ -153,10 +159,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		return nil
 	}
 
-	// Clean up old noisy stream_anomaly events on startup
-	// These were caused by a fixed IDR interval detection bug; new ones are genuine.
+	// Retain stream_anomaly history across restarts (#83): the blanket
+	// time.Now() wipe dated from a long-fixed IDR detection bug but also
+	// erased genuine anomaly history on every boot, leaving "when did the
+	// anomalies start" unanswerable (it blocked the 12-03 investigation).
+	// Old rows now expire through a fixed retention window instead.
 	if m.store != nil {
-		deleted, err := m.store.DeleteHealthEventsByType(ctx, string(model.HealthEventStreamAnomaly), time.Now())
+		deleted, err := m.store.DeleteHealthEventsByType(
+			ctx, string(model.HealthEventStreamAnomaly), time.Now().Add(-streamAnomalyRetention))
 		if err != nil {
 			slog.Warn("failed to clean up old health events", "error", err)
 		} else if deleted > 0 {
