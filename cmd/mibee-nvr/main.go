@@ -568,13 +568,21 @@ func main() {
 	install.UnloadDesktopAgents()
 	slog.Info("MiBee NVR stopped")
 	if restartRequested {
-		// Every listener is closed and every service stopped at this point, so
-		// the fresh process can rebind immediately. Re-exec preserves the PID
-		// (systemd/docker keep supervising the same main process).
-		if err := restartSelf(); err != nil {
-			slog.Error("in-process restart failed; exiting so the supervisor can restart", "error", err)
-			os.Exit(1)
-		}
+		restartOrFail()
+	}
+}
+
+// restartOrFail re-execs the binary after a staged restore apply. Every
+// listener is closed and every service stopped by the time this runs, so the
+// fresh process can rebind immediately; re-exec preserves the PID
+// (systemd/docker keep supervising the same main process). Kept as a
+// standalone function (with its own os.Exit call) so gocritic's
+// exitAfterDefer stays quiet in main — same treatment as mustListenTCP and
+// ensureEmbeddedUI: a fatal tail error where main's defers are moot anyway.
+func restartOrFail() {
+	if err := restartSelf(); err != nil {
+		slog.Error("in-process restart failed; exiting so the supervisor can restart", "error", err)
+		os.Exit(1)
 	}
 }
 
