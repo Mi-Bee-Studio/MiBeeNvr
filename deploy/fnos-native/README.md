@@ -30,8 +30,9 @@ app/ui/                desktop launcher config + icons (URL mode, port 9091)
 
 First boot generates `${TRIM_PKGVAR}/mibee-nvr.yaml` (TRIM_PKGVAR =
 `/vol1/@appdata/mibee-nvr-native`) with port-clash-free defaults: HTTP :9091,
-RTSP/FTP/LAN-discovery off, recordings under the package data dir, admin
-a default admin password (change it on first login — see the packaged config). Edit the yaml + restart to customize —
+RTSP/FTP/LAN-discovery off, recordings under the package data dir, and a random
+per-install admin password written to `${TRIM_PKGVAR}/initial-admin-password.txt`
+(0600; change it after the first login). Edit the yaml + restart to customize —
 the full option set is documented in the top-level `docs/`.
 
 The desktop entry opens through the **fnOS unified gateway** (iframe at
@@ -53,6 +54,6 @@ installed (on the fnOS box itself or a build VM) — it just packs the assembled
 directory:
 
 ```
-fnpack build -d deploy/fnos-native/out/mibee-nvr-native
+fnpack build -d deploy/fnos-native/out/mibee-nvr-native-<arch>   # add --nosign for unsigned local builds
 sudo appcenter-cli install-fpk <out>.fpk        # then: appcenter-cli start mibee-nvr-native
 ```

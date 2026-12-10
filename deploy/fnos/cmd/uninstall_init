@@ -1,5 +1,8 @@
 #!/bin/bash
 
-### This script is called before the user uninstalls the application.
+### Called before the user uninstalls the application. Stop the app-managed
+### container so it does not keep running after the package is removed.
+docker stop mibee-nvr >/dev/null 2>&1 || true
+docker rm -f mibee-nvr >/dev/null 2>&1 || true
 
 exit 0

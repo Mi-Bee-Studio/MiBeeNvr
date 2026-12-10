@@ -33,6 +33,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ONLINE=1 builds the online .fpk: no bundled image tars — cmd/main probes
 # ghcr vs the ACR mirror at start and pulls the matching arch. The online
 # package is tiny (~KB) but requires the NAS to reach a registry on install.
+#
+# Signing: fnpack 1.3.3+ signs by default when a developer certificate is
+# imported (`fnpack cert import`). CI imports the certificate from secrets and
+# calls this script unchanged. Local builds without a certificate must set
+# FNPACK_BUILD_ARGS=--nosign (the resulting package is for debugging only).
 # ONLINE uses EMPTY/1 (not 0/1): the canonical-name suffix below relies on
 # ${ONLINE:+-online}, which tests NON-EMPTY — a literal "0" would wrongly add
 # the suffix to offline builds too (v0.11.0: both jobs emitted -online- names
@@ -65,7 +70,7 @@ if ! command -v "$FNPACK" >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ "$ONLINE" -eq 0 ] && ! command -v docker >/dev/null 2>&1; then
+if [ -z "$ONLINE" ] && ! command -v docker >/dev/null 2>&1; then
   echo "ERROR: docker not found on PATH (needed to save the bundled images)." >&2
   exit 1
 fi
@@ -82,7 +87,7 @@ mkdir -p "$IMAGES_DIR"
 rm -f "$IMAGES_DIR"/mibee-nvr-*.tar
 
 UNIFIED_TAG="mibee-nvr:${IMAGE_TAG}"
-if [ "$ONLINE" -eq 1 ]; then
+if [ -n "$ONLINE" ]; then
   echo "Online mode: skipping bundled images (cmd/main pulls at install time)."
 else
 for arch in $ARCHES; do
@@ -151,7 +156,8 @@ done
 
 # ---- 3. Pack ---------------------------------------------------------------
 echo "Building .fpk with version ${VERSION}..."
-( cd "$SCRIPT_DIR" && "$FNPACK" build )
+# shellcheck disable=SC2086  # FNPACK_BUILD_ARGS is intentionally word-split.
+( cd "$SCRIPT_DIR" && "$FNPACK" build ${FNPACK_BUILD_ARGS:-} )
 
 # ---- 4. Canonical output name ------------------------------------------------
 # fnpack derives its own filename from the manifest; rename to a deterministic
