@@ -116,9 +116,9 @@ func baseScore(status string) int {
 // penalty already fades as a cluster ages out; the ramp removes the one-shot
 // slam that made the score pin itself low for the rest of the hour.
 const (
-	anomalyFreeUpTo     = 5   // ≤5/h is normal device-side churn
-	anomalySaturateAt   = 120 // ≥120/h is sustained severe trouble
-	anomalyMaxPenalty   = 25  // same ceiling as the old >10 step
+	anomalyFreeUpTo   = 5   // ≤5/h is normal device-side churn
+	anomalySaturateAt = 120 // ≥120/h is sustained severe trouble
+	anomalyMaxPenalty = 25  // same ceiling as the old >10 step
 )
 
 // anomalyPenalty maps the last-hour anomaly count to a 0..-25 penalty,

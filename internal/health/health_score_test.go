@@ -113,9 +113,9 @@ func TestHealthScore_AnomalyPenaltyGraduated(t *testing.T) {
 	// Continuous ramp (#83): penalty grows with the hourly anomaly rate
 	// and saturates at -25; no two-step jumps.
 	cases := []struct {
-		count   int
-		score   int
-		impact  int
+		count  int
+		score  int
+		impact int
 	}{
 		{28, 95, -5},
 		{62, 88, -12},
