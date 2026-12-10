@@ -47,8 +47,7 @@ func (s *switchableNodeList) currentSignal() string {
 func newSwitchableNodeList(t *testing.T, initial string) (nodesURL string, f *switchableNodeList) {
 	t.Helper()
 	f = &switchableNodeList{signal: initial, hits: &atomic.Int64{}}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -69,8 +68,7 @@ func newWelcomeSignal(t *testing.T, sessionID string) (url string, hellos *atomi
 	t.Helper()
 	up := websocket.Upgrader{}
 	hellos = &atomic.Int64{}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -110,8 +108,7 @@ func newWelcomeSignal(t *testing.T, sessionID string) (url string, hellos *atomi
 func newDrainingSignal(t *testing.T) string {
 	t.Helper()
 	up := websocket.Upgrader{}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/readyz" {
 			w.WriteHeader(http.StatusOK)
 			return
