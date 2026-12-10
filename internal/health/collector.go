@@ -2,6 +2,8 @@ package health
 
 import (
 	"encoding/json"
+	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +20,18 @@ const (
 	anomalyKeyFPS     = "fps"
 	anomalyKeyBitrate = "bitrate"
 	anomalyKeyIDR     = "idr"
+
+	// IDR self-baseline (#83 detection-side root fix): the global
+	// max_idr_interval default (60s) systematically mismatches the fleet —
+	// 3-5min GOP cameras trip it in normal operation, and the resulting
+	// stream_anomaly events were the main feed of health-score misfires.
+	// Once a camera has enough observed inter-IDR intervals, the effective
+	// cap is max(configured cap, idrAdaptiveFactor × trailing P90) — only
+	// ever looser than the config, never tighter. A genuine stall (no IDR
+	// at all) still exceeds any P90-derived window and gets flagged.
+	idrAdaptiveFactor   = 2
+	idrBaselineMinCount = 8  // samples required before the baseline applies
+	idrSampleRingCap    = 32 // trailing window; old samples fall off
 )
 
 // StreamStats holds computed statistics for a camera stream.
@@ -48,9 +62,14 @@ type StreamStatsCollector struct {
 	maxIDRInterval         time.Duration
 	windowSize             time.Duration
 
-	mu                 sync.Mutex
-	cameras            map[string]*cameraStats
-	prevBitrate        map[string]float64
+	mu          sync.Mutex
+	cameras     map[string]*cameraStats
+	prevBitrate map[string]float64
+	// prevIDR / idrSamples feed the per-camera IDR self-baseline: prevIDR is
+	// the last seen lastIDR timestamp (a newer one means an IDR just happened
+	// and the gap is a sample), idrSamples is the trailing interval ring.
+	prevIDR            map[string]time.Time
+	idrSamples         map[string][]time.Duration
 	consecutiveAnomaly map[string]map[string]int // cameraID → anomalyKey → count
 
 	// Per-camera threshold overrides
@@ -82,6 +101,8 @@ func NewStreamStatsCollector(
 		windowSize:             windowSize,
 		cameras:                make(map[string]*cameraStats),
 		prevBitrate:            make(map[string]float64),
+		prevIDR:                make(map[string]time.Time),
+		idrSamples:             make(map[string][]time.Duration),
 		cameraOverrides:        make(map[string]*collectorOverride),
 		consecutiveAnomaly:     make(map[string]map[string]int),
 		eventHandler:           handler,
@@ -270,11 +291,24 @@ func (s *StreamStatsCollector) CheckAndReset() {
 			s.resetAnomalyStreak(cameraID, anomalyKeyBitrate)
 		}
 
-		// Check IDR interval
+		// Check IDR interval against the self-baselined cap
 		if v := stats.lastIDRTime.Load(); v != nil {
 			if lastIDR, ok := v.(time.Time); ok {
+				s.mu.Lock()
+				prevSeen, hadPrev := s.prevIDR[cameraID]
+				s.prevIDR[cameraID] = lastIDR
+				var samples []time.Duration
+				if hadPrev && lastIDR.After(prevSeen) {
+					// A new IDR landed since the last check: the gap between
+					// the two IDRs is this camera's real GOP cadence.
+					s.idrSamples[cameraID] = appendIDRSample(s.idrSamples[cameraID], lastIDR.Sub(prevSeen))
+				}
+				samples = append(samples, s.idrSamples[cameraID]...)
+				s.mu.Unlock()
+
+				effectiveMax := effectiveMaxIDR(maxIDR, samples)
 				since := time.Since(lastIDR)
-				if since > maxIDR {
+				if since > effectiveMax {
 					streak := s.incrementAnomalyStreak(cameraID, anomalyKeyIDR)
 					if streak >= minConsecutiveChecks {
 						s.emitEvent(cameraID, model.HealthEvent{
@@ -284,7 +318,7 @@ func (s *StreamStatsCollector) CheckAndReset() {
 							Message:   "IDR interval too long",
 							Metadata: mustJSON(map[string]any{
 								"idr_interval": since.String(),
-								"max":          maxIDR.String(),
+								"max":          effectiveMax.String(),
 							}),
 						})
 					}
@@ -314,9 +348,53 @@ func (s *StreamStatsCollector) RemoveCamera(cameraID string) {
 	s.mu.Lock()
 	delete(s.cameras, cameraID)
 	delete(s.prevBitrate, cameraID)
+	delete(s.prevIDR, cameraID)
+	delete(s.idrSamples, cameraID)
 	delete(s.cameraOverrides, cameraID)
 	delete(s.consecutiveAnomaly, cameraID)
 	s.mu.Unlock()
+}
+
+// appendIDRSample appends one observed inter-IDR interval to the trailing
+// ring, evicting the oldest sample beyond the cap.
+func appendIDRSample(samples []time.Duration, d time.Duration) []time.Duration {
+	samples = append(samples, d)
+	if len(samples) > idrSampleRingCap {
+		copy(samples, samples[1:])
+		return samples[:idrSampleRingCap]
+	}
+	return samples
+}
+
+// effectiveMaxIDR resolves the anomaly cap for one check: the configured cap
+// until the baseline has enough samples, then max(configured, factor×P90) —
+// self-learning looser for long-GOP cameras, identical for normal ones.
+func effectiveMaxIDR(configured time.Duration, samples []time.Duration) time.Duration {
+	if configured <= 0 {
+		return 0 // detection disabled
+	}
+	if len(samples) < idrBaselineMinCount {
+		return configured
+	}
+	if adaptive := idrAdaptiveFactor * percentile90(samples); adaptive > configured {
+		return adaptive
+	}
+	return configured
+}
+
+// percentile90 returns the P90 of the given samples (ascending-rank).
+// Caller guarantees non-empty.
+func percentile90(samples []time.Duration) time.Duration {
+	sorted := append([]time.Duration(nil), samples...)
+	slices.Sort(sorted)
+	idx := int(math.Ceil(0.9*float64(len(sorted)))) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(sorted) {
+		idx = len(sorted) - 1
+	}
+	return sorted[idx]
 }
 
 // SetCameraOverride sets per-camera threshold overrides for the collector.
