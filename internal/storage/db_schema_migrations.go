@@ -482,3 +482,23 @@ func (d *DB) ensureAIEventsEndedAtColumn(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ensureCamerasConfigJSONColumn adds cameras.config_json (v48, #1349 — the
+// YAML-level config snapshot taken at archive time so a GB28181 channel's
+// re-enroll can inherit operator edits). Idempotent: checks pragma
+// table_info before the ALTER, so re-running on a current database is a
+// no-op.
+func (d *DB) ensureCamerasConfigJSONColumn(ctx context.Context) error {
+	var colExists int
+	if err := d.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('cameras') WHERE name='config_json'`,
+	).Scan(&colExists); err != nil {
+		return fmt.Errorf("check cameras.config_json column: %w", err)
+	}
+	if colExists == 0 {
+		if _, err := d.db.ExecContext(ctx, `ALTER TABLE cameras ADD COLUMN config_json TEXT DEFAULT ''`); err != nil {
+			return fmt.Errorf("add cameras.config_json column: %w", err)
+		}
+	}
+	return nil
+}
