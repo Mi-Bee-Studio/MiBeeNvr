@@ -83,7 +83,7 @@ func TestCollectorIDRAdaptiveNeverTightens(t *testing.T) {
 	// 短 GOP 相机（2s 历史画像）：自适应上限 = max(30s, 4s) = 30s——
 	// 自画像只能放宽，不收紧配置上限。
 	c.mu.Lock()
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		c.idrSamples["cam-1"] = append(c.idrSamples["cam-1"], 2*time.Second)
 	}
 	c.prevIDR["cam-1"] = time.Now().Add(-2 * time.Second)
