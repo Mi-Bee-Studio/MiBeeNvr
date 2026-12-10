@@ -27,6 +27,43 @@ func (d *DB) UnarchiveCamera(ctx context.Context, cameraID string) error {
 	return err
 }
 
+// SaveCameraConfigJSON snapshots the full YAML-level camera config at archive
+// time (#1349): the archive path removes the entry from config YAML, and the
+// plain DB row (display fields only) cannot restore operator edits — names,
+// audio flags, recording settings — when a GB28181 channel re-enrolls after a
+// transient catalog gap. Failure is non-blocking for the archive itself
+// (callers log and continue).
+func (d *DB) SaveCameraConfigJSON(ctx context.Context, cameraID, cfgJSON string) error {
+	_, err := d.db.ExecContext(ctx,
+		"UPDATE cameras SET config_json=? WHERE id=?", cfgJSON, cameraID)
+	if err != nil {
+		return fmt.Errorf("save camera config snapshot: %w", err)
+	}
+	return nil
+}
+
+// ArchivedCameraConfigJSONs returns the config snapshots of archived cameras
+// (non-empty snapshots only), oldest archive first. Callers parse each and
+// match protocol-specific bindings — e.g. the GB28181 re-enroll inheritance
+// (#1349); the storage layer stays schema-agnostic about the payload.
+func (d *DB) ArchivedCameraConfigJSONs(ctx context.Context) ([]string, error) {
+	rows, err := d.readConn().QueryContext(ctx,
+		`SELECT config_json FROM cameras WHERE archived=1 AND config_json<>'' ORDER BY archived_at`)
+	if err != nil {
+		return nil, fmt.Errorf("list archived camera config snapshots: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("scan archived camera config snapshot: %w", err)
+		}
+		out = append(out, raw)
+	}
+	return out, rows.Err()
+}
+
 // ArchiveAllRecordings marks all non-archived recordings for a camera as archived.
 // Returns the number of rows affected.
 func (d *DB) ArchiveAllRecordings(ctx context.Context, cameraID string) (int64, error) {

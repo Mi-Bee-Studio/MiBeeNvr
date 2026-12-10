@@ -8,6 +8,7 @@ package camera
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
@@ -208,6 +209,18 @@ func (cm *CameraManager) gbEnrollCandidate(deviceID, channelID, name, sourceIP s
 			"device", deviceID, "channel", channelID, "source_ip", sourceIP)
 	}
 
+	// Re-enroll inheritance (#1349): a channel that transiently dropped out
+	// of the catalog was retired to the archive, and its operator edits
+	// (rename, audio flags, recording settings — everything YAML-level) left
+	// the config with it. When the channel returns, restore the archived
+	// snapshot instead of factory defaults; a fresh catalog name does NOT
+	// win. The DB-side fields (group, description) never left the row.
+	if cam, ok := cm.gbArchivedChannelConfig(deviceID, channelID); ok {
+		slog.Info("gb28181: re-enroll inherits archived config",
+			"device", deviceID, "channel", channelID, "camera", cam.ID)
+		return cam, true
+	}
+
 	cameraName := name
 	if cameraName == "" {
 		cameraName = "GB28181 " + channelID
@@ -247,6 +260,35 @@ func (cm *CameraManager) gbEnrollCandidate(deviceID, channelID, name, sourceIP s
 // gbAllowSameIPEnroll reports the gb28181.allow_same_ip_enroll opt-in (#596).
 func (cm *CameraManager) gbAllowSameIPEnroll() bool {
 	return cm.cfg != nil && cm.cfg.GB28181.AllowSameIPEnroll
+}
+
+// gbArchivedChannelConfig finds an archived camera's config snapshot bound to
+// this GB28181 device+channel (#1349). The re-enroll path uses it to restore
+// operator edits. Only a snapshot whose parsed binding matches exactly is
+// returned, with the identity fields re-stamped from the live binding;
+// unparseable snapshots are skipped (fall through to factory defaults).
+func (cm *CameraManager) gbArchivedChannelConfig(deviceID, channelID string) (config.CameraConfig, bool) {
+	if cm.db == nil {
+		return config.CameraConfig{}, false
+	}
+	raws, err := cm.db.ArchivedCameraConfigJSONs(context.Background())
+	if err != nil {
+		slog.Warn("gb28181: failed to list archived config snapshots", "error", err)
+		return config.CameraConfig{}, false
+	}
+	for _, raw := range raws {
+		var cam config.CameraConfig
+		if err := json.Unmarshal([]byte(raw), &cam); err != nil {
+			slog.Warn("gb28181: skipping unparseable archived config snapshot", "error", err)
+			continue
+		}
+		if cam.GB28181.DeviceID == deviceID && cam.GB28181.ChannelID == channelID {
+			cam.Protocol = string(model.ProtoGB28181)
+			cam.GB28181 = config.GB28181ChannelConfig{DeviceID: deviceID, ChannelID: channelID}
+			return cam, true
+		}
+	}
+	return config.CameraConfig{}, false
 }
 
 // gbSerialCache memoizes probed device serials (device_id → serial) for the
