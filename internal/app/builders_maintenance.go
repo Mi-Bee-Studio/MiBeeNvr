@@ -257,6 +257,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// manager is built after them. BatchDeleteRecordingsWithFiles skips
 	// recordings being processed by MiBeeVision.
 	tlSourceDeleter := timelapseSourceDeleter{cm: cleanupMgr}
+	deps.timelapseSourceDeleter = tlSourceDeleter
 	for _, mgr := range deps.periodicMergeManagers {
 		mgr.SetSourceRecordingDeleter(tlSourceDeleter)
 	}

@@ -10,7 +10,9 @@
 # manage it. This runs in the START phase, after files are extracted, so the
 # image tar is on disk and the load succeeds.
 #
-# Runs as root (config/privilege run-as: root) — needs the Docker socket.
+# Runs as the package user (config/privilege run-as: package) with the
+# `docker` group so it can drive the Docker socket. The long-running service
+# is the container, which drops to UID/GID 1000 inside the image.
 #
 # Exit codes (fnOS): 0 = ok / running, 1 = error, 3 = not running (status).
 set +e
@@ -216,6 +218,11 @@ case "$1" in
   start)
     log "=== start === arch=${TRIM_SYS_ARCH:-<unset>} port=$PORT"
     if is_running; then log "already running"; exit 0; fi
+    if ! docker info >/dev/null 2>&1; then
+      log "docker daemon not accessible (user=$(id -un) uid=$(id -u)); check join-groups"
+      echo "[mibee-nvr] Cannot access the Docker daemon. Ensure the app user is in the 'docker' group." > "$LOG"
+      exit 1
+    fi
     ensure_image || exit 1
     mkdir -p "$DATA_DIR"
     # Remove a stale socket left by an unclean shutdown before the new

@@ -1,5 +1,10 @@
 #!/bin/bash
 
-### This script is called after the user uninstalls the application.
+### Called after the user uninstalls the application. Best-effort cleanup of
+### the container and the image loaded by this package.
+docker rm -f mibee-nvr >/dev/null 2>&1 || true
+if [ -n "${TRIM_APPVER:-}" ]; then
+  docker rmi "mibee-nvr:${TRIM_APPVER}" >/dev/null 2>&1 || true
+fi
 
 exit 0

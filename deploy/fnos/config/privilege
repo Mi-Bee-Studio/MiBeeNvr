@@ -1,7 +1,8 @@
 {
   "defaults": {
-    "run-as": "root"
+    "run-as": "package"
   },
   "username": "mibee-nvr",
-  "groupname": "mibee-nvr"
+  "groupname": "mibee-nvr",
+  "join-groups": ["docker"]
 }
