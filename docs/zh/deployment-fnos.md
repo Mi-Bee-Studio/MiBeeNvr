@@ -82,3 +82,34 @@ fnOS 通过应用生命周期驱动升级：提升 `manifest.version` + 镜像 t
 ## 图标
 
 `ICON.PNG` / `ICON_256.PNG` / `app/ui/images/icon_{64,256}.png` 是纯色占位图。上架前请用真实 logo 替换（仅支持 PNG，不支持 SVG）。
+
+## Docker 版 → 原生版迁移
+
+飞牛商店同时提供 Docker 封装版（`.fpk`）与原生本地版，两者的数据目录互不通用——
+直接卸载 Docker 版再装原生版，配置与相机清单不会自动带过去，需要走一次备份/恢复：
+
+1. **迁移前（Docker 版仍在运行）**导出备份包（配置 + 数据库索引，不含录像文件）：
+   Web UI → 设置 → 备份，或：
+
+   ```bash
+   curl -u admin:你的密码 "http://<NVR地址>:9090/api/backup?include_secrets=1" -o nvr-backup.tar.gz
+   ```
+
+   `include_secrets=1` 保留相机凭据等完整配置——迁移场景必需，注意保管备份文件。
+
+2. **安装原生版**并完成首次初始化。
+3. **导入备份**：Web UI → 设置 → 备份 → 恢复，或：
+
+   ```bash
+   curl -u admin:你的密码 -F backup=@nvr-backup.tar.gz http://<NVR地址>:9090/api/backup/restore
+   ```
+
+   校验通过后以 `*.restore-pending` 暂存，服务重启（或下次启动）时自动安装生效——详见[备份与恢复](backup-restore.md)的恢复一节。
+
+4. **录像文件不在备份包里**。要保留历史录像，把 Docker 数据卷里的录像根目录
+   （默认 `/data/recordings`，`docker inspect mibee-nvr` 查看 `/data` 的宿主源路径）
+   整体拷贝到原生版的录像根目录，保持相对路径结构不变；目录位置不一致时，恢复后
+   用 `repair` 相关命令重建索引。只想迁移配置、不要历史录像可跳过这步。
+5. **收尾**：确认相机全部在线后再卸载 Docker 版（勾选"删除应用数据"释放空间）。
+
+机制细节见[备份与恢复](backup-restore.md)。
