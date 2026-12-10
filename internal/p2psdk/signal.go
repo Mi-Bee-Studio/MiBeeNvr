@@ -210,7 +210,15 @@ func (sc *signalingClient) resolveDialTarget(ctx context.Context) dialTarget {
 	return target
 }
 
-func (sc *signalingClient) connect(ctx context.Context) (*Welcome, error) {
+// dialResolved resolves the dial target through discovery (an empty NodesURL
+// or a failed discovery falls back to the configured URL), dials it with the
+// DNS plan-A Host/SNI handling, and — probe race: the discovered node
+// answered readyz but died before the dial — retries the configured URL
+// straight once (#48: every failure path keeps ServerURL with the caller's
+// own TLS config). connect() and every reconnect-ladder rung share this so a
+// scaling event (a temporary node draining or expiring, #62) re-homes the
+// device onto a surviving node without operator action.
+func (sc *signalingClient) dialResolved(ctx context.Context) (*websocket.Conn, error) {
 	target := sc.resolveDialTarget(ctx)
 	dialer := &websocket.Dialer{
 		TLSClientConfig:  target.tlsConfig,
@@ -225,18 +233,31 @@ func (sc *signalingClient) connect(ctx context.Context) (*Welcome, error) {
 		reqHeaders.Set("Host", target.serverName)
 	}
 	conn, resp, err := dialer.DialContext(ctx, target.url, reqHeaders)
-	if err != nil {
-		// The discovered node may be freshly dead (probe raced): one
-		// straight retry on the configured URL before giving the rung up.
-		// Restore the caller's TLS config — the discovered host's SNI is
-		// meaningless for the configured fallback.
-		dialer.TLSClientConfig = sc.cfg.TLSConfig
-		conn, resp, err = dialer.DialContext(ctx, sc.cfg.ServerURL, http.Header{})
-		if err != nil {
-			return nil, fmt.Errorf("dial signaling: %w", err)
-		}
+	if err == nil {
+		_ = resp.Body.Close()
+		return conn, nil
 	}
-	defer func() { _ = resp.Body.Close() }()
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	// The discovered node may be freshly dead (probe raced): one
+	// straight retry on the configured URL before giving the rung up.
+	// Restore the caller's TLS config — the discovered host's SNI is
+	// meaningless for the configured fallback.
+	dialer.TLSClientConfig = sc.cfg.TLSConfig
+	conn, resp, err = dialer.DialContext(ctx, sc.cfg.ServerURL, http.Header{})
+	if err != nil {
+		return nil, fmt.Errorf("dial signaling: %w", err)
+	}
+	_ = resp.Body.Close()
+	return conn, nil
+}
+
+func (sc *signalingClient) connect(ctx context.Context) (*Welcome, error) {
+	conn, err := sc.dialResolved(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	sc.connMu.Lock()
 	sc.conn = conn
@@ -503,22 +524,20 @@ func reconnectDelay(attempt int, baseDelay, maxDelay, cooldown time.Duration) ti
 }
 
 // reconnectAttempt performs one ladder step: dial, optional resume, full
-// hello. Returns true when the ladder must stop (success or abandonment).
+// hello. The dial goes through discovery (dialResolved), so a scaling event
+// (#62) re-homes the device onto a surviving node instead of pinning it to
+// the configured URL. Returns true when the ladder must stop (success or
+// abandonment).
 func (sc *signalingClient) reconnectAttempt(attempt int) bool {
-	dialer := &websocket.Dialer{
-		TLSClientConfig:  sc.cfg.TLSConfig,
-		HandshakeTimeout: sc.cfg.handshakeTimeout(),
-	}
-	conn, resp, err := dialer.Dial(sc.cfg.ServerURL, http.Header{})
+	conn, err := sc.dialResolved(context.Background())
 	if err != nil {
 		sc.logger.Warn("reconnect dial failed", attemptKey, attempt+1, errorKey, err)
 		return false
 	}
-	_ = resp.Body.Close()
 
 	// ── Attempt session resume if we have a session ID ────────────
 	if sc.lastSessionID != "" {
-		resumed, rconn, rerr := sc.tryResumeOrRedial(dialer, conn, attempt)
+		resumed, rconn, rerr := sc.tryResumeOrRedial(conn, attempt)
 		if rerr != nil {
 			return false
 		}
@@ -793,6 +812,12 @@ func (sc *signalingClient) readWelcomeOrClose(conn *websocket.Conn) (*Message, e
 	_, raw, err := conn.ReadMessage()
 	if err != nil {
 		_ = conn.Close()
+		// #163/#62: node_draining means this node just left discovery —
+		// drop the cached answer so the next rung re-discovers onto one
+		// that still admits peers (same treatment connect()'s welcome
+		// path gives). Not auth-class: the drain gate sits before
+		// credential verification, so nothing here burns a token.
+		sc.noteNodeDrainingClose(err)
 		if cls := classifyCloseError(err); cls != authCloseNone {
 			if sc.noteAuthClassClose(cls) {
 				sc.logger.Warn("reconnect ladder abandoned: auth-class close",
@@ -814,12 +839,13 @@ func (sc *signalingClient) readWelcomeOrClose(conn *websocket.Conn) (*Message, e
 var errNotWelcome = errors.New("signaling answer was not a welcome")
 
 // tryResumeOrRedial attempts signal_resume on a freshly dialed connection;
-// when the resume is rejected (single-use window miss) it redials for a
-// full hello. Returns (resumed=true, liveConn) on resume success,
+// when the resume is rejected (single-use window miss) it redials — again
+// through discovery (dialResolved), keeping the whole ladder scaling-aware —
+// for a full hello. Returns (resumed=true, liveConn) on resume success,
 // (false, redialedConn) for the hello path, or an error when both dials
 // failed and the ladder should advance to the next attempt.
 func (sc *signalingClient) tryResumeOrRedial(
-	dialer *websocket.Dialer, conn *websocket.Conn, attempt int,
+	conn *websocket.Conn, attempt int,
 ) (bool, *websocket.Conn, error) {
 	if sc.tryResume(conn) {
 		return true, conn, nil
@@ -829,12 +855,11 @@ func (sc *signalingClient) tryResumeOrRedial(
 	// forever (the resume window is single-use).
 	sc.logger.Debug("resume failed, falling back to full handshake")
 	_ = conn.Close()
-	redialed, resp, err := dialer.Dial(sc.cfg.ServerURL, http.Header{})
+	redialed, err := sc.dialResolved(context.Background())
 	if err != nil {
 		sc.logger.Warn("reconnect dial failed", attemptKey, attempt+1, errorKey, err)
 		return false, nil, err
 	}
-	_ = resp.Body.Close()
 	return false, redialed, nil
 }
 
