@@ -212,6 +212,34 @@ jobs:
           python3 tests/check_spa_embed.py
           CGO_ENABLED=0 go build -trimpath ./cmd/mibee-nvr/
 
+      # SPA console smoke (#1358): headless chromium against the binary just
+      # built, asserting zero JS console/page errors on login, the core
+      # pages, and every settings category. The "$derived threw and the
+      # panel silently rendered dead" class of bug always shows in a real
+      # console; jsdom unit tests and stubbed shell tests cannot see it.
+      - name: Cache Playwright chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-chromium
+
+      - name: SPA console smoke
+        run: |
+          mkdir -p /tmp/nvr-smoke/data
+          printf 'server:\n  listen: "127.0.0.1:18090"\nstorage:\n  root_dir: "/tmp/nvr-smoke/data"\n' > /tmp/nvr-smoke/config.yaml
+          ./mibee-nvr --config /tmp/nvr-smoke/config.yaml > /tmp/nvr-smoke/server.log 2>&1 &
+          server_pid=$!
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:18090/api/health >/dev/null && break
+            sleep 1
+          done
+          cd web
+          timeout 420 npx playwright install chromium --with-deps
+          timeout 300 npx playwright test
+          rc=$?
+          kill $server_pid 2>/dev/null || true
+          exit $rc
+
   # Desktop compile guard: release.yml ships windows/amd64 + darwin
   # amd64/arm64 binaries, but nothing else compiles those GOOSes — without
   # this job a linux-green PR could break the desktop targets and we'd only
