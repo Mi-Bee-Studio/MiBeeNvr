@@ -11,10 +11,12 @@ import (
 
 // --- Mocks ---
 
-// mockStorage tracks InsertHealthEvent calls.
+// mockStorage tracks InsertHealthEvent and DeleteHealthEventsByType calls.
 type mockStorage struct {
-	mu     sync.Mutex
-	events []model.HealthEvent
+	mu            sync.Mutex
+	events        []model.HealthEvent
+	deletedTypes  []string
+	deletedBefore []time.Time
 }
 
 func (m *mockStorage) InsertHealthEvent(_ context.Context, event model.HealthEvent) error {
@@ -28,7 +30,11 @@ func (m *mockStorage) GetLatestCameraHealth(_ context.Context, _ string) (*model
 	return nil, nil
 }
 
-func (m *mockStorage) DeleteHealthEventsByType(_ context.Context, _ string, _ time.Time) (int64, error) {
+func (m *mockStorage) DeleteHealthEventsByType(_ context.Context, eventType string, before time.Time) (int64, error) {
+	m.mu.Lock()
+	m.deletedTypes = append(m.deletedTypes, eventType)
+	m.deletedBefore = append(m.deletedBefore, before)
+	m.mu.Unlock()
 	return 0, nil
 }
 
@@ -39,6 +45,18 @@ func (m *mockStorage) insertedEvents(t *testing.T) []model.HealthEvent {
 	cp := make([]model.HealthEvent, len(m.events))
 	copy(cp, m.events)
 	return cp
+}
+
+// deletionCalls snapshots the recorded DeleteHealthEventsByType calls.
+func (m *mockStorage) deletionCalls(t *testing.T) ([]string, []time.Time) {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	types := make([]string, len(m.deletedTypes))
+	copy(types, m.deletedTypes)
+	befores := make([]time.Time, len(m.deletedBefore))
+	copy(befores, m.deletedBefore)
+	return types, befores
 }
 
 // mockMQTT tracks Publish calls.

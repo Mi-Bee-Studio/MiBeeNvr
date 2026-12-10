@@ -138,3 +138,9 @@ Currently covering: **v0.16 (v0.16.0 – v0.16.2, latest) · v0.15 (v0.15.0) · 
 - **Symptom**: on some NAS distributions LAN discovery / pairing returns nothing without any error (mDNS registration fails silently).
 - **Workaround**: upgrade to v0.15.0; as a stopgap, add the camera by IP.
 - **Fix**: v0.15.0.
+
+### Persistent auth failures after a Docker-edition upgrade
+
+- **Symptom**: an individual fnOS user reported persistent "auth failed" after upgrading the Docker edition; reinstalling as the native edition was the workaround (single report, root cause under diagnosis).
+- **Workaround**: clear the browser site cache once and sign in again (a stale SPA service worker can keep the upgraded page on an old session); make sure the access path is right (the desktop icon goes through the fnOS gateway, or connect directly on `<address>:9090`). If it still fails, please report where it appears (web login vs camera streaming) plus logs so we can diagnose.
+- **Fix**: pending diagnosis.

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Assemble the fnOS native fpk project for MiBee NVR. Run from repo root:
 #   bash deploy/fnos-native/build.sh [version]
-# Produces deploy/fnos-native/out/mibee-nvr-native/ ready for `fnpack build`.
+# Produces deploy/fnos-native/out/mibee-nvr-native-<arch>/ ready for `fnpack build`.
+#
+# Signing: fnpack 1.3.3+ signs by default when a developer certificate is
+# imported. Local builds without a certificate must call
+# `fnpack build --nosign` (debug only); CI imports the cert before packing.
 set -euo pipefail
 
 VERSION="${1:-0.0.0}"
@@ -18,6 +22,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="${ROOT}/deploy/fnos-native"
 OUT="${HERE}/out/mibee-nvr-native-${ARCH}"
 
+# Start from a clean directory so a previous arch's files cannot leak in.
+rm -rf "${OUT}"
+
 cd "${ROOT}"
 
 echo "==> building web UI"
@@ -31,12 +38,13 @@ mkdir -p internal/ui/static
 cp -r web/dist/* internal/ui/static/
 
 echo "==> cross-compiling linux/${ARCH} static binary (fnOS platform=${FN_PLATFORM})"
+mkdir -p "${OUT}/app/bin"
 CGO_ENABLED=0 GOOS=linux GOARCH=${ARCH} \
   go build -trimpath -ldflags "-s -w -X main.appVersion=${VERSION}" \
   -o "${OUT}/app/bin/mibee-nvr" ./cmd/mibee-nvr/
 
 echo "==> assembling fnpack project"
-mkdir -p "${OUT}/app/ui/images" "${OUT}/config" "${OUT}/cmd"
+mkdir -p "${OUT}/app/ui/images" "${OUT}/config" "${OUT}/cmd" "${OUT}/wizard"
 cp "${HERE}/manifest" "${OUT}/manifest"
 sed -i "s/^platform .*/platform               = ${FN_PLATFORM}/" "${OUT}/manifest"
 sed -i "s/^version               = .*/version               = ${VERSION}/" "${OUT}/manifest"
@@ -45,8 +53,14 @@ chmod +x "${OUT}/cmd/main"
 for hook in install_init install_callback uninstall_init uninstall_callback \
             upgrade_init upgrade_callback config_init config_callback; do
   printf '#!/bin/bash\nexit 0\n' > "${OUT}/cmd/${hook}"
-  chmod +x "${OUT}/cmd/${hook}"
 done
+for f in "${OUT}"/cmd/*; do
+  if grep -q $'\r' "$f"; then
+    echo "normalizing CRLF -> LF: $f"
+    tr -d '\r' < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  fi
+done
+chmod +x "${OUT}"/cmd/*
 cp "${HERE}/config/privilege" "${HERE}/config/resource" "${OUT}/config/"
 cp "${HERE}/app/ui/config" "${OUT}/app/ui/config"
 cp "${ROOT}/deploy/fnos/ICON.PNG" "${ROOT}/deploy/fnos/ICON_256.PNG" "${OUT}/"

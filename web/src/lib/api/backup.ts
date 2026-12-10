@@ -13,6 +13,8 @@ import {
 
 export interface BackupRestoreResult {
   restart_required: boolean;
+  /** True when the restore asked for an immediate apply and the NVR is restarting itself. */
+  restart_scheduled?: boolean;
   config_skipped: boolean;
   manifest?: {
     created_at?: string;
@@ -29,10 +31,12 @@ export function downloadBackup(includeSecrets: boolean): Promise<Blob> {
 }
 
 // Stage an uploaded bundle for the next start. multipart field: "backup".
-export function restoreBackup(file: File): Promise<BackupRestoreResult> {
+// restart=true asks the NVR to apply it immediately by restarting itself
+// (unsupported platforms answer restart_scheduled=false).
+export function restoreBackup(file: File, restart = false): Promise<BackupRestoreResult> {
   const form = new FormData();
   form.append('backup', file);
-  return apiRequestForm<BackupRestoreResult>('/backup/restore', form);
+  return apiRequestForm<BackupRestoreResult>(`/backup/restore${restart ? '?restart=1' : ''}`, form);
 }
 
 // apiRequest always sets a JSON Content-Type, which would break the multipart

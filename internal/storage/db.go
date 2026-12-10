@@ -318,8 +318,14 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // v47: added ai_events.ended_at (duration events — created_at is the start,
 // ended_at the end; NULL = point event). Ensured via idempotent ALTER.
 //
+// v48: added cameras.config_json (#1349 — the full YAML-level camera config
+// snapshotted at archive time, so a GB28181 channel that re-enrolls after a
+// transient catalog gap inherits the operator's edits instead of factory
+// defaults; the plain DB row only carries display fields). Ensured via
+// idempotent ALTER.
+//
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "47"
+const currentSchemaVersion = "48"
 
 // CurrentSchemaVersion exposes the schema version as an int for callers that
 // must compare it against a backup manifest (#1216).
@@ -366,6 +372,7 @@ func (d *DB) Init(ctx context.Context) error {
         srt_stream_id TEXT DEFAULT '',
         group_name TEXT DEFAULT '',
         audio_link_camera_id TEXT DEFAULT '',
+        config_json TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );`
 	recSQL := `CREATE TABLE IF NOT EXISTS recordings (
@@ -744,6 +751,11 @@ func (d *DB) Init(ctx context.Context) error {
 
 	// ── Column backfill for pre-v47 databases: ai_events.ended_at ──
 	if err := d.ensureAIEventsEndedAtColumn(ctx); err != nil {
+		return err
+	}
+
+	// ── Column backfill for pre-v48 databases: cameras.config_json (#1349) ──
+	if err := d.ensureCamerasConfigJSONColumn(ctx); err != nil {
 		return err
 	}
 

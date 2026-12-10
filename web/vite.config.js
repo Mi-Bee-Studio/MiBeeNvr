@@ -166,5 +166,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.js'],
+    // Playwright owns e2e/ (#1358): vitest's default include would sweep
+    // e2e/*.spec.ts into jsdom, where Playwright's test.describe throws.
+    exclude: ['**/node_modules/**', 'e2e/**'],
   },
 })

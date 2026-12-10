@@ -2,10 +2,11 @@
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { DatabaseBackup, Download, Upload } from 'lucide-svelte';
-  import { downloadBackup, restoreBackup, type BackupRestoreResult } from '$lib/api';
+  import { downloadBackup, healthCheck, restoreBackup, type BackupRestoreResult } from '$lib/api';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 
   let includeSecrets = $state(false);
+  let restartAfterRestore = $state(true);
   let downloading = $state(false);
   let restoreFile = $state<File | null>(null);
   let showRestoreConfirm = $state(false);
@@ -46,8 +47,13 @@
     if (!restoreFile) return;
     restoring = true;
     try {
-      restoreResult = await restoreBackup(restoreFile);
-      showToast(t('backup.staged'), 'success');
+      restoreResult = await restoreBackup(restoreFile, restartAfterRestore);
+      if (restoreResult.restart_scheduled) {
+        showToast(t('backup.restartScheduled'), 'info');
+        void reloadAfterRestart();
+      } else {
+        showToast(t('backup.staged'), 'success');
+      }
       restoreFile = null;
       if (fileInput) fileInput.value = '';
     } catch (e) {
@@ -55,6 +61,23 @@
     } finally {
       restoring = false;
       showRestoreConfirm = false;
+    }
+  }
+
+  // The NVR goes down shortly after the response and comes back within
+  // seconds. Wait past the shutdown, then reload as soon as /api/health
+  // answers again (giving up silently after ~2 minutes).
+  async function reloadAfterRestart() {
+    await new Promise((r) => setTimeout(r, 6000));
+    for (let i = 0; i < 120; i++) {
+      try {
+        await healthCheck(AbortSignal.timeout(2000));
+        location.reload();
+        return;
+      } catch {
+        // still down or not ready yet
+      }
+      await new Promise((r) => setTimeout(r, 1000));
     }
   }
 </script>
@@ -98,11 +121,19 @@
         <Upload size={14} /> {t('backup.restore')}
       </button>
     </div>
+    <label class="flex items-center gap-2 text-sm th-text-secondary">
+      <input type="checkbox" class="checkbox checkbox-sm" bind:checked={restartAfterRestore} />
+      {t('backup.restartAfterRestore')}
+    </label>
 
     {#if restoreResult}
       <div class="mt-2 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-sm">
         <p class="font-medium th-text-primary">{t('backup.stagedTitle')}</p>
-        <p class="text-xs th-text-muted mt-1">{t('backup.restartHint')}</p>
+        {#if restoreResult.restart_scheduled}
+          <p class="text-xs th-text-muted mt-1">{t('backup.restartingHint')}</p>
+        {:else}
+          <p class="text-xs th-text-muted mt-1">{t('backup.restartHint')}</p>
+        {/if}
         {#if restoreResult.config_skipped}
           <p class="text-xs th-text-muted mt-1">{t('backup.configSkipped')}</p>
         {/if}

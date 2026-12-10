@@ -1,5 +1,7 @@
 #!/bin/bash
 
-### This script is called after the user upgrades the application.
+### Called after the new package files are applied. Remove any container left
+### from the previous version; the next start recreates it with the new image.
+docker rm -f mibee-nvr >/dev/null 2>&1 || true
 
 exit 0

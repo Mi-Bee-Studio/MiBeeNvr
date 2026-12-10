@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 )
@@ -49,5 +51,37 @@ func TestBuildAppDeps_SettingsHotWiring(t *testing.T) {
 	}
 	if out := put(`{"cleanup":{"retention_days":14}}`); out["restart_required"] != false {
 		t.Fatalf("cleanup must apply live, got restart_required=%v", out["restart_required"])
+	}
+}
+
+// TestMergeSchedulerLazilyBuildsTimelapseManager pins the runtime-enable path:
+// a camera with no timelapse config at boot gets a scheduler entry when the
+// user enables timelapse in Settings, and the scheduled pass must build the
+// manager from the live config. Before the fix the boot-time map was the only
+// source, so the pass failed with "no manager for camera".
+func TestMergeSchedulerLazilyBuildsTimelapseManager(t *testing.T) {
+	cfg, dir := minimalConfig(t)
+	cfg.Cameras = []config.CameraConfig{{
+		ID: "cam-tl-hot", Name: "TL hot", Protocol: "rtsp",
+		URL: "rtsp://127.0.0.1:1/stream", Encoding: "h264",
+	}}
+	deps, cleanup, err := buildAppDeps(cfg, filepath.Join(dir, "mibee-nvr.yaml"))
+	if err != nil {
+		t.Fatalf("buildAppDeps: %v", err)
+	}
+	defer cleanup()
+	if deps.mergeRunFunc == nil {
+		t.Fatal("merge run function not wired")
+	}
+
+	// Simulate PUT /api/cameras/{id}/timelapse enabling it after boot (the
+	// camera manager reads the same cfg pointer).
+	cfg.Cameras[0].Timelapse = &config.CameraTimelapseConfig{
+		Interval:       "5s",
+		MergeDuration:  "1h",
+		MergeOutputFPS: 10,
+	}
+	if err := deps.mergeRunFunc(context.Background(), "cam-tl-hot", time.Now()); err != nil {
+		t.Fatalf("scheduled merge after runtime enable: %v", err)
 	}
 }
