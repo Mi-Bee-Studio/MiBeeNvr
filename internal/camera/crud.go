@@ -2,6 +2,7 @@ package camera
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -458,6 +459,17 @@ func (cm *CameraManager) ArchiveCamera(ctx context.Context, cameraID string) err
 			cm.auxMu.Unlock()
 		}
 		return dbErr
+	}
+
+	// Snapshot the full YAML-level config onto the DB row (#1349): the entry
+	// leaves config YAML below, and a GB28181 channel that re-enrolls after a
+	// transient catalog gap must inherit the operator's edits, not factory
+	// defaults. Non-blocking — an archive must not fail because the snapshot
+	// did.
+	if raw, err := json.Marshal(savedCam); err != nil {
+		logger.Warn("failed to marshal config snapshot", "camera_id", cameraID, "error", err)
+	} else if err := cm.db.SaveCameraConfigJSON(ctx, cameraID, string(raw)); err != nil {
+		logger.Warn("failed to save config snapshot for re-enroll", "camera_id", cameraID, "error", err)
 	}
 	affected, err := cm.db.ArchiveAllRecordings(ctx, cameraID)
 	if err != nil {
