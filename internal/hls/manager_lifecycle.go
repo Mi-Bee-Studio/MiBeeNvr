@@ -276,27 +276,6 @@ func (m *Manager) GetStreamStatus(cameraID string) (active bool) {
 // Returns false if the stream is not active.
 // Includes a 30s timeout to prevent indefinite blocking when the muxer
 // has no segments (e.g. stale Hub consumer after idle eviction).
-// silentResponseWriter detects that gohlslib's request router served nothing.
-// Its server no-ops on filenames it never registered (only index.m3u8,
-// <id>_stream.m3u8 and segment/part file names exist), so an unknown path —
-// e.g. the stream.m3u8 name our docs once advertised — surfaced as
-// HTTP 200 with an empty body (#772). On a definitive zero-write completion
-// the caller turns this into a 404.
-type silentResponseWriter struct {
-	http.ResponseWriter
-	wrote bool
-}
-
-func (s *silentResponseWriter) WriteHeader(code int) {
-	s.wrote = true
-	s.ResponseWriter.WriteHeader(code)
-}
-
-func (s *silentResponseWriter) Write(b []byte) (int, error) {
-	s.wrote = true
-	return s.ResponseWriter.Write(b)
-}
-
 func (m *Manager) Handle(cameraID string, w http.ResponseWriter, r *http.Request) bool {
 	m.mu.RLock()
 	entry, ok := m.streams[cameraID]
@@ -332,7 +311,7 @@ func (m *Manager) Handle(cameraID string, w http.ResponseWriter, r *http.Request
 	// gohlslib's LL-HLS playlists open with up to SegmentCount gap placeholder
 	// entries whose URI is the literal "gap.mp4" (iOS LL-HLS segment-count
 	// padding). The library never registers a handler for that name, so the
-	// request used to fall through to the silentResponseWriter zero-write path
+	// request used to fall through to the zero-write path (guardedResponseWriter)
 	// and surfaced as 404 "unknown HLS resource". Clients that do not honour
 	// EXT-X-GAP (observed with ExoPlayer) fetch it right after joining and
 	// treat the 404 as fatal, killing playback on every freshly created muxer.
@@ -352,29 +331,14 @@ func (m *Manager) Handle(cameraID string, w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), handleTimeout)
 	defer cancel()
 
-	done := make(chan struct{})
-	zw := &silentResponseWriter{ResponseWriter: w}
-	go func() {
-		defer close(done)
-		// Recover from panics that occur when the HTTP handler context is
-		// cancelled (e.g. client disconnect or timeout) but gohlslib's
-		// mux.Handle goroutine still tries to write to the response writer.
-		// Without this recover, the panic crashes the entire process.
-		defer func() {
-			if rv := recover(); rv != nil {
-				hlsLogger.Warn("HLS Handle recovered from panic",
-					"camera_id", cameraID, "panic", rv)
-			}
-		}()
-		mux.Handle(zw, r)
-	}()
+	zw, done := serveMuxer(mux, hlsLogger, cameraID, w, r)
 
 	select {
 	case <-done:
 		// The muxer router completed without touching the writer: the
 		// requested file name is not one it serves. gohlslib silently
 		// no-ops here, which used to leak an empty 200 to the client (#772).
-		if !zw.wrote {
+		if !zw.abandon() {
 			// After a rebuild (write-error recovery) the muxer's random
 			// filename prefix changes, so every name advertised by a
 			// pre-rebuild playlist is orphaned — a naive client treats the
@@ -387,6 +351,9 @@ func (m *Manager) Handle(cameraID string, w http.ResponseWriter, r *http.Request
 		}
 		return true
 	case <-ctx.Done():
+		// The muxer goroutine may outlive this handler; cut it off from w
+		// before net/http reclaims the connection's buffers.
+		zw.abandon()
 		hlsLogger.Warn("HLS Handle timed out or cancelled", "camera_id", cameraID, "timeout", handleTimeout)
 		return true
 	}
