@@ -107,3 +107,40 @@ app data dir persist across upgrades.
 
 `ICON.PNG` / `ICON_256.PNG` are placeholders — replace with the real logo
 (PNG only, SVG not supported) before publishing.
+
+## Migrating from the Docker edition to the native edition
+
+The store ships both a Docker-packaged edition (`.fpk`) and a native edition;
+their data directories are not interchangeable — uninstalling the Docker
+edition and installing the native one does not carry the config or camera list
+over. Do one backup/restore round trip:
+
+1. **Before migrating (Docker edition still running)** export a backup
+   (config + DB index, no recording files): Web UI → Settings → Backup, or:
+
+   ```bash
+   curl -u admin:yourpassword "http://<NVR-IP>:9090/api/backup?include_secrets=1" -o nvr-backup.tar.gz
+   ```
+
+   `include_secrets=1` keeps camera credentials and the rest of the full
+   config — required for a migration; guard the backup file accordingly.
+
+2. **Install the native edition** and finish first-run setup.
+3. **Restore the backup**: Web UI → Settings → Backup → Restore, or:
+
+   ```bash
+   curl -u admin:yourpassword -F backup=@nvr-backup.tar.gz http://<NVR-IP>:9090/api/backup/restore
+   ```
+
+   Once validated the files are staged as `*.restore-pending` and installed automatically on the next service restart (or reboot) — see the restore section of [backup & restore](backup-restore.md).
+
+4. **Recording files are not in the backup**. To keep history, copy the whole
+   recordings root from the Docker data volume (default `/data/recordings`;
+   `docker inspect mibee-nvr` shows the host-side source of `/data`) into the
+   native edition's recordings root with the relative layout unchanged; if the
+   location differs, rebuild the index afterwards with the `repair` commands.
+   Skip this step if you only want the config.
+5. **Finish**: confirm every camera is online, then uninstall the Docker
+   edition (check "delete app data" to reclaim the space).
+
+See [backup & restore](backup-restore.md) for the mechanics.
