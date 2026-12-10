@@ -33,10 +33,18 @@ func compileMockFFmpeg(t *testing.T, dir, mode string) string {
 	var source string
 	switch mode {
 	case "ignore-term":
+		// signal.Notify MUST be the first statement: a SIGTERM arriving
+		// before registration takes the default action (die) — that race
+		// window is what made TestLiveTranscoder_Stop_Timeout flaky on
+		// darwin (#1343). Park on a never-closed channel afterwards so the
+		// process's only exit is the SIGKILL fallback the test asserts.
 		source = `package main
 import "os"
 import "os/signal"
 func main() {
+	sig := make(chan os.Signal, 8)
+	signal.Notify(sig)
+	go func() { for { <-sig } }()
 	go func() { os.Stdin.Close() }()
 	os.Stdout.Write([]byte{
 		0x00,0x00,0x00,0x01,0x67,0x64,0x00,0x1e,0xac,
@@ -45,14 +53,15 @@ func main() {
 		0x00,0x00,0x00,0x01,0x41,0x9a,0x62,0x80,
 	})
 	os.Stdout.Close()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig)
-	for { <-sig }
+	<-make(chan struct{})
 }`
 	case "block-stdin":
+		// Park forever with a never-closed channel — syscall.Pause is
+		// Linux-only and broke the darwin build of the generated mock
+		// (#1343). SIGKILL is this process's only exit, which is what the
+		// block-stdin test wants to observe.
 		source = `package main
 import "os"
-import "syscall"
 import "time"
 func main() {
 	time.Sleep(100*time.Millisecond)
@@ -60,7 +69,7 @@ func main() {
 		0x00,0x00,0x00,0x01,0x67,0x64,0x00,0x1e,0xac,
 	})
 	os.Stdout.Close()
-	for { syscall.Pause() }
+	<-make(chan struct{})
 }`
 	default: // "normal"
 		source = `package main
