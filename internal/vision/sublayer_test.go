@@ -52,10 +52,17 @@ type testSource struct {
 	sps, pps    []byte
 	idr, pSl    []byte
 	stop        chan struct{}
+	stopOnce    sync.Once
 	done        chan struct{}
 	streamReady chan struct{}
 	stream      *gortsplib.ServerStream
 	once        sync.Once
+}
+
+// stopWriting halts frame production; idempotent — the test may stop the
+// stream mid-test and t.Cleanup stops it again.
+func (s *testSource) stopWriting() {
+	s.stopOnce.Do(func() { close(s.stop) })
 }
 
 func (s *testSource) ensureStream() {
@@ -119,6 +126,16 @@ func (s *testSource) writeLoop() {
 }
 
 func newTestSource(t *testing.T) string {
+	src, url := newTestSourceHandle(t)
+	_ = src
+	return url
+}
+
+// newTestSourceHandle also returns the handle so a test can stop the stream
+// mid-test (#1343): with frame production halted, the segment queue drains
+// deterministically and "pushed ⇒ removed" can be asserted on the drained
+// directory instead of racing a live 1s-segment cadence for an empty instant.
+func newTestSourceHandle(t *testing.T) (*testSource, string) {
 	t.Helper()
 	f := &format.H264{PayloadTyp: 96, SPS: tSPS, PPS: tPPS, PacketizationMode: 1}
 	enc, err := f.CreateEncoder()
@@ -141,7 +158,7 @@ func newTestSource(t *testing.T) string {
 	go func() { _ = s.gs.StartAndWait() }()
 	go s.writeLoop()
 	t.Cleanup(func() {
-		close(s.stop)
+		s.stopWriting()
 		select {
 		case <-s.streamReady:
 			s.stream.Close()
@@ -150,7 +167,7 @@ func newTestSource(t *testing.T) string {
 		<-s.done
 		s.gs.Close()
 	})
-	return "rtsp://" + ln.Addr().String() + "/cam"
+	return s, "rtsp://" + ln.Addr().String() + "/cam"
 }
 
 // --- provider over a real substream manager ----------------------------------
@@ -183,7 +200,7 @@ func newSubStreamManager(t *testing.T, url string) *substream.Manager {
 // sub-stream; the push sweep uploads them (X-Layer: sub, joined main recording
 // id) and deletes on success; the same camera's MAIN segments are not pushed.
 func TestSubLayer_RecordPushAndMainHandoff(t *testing.T) {
-	url := newTestSource(t)
+	src, url := newTestSourceHandle(t)
 	subMgr := newSubStreamManager(t, url)
 
 	var mu sync.Mutex
@@ -253,11 +270,17 @@ func TestSubLayer_RecordPushAndMainHandoff(t *testing.T) {
 		"sub pushes join the main recording id with a # suffix, got %q", first["recording"])
 	require.Equal(t, "h264", first["format"])
 
-	// Pushed ⇒ deleted (disk queue drains).
+	// Pushed ⇒ deleted (disk queue drains). Asserted on a DRAINED queue, not
+	// on a live cadence: 1s segments + 2s pushes mean the directory is never
+	// empty mid-stream, so "empty at some instant" was a race, not a check
+	// (#1343). Halting the source stops segment production; the sweep then
+	// pushes the remaining segments and removes them — if removal were
+	// broken the directory would stay non-empty forever.
+	src.stopWriting()
 	require.Eventually(t, func() bool {
 		files, _ := listSubLayerFiles(segDir)
 		return len(files) == 0
-	}, 10*time.Second, 200*time.Millisecond, "pushed sub segment was not removed")
+	}, 20*time.Second, 300*time.Millisecond, "pushed sub segment was not removed")
 
 	// The main segment itself was never uploaded (only sub pushes recorded).
 	mu.Lock()
