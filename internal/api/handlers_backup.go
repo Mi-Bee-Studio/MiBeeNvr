@@ -56,9 +56,24 @@ func (h *Handler) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		"created_at", result.Manifest.CreatedAt,
 		"db_schema", result.Manifest.DBSchemaVersion,
 		"config_skipped", result.ConfigSkipped)
+	// ?restart=1 applies the staged bundle immediately: a graceful restart
+	// installs it at the next start (main's ApplyPending runs before config/DB
+	// open). The trigger tears down this very server, so fire it from a
+	// background goroutine after the response has been written.
+	restartScheduled := false
+	if v := r.URL.Query().Get("restart"); v == "1" || v == "true" {
+		if f := getRestartFunc(); f != nil {
+			restartScheduled = true
+			go func() {
+				time.Sleep(750 * time.Millisecond)
+				f()
+			}()
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"restart_required": true,
-		"config_skipped":   result.ConfigSkipped,
-		"manifest":         result.Manifest,
+		"restart_required":  true,
+		"restart_scheduled": restartScheduled,
+		"config_skipped":    result.ConfigSkipped,
+		"manifest":          result.Manifest,
 	})
 }
