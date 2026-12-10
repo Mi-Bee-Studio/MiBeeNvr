@@ -69,20 +69,37 @@ func TestHealthScore_Error(t *testing.T) {
 	}
 }
 
+func TestHealthScore_FewAnomaliesAreFree(t *testing.T) {
+	t.Helper()
+	// Graduated penalty (#83): a small device-side flash cluster (≤5/h,
+	// rounding makes 6 free too) must not dent a recording camera at all —
+	// the M5 observation window showed exactly this pattern producing
+	// 0↔100 swings with zero real degradation.
+	result := ComputeHealthScore("recording", 0, 5, 100.0)
+	if result.Score != 100 {
+		t.Errorf("expected score 100, got %d", result.Score)
+	}
+	for _, f := range result.Factors {
+		if f.Name == "recent_anomalies" {
+			t.Errorf("unexpected recent_anomalies factor at 5 anomalies: %+v", f)
+		}
+	}
+}
+
 func TestHealthScore_WithRecentAnomalies(t *testing.T) {
 	t.Helper()
-	// base=100, modifier -15 (3+ anomalies in last hour) → score=85
-	result := ComputeHealthScore("recording", 0, 5, 100.0)
-	if result.Score != 85 {
-		t.Errorf("expected score 85, got %d", result.Score)
+	// base=100, graduated modifier -2 (12 anomalies/h, early ramp) → 98
+	result := ComputeHealthScore("recording", 0, 12, 100.0)
+	if result.Score != 98 {
+		t.Errorf("expected score 98, got %d", result.Score)
 	}
 	// Find the anomaly factor
 	found := false
 	for _, f := range result.Factors {
 		if f.Name == "recent_anomalies" {
 			found = true
-			if f.Impact != -15 {
-				t.Errorf("expected anomaly impact -15, got %d", f.Impact)
+			if f.Impact != -2 {
+				t.Errorf("expected anomaly impact -2, got %d", f.Impact)
 			}
 		}
 	}
@@ -91,10 +108,44 @@ func TestHealthScore_WithRecentAnomalies(t *testing.T) {
 	}
 }
 
+func TestHealthScore_AnomalyPenaltyGraduated(t *testing.T) {
+	t.Helper()
+	// Continuous ramp (#83): penalty grows with the hourly anomaly rate
+	// and saturates at -25; no two-step jumps.
+	cases := []struct {
+		count   int
+		score   int
+		impact  int
+	}{
+		{28, 95, -5},
+		{62, 88, -12},
+		{120, 75, -25},
+		{200, 75, -25}, // saturated
+	}
+	for _, tc := range cases {
+		result := ComputeHealthScore("recording", 0, tc.count, 100.0)
+		if result.Score != tc.score {
+			t.Errorf("count %d: expected score %d, got %d", tc.count, tc.score, result.Score)
+		}
+		found := false
+		for _, f := range result.Factors {
+			if f.Name == "recent_anomalies" {
+				found = true
+				if f.Impact != tc.impact {
+					t.Errorf("count %d: expected impact %d, got %d", tc.count, tc.impact, f.Impact)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("count %d: expected recent_anomalies factor", tc.count)
+		}
+	}
+}
+
 func TestHealthScore_ManyAnomalies(t *testing.T) {
 	t.Helper()
-	// base=100, modifier -25 (10+ anomalies in last hour) → score=75
-	result := ComputeHealthScore("recording", 0, 12, 100.0)
+	// base=100, saturated graduated modifier -25 (≥120 anomalies/h) → 75
+	result := ComputeHealthScore("recording", 0, 150, 100.0)
 	if result.Score != 75 {
 		t.Errorf("expected score 75, got %d", result.Score)
 	}
@@ -132,8 +183,8 @@ func TestHealthScore_VeryLowUptime(t *testing.T) {
 
 func TestHealthScore_CombinedFactors(t *testing.T) {
 	t.Helper()
-	// base=50 (reconnecting), -20 (offline>5min), -30 (offline>30min), -15 (anomalies>3), -10 (uptime<95%)
-	// = 50 - 20 - 30 - 15 - 10 = -25, clamped to 0
+	// base=50 (reconnecting), -20 (offline>5min), -30 (offline>30min), 0 (5 anomalies ≤ free tier), -10 (uptime<95%)
+	// = 50 - 20 - 30 - 0 - 10 = -10, clamped to 0
 	result := ComputeHealthScore("reconnecting", 45*time.Minute, 5, 90.0)
 	if result.Score != 0 {
 		t.Errorf("expected score 0 (clamped), got %d", result.Score)

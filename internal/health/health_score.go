@@ -2,6 +2,7 @@ package health
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -53,21 +54,14 @@ func ComputeHealthScore(status string, offlineDuration time.Duration, anomalyCou
 		score -= 30
 	}
 
-	// Modifier: recent anomaly count
-	if anomalyCount > 10 {
+	// Modifier: recent anomaly count — graduated, see anomalyPenalty.
+	if p := anomalyPenalty(anomalyCount); p != 0 {
 		factors = append(factors, ScoreFactor{
 			Name:   "recent_anomalies",
-			Impact: -25,
-			Detail: fmt.Sprintf("%d anomalies in last hour (>10)", anomalyCount),
+			Impact: p,
+			Detail: fmt.Sprintf("%d anomalies in last hour", anomalyCount),
 		})
-		score -= 25
-	} else if anomalyCount > 3 {
-		factors = append(factors, ScoreFactor{
-			Name:   "recent_anomalies",
-			Impact: -15,
-			Detail: fmt.Sprintf("%d anomalies in last hour (>3)", anomalyCount),
-		})
-		score -= 15
+		score += p
 	}
 
 	// Modifier: uptime percentage
@@ -116,4 +110,34 @@ func baseScore(status string) int {
 	default:
 		return 50 // cautious default for unknown statuses
 	}
+}
+
+// Anomaly penalty ladder: the count is a last-hour rolling window, so the
+// penalty already fades as a cluster ages out; the ramp removes the one-shot
+// slam that made the score pin itself low for the rest of the hour.
+const (
+	anomalyFreeUpTo     = 5   // ≤5/h is normal device-side churn
+	anomalySaturateAt   = 120 // ≥120/h is sustained severe trouble
+	anomalyMaxPenalty   = 25  // same ceiling as the old >10 step
+)
+
+// anomalyPenalty maps the last-hour anomaly count to a 0..-25 penalty,
+// piecewise-linear instead of two-step (#83 health-score root fix): a
+// single device-side flash cluster (4-11 anomalies, routine on flaky WiFi
+// IR cameras) used to slam a recording camera by -15/-25 in one step and
+// keep it there until the window drained — the M5 observation window showed
+// 100% of deductions on exactly this pattern with zero real degradation.
+// Now ≤5/h is free, 5→120/h ramps linearly to -25 (integer-rounded, so the
+// first point or two may land on 0), and beyond that it saturates.
+func anomalyPenalty(count int) int {
+	if count <= anomalyFreeUpTo {
+		return 0
+	}
+	if count >= anomalySaturateAt {
+		return -anomalyMaxPenalty
+	}
+	penalty := math.Round(
+		float64(count-anomalyFreeUpTo) / float64(anomalySaturateAt-anomalyFreeUpTo) * anomalyMaxPenalty,
+	)
+	return -int(penalty)
 }
