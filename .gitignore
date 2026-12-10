@@ -84,3 +84,10 @@ internal/transcoding/-encoders
 
 # Local benchmark baselines (#1232) — machine-specific, never committed
 benchmarks/*.txt
+# fnOS developer signing material (local only; never commit)
+deploy/fnos-signing/
+developer.key
+developer.csr
+developer.crt
+# native fpk build outputs
+deploy/fnos-native/dist/

@@ -7,7 +7,7 @@
 
 ## 为什么用 host 网络
 
-ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认 bridge 会阻断它。因此包内容器用 `network_mode: host`，摄像头自动发现正常工作，并在 manifest 里设 `checkport=false`（host 网络的多端口服务没有单一有效的 `service_port`）。若宿主的 `9090`（Web）或 `2121`（FTP）已被占用：Web 端口首选在 **Web UI → 设置 → 通用 → "Web 界面端口"** 修改（装完即可改），或部署前设 `NVR_LISTEN_PORT` 环境变量；FTP 端口改 `mibee-nvr.yaml` 里的 `ftp.port`。
+ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认 bridge 会阻断它。因此包内容器用 `network_mode: host`，摄像头自动发现正常工作。manifest 用 `service_port=${wizard_port}` + `checkport=true`（要求 fnOS 1.2.1200+），在安装向导里选择 Web 端口，应用中心会在启动前检查占用；其它监听（RTSP/FTP/WebDAV/WebRTC）默认关闭，不在 manifest 中声明。若安装后发现端口冲突：Web 端口可在 **Web UI → 设置 → 通用 → "Web 界面端口"** 修改，FTP 端口改 `mibee-nvr.yaml` 里的 `ftp.port`。
 
 ## 离线版 vs 在线版
 
@@ -35,8 +35,9 @@ ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认
 `cmd/main` 是**双模式**的：发现 `${TRIM_APPDEST}/images/` 下有内置 tar 就走离线路径，
 没有就走在线拉取路径 —— 同一份脚本同时服务两种包，从离线版升级到在线版（或反之）
 无感切换。`app/docker/docker-compose.yaml` 实际上是 vestigial（保留作参考），
-真正的入口是 `cmd/main`。`config/privilege` 以 **root** 运行（需要 Docker socket）；
-`config/resource` 为 `{}`（无 docker-project）。
+真正的入口是 `cmd/main`。`config/privilege` 以 **package** 用户运行，并通过
+`join-groups: ["docker"]` 获得 Docker socket 访问权限；长期对外服务是容器内的
+UID 1000，不以 root 运行。`config/resource` 为 `{}`（无 docker-project）。
 
 ## 架构说明（x86）
 
@@ -62,12 +63,13 @@ ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认
 ```
 
 版本号必须是 `X.Y.Z`（fnOS 拒绝 pre-release 后缀），**并且**必须等于镜像 tag——不一致会在 NAS 拉镜像时报误导性的 `manifest unknown`。`build.sh` 会把同一个版本号写入 `manifest` 和 compose 的 `${VERSION}`，并把产物命名为确定性的
-`mibee-nvr-fnos-<ver>.fpk` / `mibee-nvr-fnos-online-<ver>.fpk`。
+`mibee-nvr-fnos-<ver>.fpk` / `mibee-nvr-fnos-online-<ver>.fpk`。正式发布包由 CI 用开发者证书签名；本地无证书调试时设
+`FNPACK_BUILD_ARGS=--nosign`，该包不能提交上架。
 
 ## 安装 / 上架
 
 - **本地测试：** fnOS → 应用中心 → 手动安装 → 选择生成的 `.fpk`，或 `appcenter-cli install-fpk mibee-nvr.fpk`。
-- **上架应用商店：** 通过飞牛官网 → 关注飞牛 → 微信群，加任意粉丝群后联系社区主理人，加入「应用中心开发者先锋交流群」，按工作人员指引提交 `.fpk` + 截图。见 [fnOS 上架文档](https://github.com/ckcoding/fnnas-docs/blob/main/docs/quick-started/publish-application.md)。
+- **上架应用商店：** 在 [飞牛开发者中心](https://developer.fnnas.com/console) 创建应用，上传用当前开发者证书签名的 `.fpk`，补充截图与审核说明后提交审核；审核通过后手动「发布上线」。签名材料由 CI 从 GitHub Environment `fnos-release` 的 `FNOS_SIGNING_KEY` / `FNOS_SIGNING_CERT` 读取，私钥不入仓。见 [fnOS 上架文档](https://developer.fnnas.com/docs/quick-started/publish-application)。
 
 ## 卸载、重装与配置文件位置
 
@@ -81,7 +83,7 @@ fnOS 通过应用生命周期驱动升级：提升 `manifest.version` + 镜像 t
 
 ## 图标
 
-`ICON.PNG` / `ICON_256.PNG` / `app/ui/images/icon_{64,256}.png` 是纯色占位图。上架前请用真实 logo 替换（仅支持 PNG，不支持 SVG）。
+`ICON.PNG` / `ICON_256.PNG` / `app/ui/images/icon_{64,256}.png` 使用 `docs/brand/` 下的品牌 PNG（仅支持 PNG，不支持 SVG）。
 
 ## Docker 版 → 原生版迁移
 

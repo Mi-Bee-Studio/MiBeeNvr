@@ -9,7 +9,7 @@
 
 ## Why host networking
 
-ONVIF WS-Discovery uses UDP multicast (`239.255.255.250:3702`), which Docker's default bridge blocks. The package runs the container with `network_mode: host` so camera auto-discovery works, and sets `manifest: checkport=false` since a host-network multi-port service has no single meaningful `service_port`. If `9090` (Web) or `2121` (FTP) is already in use on the host: for the Web port, prefer changing it via **Web UI → Settings → General → "Web UI port"** after install, or set the `NVR_LISTEN_PORT` environment variable before deploying; for FTP, change `ftp.port` in `mibee-nvr.yaml`.
+ONVIF WS-Discovery uses UDP multicast (`239.255.255.250:3702`), which Docker's default bridge blocks. The package runs the container with `network_mode: host` so camera auto-discovery works. The manifest uses `service_port=${wizard_port}` + `checkport=true` (fnOS 1.2.1200+): the install wizard picks the web port and the app center checks it before start. Other listeners (RTSP/FTP/WebDAV/WebRTC) are opt-in and disabled by default, so they are not declared. If a port conflicts after install, change the web port via **Web UI → Settings → General → "Web UI port"** or change `ftp.port` in `mibee-nvr.yaml`.
 
 ## Offline vs online edition
 
@@ -40,7 +40,9 @@ packages, and switching editions across upgrades is seamless.
 
 So `app/docker/docker-compose.yaml` is effectively vestigial (kept for
 readability); `cmd/main` is the real entry point. `config/privilege` runs as
-**root** (needs the Docker socket); `config/resource` is `{}` (no docker-project).
+the **package** user with `join-groups: ["docker"]` for Docker socket access;
+the long-running service is the container's UID 1000, not root. `config/resource`
+is `{}` (no docker-project).
 
 ## Architecture note (x86)
 
@@ -69,13 +71,18 @@ Install [`fnpack`](https://github.com/ckcoding/fnnas-docs/blob/main/docs/cli/fnp
 The version must be `X.Y.Z` (fnOS rejects pre-release suffixes) **and** must equal
 the image tag — a mismatch produces a misleading `manifest unknown`. `build.sh`
 writes the same version into both `manifest` and the compose `${VERSION}`.
+Release packages are signed by CI with the developer certificate; local builds
+without a certificate must set `FNPACK_BUILD_ARGS=--nosign` (not for submission).
 
 ## Install / publish
 
 - **Local test:** fnOS → 应用中心 → 手动安装 → select the generated `.fpk`.
-- **Publish to the store:** join a fnOS fan group (fnOS website → 关注飞牛 →
-  微信群), contact the community lead, submit the `.fpk` + screenshots per staff
-  guidance. See [fnOS publish docs](https://github.com/ckcoding/fnnas-docs/blob/main/docs/quick-started/publish-application.md).
+- **Publish to the store:** create the app in the [fnOS developer console](https://developer.fnnas.com/console),
+  upload the `.fpk` signed with the current developer certificate, add screenshots
+  and review notes, and submit; after approval, publish it manually. CI reads the
+  signing material from the `fnos-release` GitHub Environment
+  (`FNOS_SIGNING_KEY` / `FNOS_SIGNING_CERT`); the private key is never committed.
+  See [fnOS publish docs](https://developer.fnnas.com/docs/quick-started/publish-application).
 
 ## Uninstall, reinstall, and where the config lives
 
@@ -105,8 +112,8 @@ app data dir persist across upgrades.
 
 ## Icons
 
-`ICON.PNG` / `ICON_256.PNG` are placeholders — replace with the real logo
-(PNG only, SVG not supported) before publishing.
+`ICON.PNG` / `ICON_256.PNG` use the brand PNGs from `docs/brand/`
+(PNG only, SVG not supported).
 
 ## Migrating from the Docker edition to the native edition
 

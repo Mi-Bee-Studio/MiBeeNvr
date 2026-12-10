@@ -1,36 +1,49 @@
 #!/bin/bash
 
 # MiBee NVR native start/stop script (fnpack native template).
-# Program: /vol1/@appcenter/mibee-nvr-native/bin/mibee-nvr
-# Data:    ${TRIM_PKGVAR} (= /vol1/@appdata/mibee-nvr-native).
+# Program: ${TRIM_APPDEST}/bin/mibee-nvr
+# Data:    ${TRIM_PKGVAR} (= /vol{n}/@appdata/mibee-nvr-native).
 #
 # First boot generates a minimal config that avoids port clashes with the
 # Docker MiBee NVR package this variant coexists with: HTTP listens on
 # :9091 (Docker package owns :9090), and optional extra listeners (RTSP /
-# FTP / LAN discovery / SNTP — :123 needs root) are disabled. Recordings live under the package
-# data dir. Edit ${TRIM_PKGVAR}/mibee-nvr.yaml and restart to customize.
+# FTP / LAN discovery / SNTP — :123 needs root) are disabled. Recordings live
+# under the package data dir. A random per-install admin password is written to
+# ${TRIM_PKGVAR}/initial-admin-password.txt (0600); change it after first login.
+# Edit ${TRIM_PKGVAR}/mibee-nvr.yaml and restart to customize.
 
+APP_DIR="${TRIM_APPDEST:?TRIM_APPDEST is not set}"
+APP_BIN="${APP_DIR}/bin/mibee-nvr"
+SOCK="${APP_DIR}/app.sock"
 LOG_FILE="${TRIM_PKGVAR}/info.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
-APP_BIN="/vol1/@appcenter/mibee-nvr-native/bin/mibee-nvr"
 CONFIG_FILE="${TRIM_PKGVAR}/mibee-nvr.yaml"
 
 CMD="${APP_BIN} -config ${CONFIG_FILE}"
 
 log_msg() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> ${LOG_FILE}
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+gen_password() {
+    LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16
 }
 
 ensure_config() {
     if [ ! -f "${CONFIG_FILE}" ]; then
         mkdir -p "${TRIM_PKGVAR}/recordings"
+        local pw
+        pw="$(gen_password)"
+        [ -n "${pw}" ] || pw="$(date +%s | sha256sum | head -c 16)"
+        printf '%s\n' "${pw}" > "${TRIM_PKGVAR}/initial-admin-password.txt"
+        chmod 600 "${TRIM_PKGVAR}/initial-admin-password.txt"
         cat > "${CONFIG_FILE}" <<EOF
 server:
   listen: ":9091"
   # fnOS unified gateway: desktop-embedded access (iframe at
   # /app/mibee-nvr-native) arrives via this socket with the verified
   # fnOS identity — no NVR login; direct :9091 access still needs it.
-  unix_socket: "/vol1/@appcenter/mibee-nvr-native/app.sock"
+  unix_socket: "${SOCK}"
   base_path: "/app/mibee-nvr-native"
   discovery:
     udp:
@@ -43,13 +56,14 @@ storage:
   root_dir: "${TRIM_PKGVAR}/recordings"
 auth:
   username: "admin"
-  password: "mibee-native"
+  password: "${pw}"
 ftp:
   enabled: false
 sntp:
   enabled: false
 EOF
-        log_msg "generated default config at ${CONFIG_FILE}"
+        chmod 600 "${CONFIG_FILE}"
+        log_msg "generated default config at ${CONFIG_FILE}; initial admin password in ${TRIM_PKGVAR}/initial-admin-password.txt"
     fi
 }
 
@@ -59,8 +73,8 @@ start_process() {
     fi
     ensure_config
     log_msg "Starting mibee-nvr (native) ..."
-    bash -c "${CMD}" >> ${LOG_FILE} 2>&1 &
-    printf "%s" "$!" > ${PID_FILE}
+    bash -c "${CMD}" >> "${LOG_FILE}" 2>&1 &
+    printf "%s" "$!" > "${PID_FILE}"
     chmod_gateway_socket
     return 0
 }
@@ -68,11 +82,10 @@ start_process() {
 # The NVR creates its gateway socket 0660 (docker posture). Under the
 # native run-as user the fnOS gateway process cannot join the owning
 # group, so re-open the socket to group+other once it appears. The
-# enclosing /vol1/@appcenter directory is the access boundary.
+# enclosing app directory is the access boundary.
 chmod_gateway_socket() {
-    local sock="/vol1/@appcenter/mibee-nvr-native/app.sock"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [ -S "${sock}" ] && { chmod 666 "${sock}" 2>/dev/null; return 0; }
+        [ -S "${SOCK}" ] && { chmod 666 "${SOCK}" 2>/dev/null; return 0; }
         sleep 1
     done
     return 0
