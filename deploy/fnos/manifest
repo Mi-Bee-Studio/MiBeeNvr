@@ -1,6 +1,6 @@
 # MiBee NVR — fnOS application manifest.
 # INI format (no file extension). Fields per fnOS docs:
-#   https://github.com/ckcoding/fnnas-docs/blob/main/docs/core-concepts/manifest.md
+#   https://developer.fnnas.com/docs/core-concepts/manifest
 #
 # version MUST be X.Y.Z (fnOS requirement) and MUST match the image tag exactly,
 # otherwise pulling the image fails with a misleading "manifest unknown" error.
@@ -8,19 +8,22 @@
 appname=mibee-nvr
 version=0.0.0
 display_name=MiBee NVR
-desc=Lightweight Network Video Recorder. ONVIF/RTSP/MJPEG cameras, pure-Go recording & merge, browser-side AI detection, FTP/WebDAV/WebRTC streaming.
+desc=轻量级网络录像机（NVR）：ONVIF/RTSP/MJPEG 摄像头、纯 Go 录像与合并、浏览器端 AI 检测、FTP/WebDAV/WebRTC 推流。录像与配置保存在本地 NAS。
 source=thirdparty
 platform=all
 maintainer=Mi-Bee Studio
 maintainer_url=https://github.com/Mi-Bee-Studio/MiBeeNvr
 distributor=Mi-Bee Studio
-os_min_version=1.2.0
+# ${wizard_port} requires fnOS 1.2.1200 or newer.
+os_min_version=1.2.1200
 desktop_uidir=ui
 desktop_applaunchname=mibee-nvr.main
-# host networking: the app binds its own ports, no fixed service_port mapping
-# is meaningful, and fnOS's port pre-check is not applicable.
-service_port=9090
-checkport=false
+# Host networking is required for ONVIF WS-Discovery (UDP multicast). The web
+# port comes from the install wizard (default 9090); fnOS checks it before
+# start. Other listeners (RTSP/FTP/WebDAV/WebRTC) are opt-in and disabled by
+# default, so they are intentionally not declared here.
+service_port=${wizard_port}
+checkport=true
 ctl_stop=true
 disable_authorization_path=false
-changelog=Initial release on fnOS.
+changelog=适配飞牛应用商店：使用开发者证书签名，按最小权限运行，并在安装向导中声明 Web 端口。

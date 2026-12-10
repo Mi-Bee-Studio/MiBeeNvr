@@ -8,11 +8,13 @@
 # cross Docker's bridge). fnOS allows apps without a meaningful service_port
 # (manifest: checkport=false), which fits a host-network multi-port service.
 #
-# The image is loaded LOCALLY by cmd/install_init (docker load of the bundled
-# mibee-nvr-<arch>.tar), so we reference a registry-less local tag and force
-# pull_policy: never — the container must NEVER reach the network for the image
-# (that's the whole point of the offline .fpk). The VERSION placeholder below is
-# replaced by build.sh at pack time to match manifest.version exactly.
+# Reference template only: cmd/main owns the real container lifecycle and
+# loads the bundled image itself (docker load of mibee-nvr-<arch>.tar) before
+# `docker run`. This file is kept for readability and is not the entry point.
+# The image tag is registry-less and pinned to a local tag; pull_policy: never
+# ensures the container never reaches the network for the image (that's the
+# whole point of the offline .fpk). The VERSION placeholder below is replaced
+# by build.sh at pack time to match manifest.version exactly.
 services:
   mibee-nvr:
     image: mibee-nvr:${VERSION}
