@@ -138,29 +138,19 @@ func serveRetiredMuxers(m *Manager, cameraID string, entry *streamEntry, w http.
 		if now.After(lm.expires) {
 			continue
 		}
-		zw := &silentResponseWriter{ResponseWriter: w}
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			defer func() {
-				if rv := recover(); rv != nil {
-					legacyLogger.Warn("HLS retired-muxer replay recovered from panic",
-						"camera_id", cameraID, "panic", rv)
-				}
-			}()
-			lm.mux.Handle(zw, r)
-		}()
+		zw, done := serveMuxer(lm.mux, legacyLogger, cameraID, w, r)
 		ctx, cancel := context.WithTimeout(r.Context(), legacyServeTimeout)
-		served := false
 		select {
 		case <-done:
-			served = zw.wrote
 		case <-ctx.Done():
 			legacyLogger.Warn("HLS retired-muxer replay timed out",
 				"camera_id", cameraID, "path", r.URL.Path)
 		}
 		cancel()
-		if !served {
+		// Detach the replay from w before trying the next muxer (or returning):
+		// a timed-out replay may still be running. If it already started a
+		// response, nothing else may be written on top of it.
+		if !zw.abandon() {
 			continue
 		}
 		if m.metrics != nil {
