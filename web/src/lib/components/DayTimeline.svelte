@@ -27,6 +27,8 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   import { effectiveMotion } from '$lib/motion';
   import { Clock } from 'lucide-svelte';
   import { portal } from '$lib/actions/portal';
+  import TimelineZoomControls from './TimelineZoomControls.svelte';
+  import { panView, pickTickStep, tickValues, wheelZoomFactor, zoomView, type TimeView } from '$lib/timeline-zoom';
 
   // Minimal shape DayTimeline actually reads from each recording. Accepting this
   // subset (instead of the full Recording) lets the page pass the lightweight
@@ -73,6 +75,103 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   }));
 
   const hasAnyRecordings = $derived(rows.some((r) => r.bands.length > 0 || r.tlFrags.length > 0));
+
+  // ── Zoom / pan ──
+  // The axis shows a [viewStart, viewEnd] window of the day (seconds from
+  // midnight). Wheel zooms around the pointer, Shift+wheel / horizontal wheel /
+  // middle-button or Shift+drag pans, the overview strip shows where the
+  // window sits in the day. Reset to the whole day when the date changes.
+  const DAY_BOUNDS: TimeView = { start: 0, end: DAY_SECONDS };
+  const MIN_VIEW_SEC = 60;
+  let view = $state<TimeView>({ start: 0, end: DAY_SECONDS });
+  const viewSpan = $derived(view.end - view.start);
+  let viewDate = '';
+  $effect(() => {
+    if (selectedDate !== viewDate) {
+      viewDate = selectedDate;
+      view = { ...DAY_BOUNDS };
+    }
+  });
+  const zoomPresets = [
+    { label: '24h', span: 0 },
+    { label: '6h', span: 6 * 3600 },
+    { label: '1h', span: 3600 },
+    { label: '15m', span: 900 },
+    { label: '5m', span: 300 },
+  ];
+
+  /** Day-second → % of the visible window. */
+  function pct(sec: number): number {
+    return ((sec - view.start) / viewSpan) * 100;
+  }
+  /** Width (%) of a [a, b] day-second span in the visible window. */
+  function wpct(a: number, b: number): number {
+    return ((b - a) / viewSpan) * 100;
+  }
+  function inView(a: number, b: number = a): boolean {
+    return b >= view.start && a <= view.end;
+  }
+
+  const tickStep = $derived(pickTickStep(viewSpan, 8));
+  const ticks = $derived(tickValues(view, tickStep, 1, 0));
+
+  let rootEl: HTMLElement | null = $state(null);
+
+  /** Horizontal extent of the tracks (all rows share it). */
+  function axisRect(): DOMRect | null {
+    const el = rootEl?.querySelector('[data-day-track]') as HTMLElement | null;
+    return el ? el.getBoundingClientRect() : null;
+  }
+
+  $effect(() => {
+    const el = rootEl;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.target as Element).closest('[data-day-axis]')) return;
+      const rect = axisRect();
+      if (!rect || rect.width <= 0) return;
+      const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (horizontal) {
+        const d = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+        if (viewSpan >= DAY_SECONDS) return;
+        e.preventDefault();
+        view = panView(view, (d / rect.width) * viewSpan, DAY_BOUNDS);
+        return;
+      }
+      const factor = wheelZoomFactor(e);
+      // Fully zoomed out and scrolling "out": let the page scroll.
+      if (factor > 1 && viewSpan >= DAY_SECONDS) return;
+      e.preventDefault();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      view = zoomView(view, view.start + ratio * viewSpan, factor, DAY_BOUNDS, MIN_VIEW_SEC);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
+
+  // Middle-button or Shift+drag pans; suppresses the click-seek that follows.
+  let panMoved = false;
+  function startPan(e: MouseEvent) {
+    const rect = axisRect();
+    if (!rect) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    const v0 = view;
+    panMoved = false;
+    const move = (ev: MouseEvent) => {
+      if (Math.abs(ev.clientX - x0) > 2) panMoved = true;
+      view = panView(v0, (-(ev.clientX - x0) / rect.width) * (v0.end - v0.start), DAY_BOUNDS);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+  function isPanGesture(e: MouseEvent): boolean {
+    return e.button === 1 || (e.button === 0 && e.shiftKey);
+  }
 
   // ── AI event markers per camera row ──
   // Each event maps to a position on the 24h axis (seconds-from-midnight). High-
@@ -278,7 +377,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     if (!track) return;
     const rect = track.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const target = resolveRibbonTarget(row, ratio * DAY_SECONDS);
+    const target = resolveRibbonTarget(row, view.start + ratio * viewSpan);
     if (target) onseek(target.recordingId, target.offset);
   }
 
@@ -393,10 +492,11 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   function bandTimeRange(band: CoverageBand): string {
     return `${secToClock(band.startSec)} – ${secToClock(band.endSec)}`;
   }
-  function secToClock(sec: number): string {
+  function secToClock(sec: number, withSeconds: boolean = viewSpan <= 2 * 3600): string {
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    const hm = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    return withSeconds ? `${hm}:${String(Math.floor(sec % 60)).padStart(2, '0')}` : hm;
   }
 
   // ── Click/drag seek ──
@@ -407,7 +507,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     if (!trackEl) return 0;
     const rect = trackEl.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return ratio * DAY_SECONDS;
+    return view.start + ratio * viewSpan;
   }
 
   function handleSeek(clientX: number, segments: TimelineSegment[]) {
@@ -419,11 +519,20 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   }
 
   function onTrackClick(e: MouseEvent, row: CameraRow) {
+    if (panMoved || e.shiftKey) {
+      panMoved = false;
+      return;
+    }
     trackEl = e.currentTarget as HTMLElement;
     handleSeek(e.clientX, row.segments);
   }
 
   function onTrackMouseDown(e: MouseEvent, row: CameraRow) {
+    if (isPanGesture(e)) {
+      startPan(e);
+      return;
+    }
+    if (e.button !== 0) return;
     trackEl = e.currentTarget as HTMLElement;
     dragging = true;
     const moveHandler = (ev: MouseEvent) => {
@@ -442,17 +551,20 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   function onBandEnter(e: MouseEvent, band: CoverageBand, camId: string) {
     hoveredBand = band;
     hoveredCam = camId;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    tooltipX = rect.left + rect.width / 2;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    // A band can extend past the visible window when zoomed: centre the
+    // tooltip on the visible part only.
+    const track = el.parentElement?.getBoundingClientRect();
+    const l = track ? Math.max(rect.left, track.left) : rect.left;
+    const r = track ? Math.min(rect.right, track.right) : rect.right;
+    tooltipX = (l + r) / 2;
     tooltipY = rect.top;
   }
   function onBandLeave() {
     hoveredBand = null;
     hoveredCam = '';
   }
-
-  // Hour tick marks: 00, 06, 12, 18, 24
-  const hourTicks = [0, 6, 12, 18, 24];
 
   function cameraName(cam: Camera): string {
     return cam.name || cam.id;
@@ -467,8 +579,17 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     <p class="th-text-secondary">{t('library.timelineNoRecordings')}</p>
   </div>
 {:else}
-  <div class="space-y-1">
-    <!-- Hour scale header -->
+  <div class="space-y-1" bind:this={rootEl}>
+    <div class="pl-[160px] sm:pl-[200px] pr-2">
+      <TimelineZoomControls
+        {view}
+        bounds={DAY_BOUNDS}
+        presets={zoomPresets}
+        minSpan={MIN_VIEW_SEC}
+        onchange={(v) => (view = v)}
+      />
+    </div>
+    <!-- Time scale header -->
     <div class="flex items-center pl-[160px] sm:pl-[200px] pr-2 mb-1 select-none">
       {#if rowsHaveHeat}
         <button
@@ -481,13 +602,19 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
           🌡 {t('recordings.heatToggle')}
         </button>
       {/if}
-      <div class="relative h-5 w-full">
-        {#each hourTicks as h}
+      <div
+        class="relative h-5 w-full overflow-x-clip"
+        data-day-axis
+        role="presentation"
+        ondblclick={() => (view = { ...DAY_BOUNDS })}
+        onmousedown={(e) => isPanGesture(e) && startPan(e)}
+      >
+        {#each ticks as sec (sec)}
           <span
-            class="absolute -translate-x-1/2 text-[10px] th-text-tertiary tabular-nums"
-            style="left: {(h / 24) * 100}%"
+            class="absolute text-[10px] th-text-tertiary tabular-nums whitespace-nowrap {pct(sec) < 3 ? '' : pct(sec) > 97 ? '-translate-x-full' : '-translate-x-1/2'}"
+            style="left: {pct(sec)}%"
           >
-            {String(h).padStart(2, '0')}:00
+            {secToClock(sec, tickStep < 60)}
           </span>
         {/each}
       </div>
@@ -515,7 +642,9 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
 
         <!-- Timeline track -->
         <div
-          class="relative flex-1 h-9 rounded track-bg cursor-pointer select-none border th-border"
+          class="relative flex-1 h-9 rounded track-bg cursor-pointer select-none border th-border overflow-x-clip"
+          data-day-track
+          data-day-axis
           role="slider"
           tabindex="0"
           aria-label={cameraName(row.camera) + ' timeline'}
@@ -541,13 +670,15 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
           {:else}
             {#if hasRecs}
               {#each row.bands as band (band.recordingId + band.startSec)}
+                {#if inView(band.startSec, band.endSec)}
                 <div
                   class="absolute top-0 bottom-0 band {bandClass(band)}"
-                  style="left: {(band.startSec / DAY_SECONDS) * 100}%; width: {((band.endSec - band.startSec) / DAY_SECONDS) * 100}%; {bandHeatStyle(band) ?? ''}"
+                  style="left: {pct(band.startSec)}%; width: {wpct(band.startSec, band.endSec)}%; {bandHeatStyle(band) ?? ''}"
                   onmouseenter={(e) => onBandEnter(e, band, row.camera.id)}
                   onmouseleave={onBandLeave}
                   role="presentation"
                 ></div>
+                {/if}
               {/each}
             {/if}
 
@@ -560,7 +691,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
               <button
                 type="button"
                 class="merge-strip"
-                style="left: {(strip.startSec / DAY_SECONDS) * 100}%; width: {Math.max(0.4, ((strip.endSec - strip.startSec) / DAY_SECONDS) * 100)}%; top: {strip.layer * 9}px;"
+                style="left: {pct(strip.startSec)}%; width: {Math.max(0.4, wpct(strip.startSec, strip.endSec))}%; top: {strip.layer * 9}px;"
                 onclick={(e) => onStripClick(e, strip)}
                 onmousedown={(e) => e.stopPropagation()}
                 onmouseenter={(e) => onStripEnter(e, strip)}
@@ -576,7 +707,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
             {#each row.tlRibbons as ribbon, i (`tlr-${row.camera.id}-${i}`)}
               <div
                 class="tl-ribbon"
-                style="left: {(ribbon.startSec / DAY_SECONDS) * 100}%; width: {Math.max(0.4, ((ribbon.endSec - ribbon.startSec) / DAY_SECONDS) * 100)}%"
+                style="left: {pct(ribbon.startSec)}%; width: {Math.max(0.4, wpct(ribbon.startSec, ribbon.endSec))}%"
                 onclick={(e) => onRibbonClick(e, row)}
                 onmousedown={(e) => e.stopPropagation()}
                 onmouseenter={(e) => onRibbonEnter(e, ribbon, row.camera.id)}
@@ -595,7 +726,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
               <button
                 type="button"
                 class="audio-strip"
-                style="left: {(aseg.startSec / DAY_SECONDS) * 100}%; width: {Math.max(0.4, ((aseg.endSec - aseg.startSec) / DAY_SECONDS) * 100)}%;{row.tlRibbons.length > 0 ? ' bottom: 7px;' : ''}"
+                style="left: {pct(aseg.startSec)}%; width: {Math.max(0.4, wpct(aseg.startSec, aseg.endSec))}%;{row.tlRibbons.length > 0 ? ' bottom: 7px;' : ''}"
                 onclick={(e) => onAudioStripClick(e, aseg)}
                 onmousedown={(e) => e.stopPropagation()}
                 onmouseenter={(e) => row.audioSource && onAudioStripEnter(e, row.audioSource, aseg)}
@@ -610,19 +741,20 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
             {#if aiMarkersByCam.get(row.camera.id)}
               {@const markers = aiMarkersByCam.get(row.camera.id)!}
               {#each markers as marker (marker.key)}
+                {#if inView(marker.sec, marker.endSec ?? marker.sec)}
                 {@const reachable = isMarkerReachable(row, marker)}
                 {#if marker.endSec !== undefined && marker.endSec > marker.sec}
                   <!-- Duration event (v47): translucent span start→end; the
                        marker button stays at the start as the click target. -->
                   <div
                     class="ai-range"
-                    style="left: {(marker.sec / DAY_SECONDS) * 100}%; width: {((marker.endSec - marker.sec) / DAY_SECONDS) * 100}%; background: {eventColor(marker.event)};"
+                    style="left: {pct(marker.sec)}%; width: {wpct(marker.sec, marker.endSec)}%; background: {eventColor(marker.event)};"
                   ></div>
                 {/if}
                 <button
                   type="button"
                   class="ai-marker {reachable ? '' : 'ai-marker-unreachable'}"
-                  style="left: {(marker.sec / DAY_SECONDS) * 100}%; background: {eventColor(marker.event)};"
+                  style="left: {pct(marker.sec)}%; background: {eventColor(marker.event)};"
                   title={markerTooltipLabel(marker) + (reachable ? '' : ' · ' + t('library.aiMarkerNoRecording'))}
                   onclick={(e) => reachable && onMarkerClick(e, row, marker)}
                   onmousedown={(e) => e.stopPropagation()}
@@ -634,25 +766,28 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
                     <span class="ai-marker-count">{marker.count}</span>
                   {/if}
                 </button>
+                {/if}
               {/each}
             {/if}
 
-            <!-- Hour gridlines (overlay for readability on dense days) -->
-            {#each [6, 12, 18] as h}
-              <div
-                class="absolute top-0 bottom-0 w-px bg-black/10 dark:bg-white/10 pointer-events-none"
-                style="left: {(h / 24) * 100}%"
-              ></div>
+            <!-- Tick gridlines (overlay for readability on dense days) -->
+            {#each ticks as sec (sec)}
+              {#if sec > view.start && sec < view.end}
+                <div
+                  class="absolute top-0 bottom-0 w-px bg-black/10 dark:bg-white/10 pointer-events-none"
+                  style="left: {pct(sec)}%"
+                ></div>
+              {/if}
             {/each}
           {/if}
 
           <!-- Current time indicator (live "now" marker, only for today) -->
           {#if selectedDate === new Date().toLocaleDateString('en-CA')}
             {@const nowSec = (Date.now() - dayStartMs) / 1000}
-            {#if nowSec >= 0 && nowSec <= DAY_SECONDS}
+            {#if nowSec >= 0 && nowSec <= DAY_SECONDS && inView(nowSec)}
               <div
                 class="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none z-10"
-                style="left: {(nowSec / DAY_SECONDS) * 100}%"
+                style="left: {pct(nowSec)}%"
                 title="now"
               ></div>
             {/if}

@@ -18,6 +18,8 @@
   import { formatDate, parseServerDate } from '$lib/format';
   import { findSegmentAt, formatLength as formatLengthUtil, type TimelineSegment } from '$lib/timeline-utils';
   import { effectiveMotion } from '$lib/motion';
+  import TimelineZoomControls from './TimelineZoomControls.svelte';
+  import { panView, pickTickStep, tickValues, wheelZoomFactor, zoomView, type TimeView } from '$lib/timeline-zoom';
 
   let {
     cameraId,
@@ -139,6 +141,84 @@
   /** Span of the visible window in seconds */
   const windowSpanSec = $derived(Math.max(1, (windowEndMs - windowStartMs) / 1000));
 
+  // --- Zoom / pan ---
+  // windowStartMs/windowEndMs is the visible window. `fitView` is the
+  // auto-scaled window computed on load (reset target); zooming out is allowed
+  // up to the whole calendar day (or the fit window, if wider).
+  let fitView = $state<TimeView>({ start: 0, end: 0 });
+  let dayStartMsState = $state(0);
+  const zoomBounds = $derived<TimeView>({
+    start: Math.min(fitView.start, dayStartMsState),
+    end: Math.max(fitView.end, dayStartMsState + 86_400_000),
+  });
+  const MIN_VIEW_MS = 30_000;
+  const view = $derived<TimeView>({ start: windowStartMs, end: windowEndMs });
+  function setView(v: TimeView) {
+    windowStartMs = v.start;
+    windowEndMs = v.end;
+  }
+  const zoomPresets = [
+    { label: '24h', span: 0 },
+    { label: '1h', span: 3_600_000 },
+    { label: '15m', span: 900_000 },
+    { label: '5m', span: 300_000 },
+    { label: '1m', span: 60_000 },
+  ];
+
+  let wrapperEl: HTMLElement | null = $state(null);
+
+  function trackRect(): DOMRect | null {
+    const el = document.getElementById('timeline-bar-track') || document.getElementById('timeline-bar-track-tl');
+    return el ? el.getBoundingClientRect() : null;
+  }
+
+  $effect(() => {
+    const el = wrapperEl;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const rect = trackRect();
+      if (!rect || rect.width <= 0) return;
+      const span = windowEndMs - windowStartMs;
+      const fullyOut = span >= zoomBounds.end - zoomBounds.start - 1;
+      const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (horizontal) {
+        if (fullyOut) return;
+        e.preventDefault();
+        const d = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+        setView(panView(view, (d / rect.width) * span, zoomBounds));
+        return;
+      }
+      const factor = wheelZoomFactor(e);
+      if (factor > 1 && fullyOut) return; // let the page scroll
+      e.preventDefault();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      setView(zoomView(view, windowStartMs + ratio * span, factor, zoomBounds, MIN_VIEW_MS));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
+
+  // Middle-button or Shift+drag pans the window.
+  function isPanGesture(e: MouseEvent): boolean {
+    return e.button === 1 || (e.button === 0 && e.shiftKey);
+  }
+  function startPan(e: MouseEvent) {
+    const rect = trackRect();
+    if (!rect) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    const v0 = view;
+    const move = (ev: MouseEvent) => {
+      setView(panView(v0, (-(ev.clientX - x0) / rect.width) * (v0.end - v0.start), zoomBounds));
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
   // Current playback position in epoch-ms
   const currentEpochMs = $derived.by(() => {
     if (!currentRecording || !currentRecording.started_at) return null;
@@ -153,6 +233,19 @@
     const offsetSec = (currentEpochMs - windowStartMs) / 1000;
     if (offsetSec < 0 || offsetSec > windowSpanSec) return null;
     return (offsetSec / windowSpanSec) * 100;
+  });
+
+  // While zoomed, keep the playhead in view as playback runs past the right
+  // edge (page forward). A cursor far outside the window means the user panned
+  // away or jumped elsewhere — leave the window alone then.
+  $effect(() => {
+    const ms = currentEpochMs;
+    if (ms == null || dragging) return;
+    const span = windowEndMs - windowStartMs;
+    if (span <= 0 || span >= zoomBounds.end - zoomBounds.start - 1) return;
+    if (ms > windowEndMs && ms < windowEndMs + span * 0.25) {
+      setView(panView(view, ms - windowStartMs - span * 0.1, zoomBounds));
+    }
   });
 
   // Load segments for the camera + date. Idempotence guard: Svelte 5 props
@@ -209,6 +302,7 @@
       });
 
       const dayStartMs = new Date(y, m - 1, dd).getTime();
+      dayStartMsState = dayStartMs;
 
       segments = resp.segments
         .map((rec) => {
@@ -233,11 +327,13 @@
         const padMs = Math.max(30_000, Math.min(3_600_000, span * 0.1));
         windowStartMs = earliest - padMs;
         windowEndMs = latest + padMs;
+        fitView = { start: windowStartMs, end: windowEndMs };
       } else {
         // No recordings — show 1h window around current recording
         const center = currentRecording ? Date.parse(currentRecording.started_at) : dayStartMs;
         windowStartMs = center - 1800_000;
         windowEndMs = center + 1800_000;
+        fitView = { start: windowStartMs, end: windowEndMs };
       }
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to load timeline';
@@ -336,6 +432,11 @@
   }
 
   function handleMouseDown(e: MouseEvent) {
+    if (isPanGesture(e)) {
+      startPan(e);
+      return;
+    }
+    if (e.button !== 0) return;
     if (clipSelectMode) {
       const ms = clipMsAt(e.clientX, e.clientY);
       if (ms == null) {
@@ -393,28 +494,18 @@
     };
   });
 
-  // Generate tick marks — adaptive based on window span
+  // Tick marks — adaptive to the visible window, aligned to local midnight.
+  const tickStep = $derived(pickTickStep(windowSpanSec, 8));
   const ticks = $derived.by(() => {
-    const spanMin = windowSpanSec / 60;
-    let intervalMin: number;
-    let count: number;
-    if (spanMin <= 10) { intervalMin = 1; }
-    else if (spanMin <= 30) { intervalMin = 5; }
-    else if (spanMin <= 120) { intervalMin = 15; }
-    else if (spanMin <= 480) { intervalMin = 60; }
-    else { intervalMin = 180; }
-
-    const result: { pct: number; label: string }[] = [];
-    const intervalMs = intervalMin * 60 * 1000;
-    // Align to interval boundary
-    const startAligned = Math.ceil(windowStartMs / intervalMs) * intervalMs;
-    for (let ms = startAligned; ms <= windowEndMs; ms += intervalMs) {
-      const pct = ((ms - windowStartMs) / (windowEndMs - windowStartMs)) * 100;
-      if (pct >= 0 && pct <= 100) {
-        result.push({ pct, label: msToLabel(ms) });
-      }
-    }
-    return result;
+    if (!(windowEndMs > windowStartMs)) return [];
+    const origin = dayStartMsState || new Date(windowStartMs).setHours(0, 0, 0, 0);
+    return tickValues(view, tickStep, 1000, origin).map((ms) => {
+      const label = msToLabel(ms);
+      return {
+        pct: ((ms - windowStartMs) / (windowEndMs - windowStartMs)) * 100,
+        label: tickStep < 60 ? label : label.slice(0, 5),
+      };
+    });
   });
 
   function msToPct(ms: number): number {
@@ -476,11 +567,19 @@
   </div>
 
   {#if !loading && !error}
-    <div class="timeline-track-wrapper">
+    <TimelineZoomControls
+      {view}
+      bounds={zoomBounds}
+      presets={zoomPresets}
+      minSpan={MIN_VIEW_MS}
+      anchor={currentEpochMs}
+      onchange={setView}
+    />
+    <div class="timeline-track-wrapper" bind:this={wrapperEl}>
       <!-- Hour/time labels -->
-      <div class="hour-labels">
-        {#each ticks as tick}
-          <span class="hour-label" style="left: {tick.pct}%">
+      <div class="hour-labels" role="presentation" ondblclick={() => setView({ ...fitView })}>
+        {#each ticks as tick (tick.pct)}
+          <span class="hour-label" style="left: {tick.pct}%; transform: translateX({tick.pct < 3 ? '0' : tick.pct > 97 ? '-100%' : '-50%'})">
             {tick.label}
           </span>
         {/each}
@@ -692,6 +791,7 @@
   }
   .hour-labels {
     position: relative;
+    overflow-x: clip;
     height: 1rem;
     margin-bottom: 0.25rem;
   }
@@ -705,11 +805,11 @@
   }
   .timeline-track {
     position: relative;
+    overflow-x: clip;
     height: 2.5rem;
     background: var(--bg-tertiary, #f3f4f6);
     border-radius: 0.375rem;
     cursor: pointer;
-    overflow: visible;
     margin-bottom: 0.25rem;
   }
   .timeline-segment {
