@@ -63,7 +63,7 @@
 |---|---|
 | [协议自动选择](streaming-protocol-selection.md) | 宫格如何按相机选最优协议、运行时降级 |
 | [转推指南](relay-guide.md) | 向 RTMP 平台转推出流 |
-| [远程访问](remote-access.md) | Tailscale / Cloudflare Tunnel / ICE-STUN-TURN 配置 |
+| [远程访问](remote-access.md) | 内置 P2P 客户端、Tailscale / Cloudflare Tunnel / ICE-STUN-TURN 配置 |
 | [DLNA 媒体服务器](dlna.md) | 电视与网络播放器经 SSDP 发现 NVR |
 
 ## 智能与集成
