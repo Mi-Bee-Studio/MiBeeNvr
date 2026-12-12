@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { findSegmentAt, parseDayStart, formatLength, epochMsToDaySec } from '$lib/timeline-utils';
+import { setLang, state } from '$lib/i18n/index.svelte';
+
+afterEach(() => setLang('en'));
 
 describe('findSegmentAt', () => {
   const segments = [
@@ -124,5 +127,23 @@ describe('formatLength', () => {
 
   it('formats zero', () => {
     expect(formatLength(0)).toBe('0s');
+  });
+
+  it('localizes compact units for zh, ru and ja (ja ready for PR #1388)', () => {
+    setLang('zh');
+    expect(formatLength(45)).toBe('45秒');
+    expect(formatLength(200)).toBe('3分20秒');
+    expect(formatLength(3900)).toBe('1时05分');
+
+    setLang('ru');
+    expect(formatLength(45)).toBe('45 с');
+    expect(formatLength(200)).toBe('3 мин 20 с');
+    expect(formatLength(3900)).toBe('1 ч 05 мин');
+
+    // ja.json is not in main yet (PR #1388); exercise the unit table directly.
+    state.currentLang = 'ja';
+    expect(formatLength(45)).toBe('45秒');
+    expect(formatLength(200)).toBe('3分20秒');
+    expect(formatLength(3900)).toBe('1時間05分');
   });
 });
