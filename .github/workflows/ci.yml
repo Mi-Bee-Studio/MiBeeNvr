@@ -200,8 +200,18 @@ jobs:
       # Frontend unit tests (vitest). Without this step the suite rots silently —
       # the orchestrator fixtures went stale for weeks after the /protocols JSON
       # field casing changed (#332) because nothing in CI ran vitest.
+      - name: Install frontend dependencies
+        run: cd web && npm ci
+
+      # Multilingual dictionary guard: key/placeholder parity, script
+      # contamination, untranslated strings and literal t() keys missing from
+      # en.json. The translated dictionaries are data, so a normal unit test
+      # cannot see a duplicated/raw key; this runs before vitest.
+      - name: Check i18n dictionaries
+        run: cd web && npm run i18n:check
+
       - name: Test frontend
-        run: cd web && npm ci && npm test
+        run: cd web && npm test
 
       - name: Build frontend
         run: cd web && npm run build

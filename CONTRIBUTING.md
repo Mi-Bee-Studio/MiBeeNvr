@@ -77,7 +77,7 @@ A PR runs seven checks; all of them must be green before merge:
 | `test` | `go test -race` split into three parallel shards (two balanced package shards + a dedicated quiet shard for `internal/p2psdk`, whose realtime-protocol tests need a runner to themselves) |
 | `coverage` | Merges the shard coverage profiles and enforces the 55% floor |
 | `lint` | golangci-lint v2 + markdown fence lint (MD040) + docs relative links & zh/en parity (`tests/check_docs_links.py`) |
-| `build` | Frontend tests + build (Node 24), then the Go binary |
+| `build` | Frontend i18n guard + tests + build (Node 24), then the Go binary |
 | `build-desktop` | Cross-builds the Windows/macOS desktop binaries |
 | `gb35114` | Builds and tests the `-tags gb35114` security seam |
 | `home-assistant` | Validates the Home Assistant integration packaging |
@@ -89,9 +89,10 @@ three.
 
 ### Frontend checks CI does not run
 
-The `build` check runs `vitest` and `vite build`. It does **not** run
-`npm run check` (svelte-check), prettier or eslint — run those yourself
-in `web/` before opening a PR that touches `.svelte` or `.ts` files. An
+The `build` check runs `npm run i18n:check`, `vitest` and `vite build`.
+It does **not** run `npm run check` (svelte-check), prettier or eslint —
+run those yourself in `web/` before opening a PR that touches `.svelte`
+or `.ts` files. An
 undeclared identifier in a template or a call with the wrong number of
 arguments builds cleanly and only fails in the browser (#1310).
 
@@ -100,6 +101,20 @@ bundles under `/ort/`) are listed in `web/scripts/ort-assets.mjs`. That
 list is the build's contract: `vite build` fails, and
 `web/src/__tests__/ort-assets.test.ts` goes red, whenever runtime code
 references a fixed-path asset the build does not emit (#1309).
+
+## Multilingual dictionaries (i18n)
+
+The SPA dictionaries in `web/src/lib/i18n/*.json` are flat key/value maps;
+`en.json` is authoritative. Any PR that adds or changes a UI string must
+update **every** dictionary and run `cd web && npm run i18n:check` (CI runs
+it as part of `build`). The guard covers key/placeholder parity, duplicate
+raw keys, encoding damage, wrong-script text and values that are still
+entirely English. Technical names (codecs, protocols, brand names) that are
+intentionally kept in Latin script belong in
+`web/scripts/i18n-allowlist.json`; add a key there only after confirming it
+should not be translated. See
+[web/README.md](web/README.md#multilingual-dictionaries-i18n) for the full
+checklist when adding a language.
 
 ## Vendored code
 

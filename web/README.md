@@ -9,6 +9,7 @@ The web UI embedded into the NVR binary (`internal/ui/static` — built by
 npm run dev      # vite dev server
 npm run build    # production build (output consumed by the Go embed)
 npm run test     # vitest run
+npm run i18n:check # dictionary + literal t() key guard
 npm run lint     # prettier --check + eslint
 npm run check    # svelte-check --threshold error
 ```
@@ -50,6 +51,38 @@ Rules:
 
 Never initialize a number-bound field as a string and later treat it as a
 string.
+
+### Multilingual dictionaries (i18n)
+
+The UI dictionaries live in `src/lib/i18n/*.json` and are flat
+`key -> string` maps; `en.json` is the source of truth. The runtime
+`t()` lookup is a plain object index, so a nested object or a duplicated
+raw key silently disappears — `npm run i18n:check` and the
+`i18n-parity` test catch both.
+
+`npm run i18n:check` (run by CI's `build` check) verifies:
+
+- every dictionary has exactly the `en.json` key set;
+- `{name}` / `{{days}}` placeholders match the English values;
+- no empty values, U+FFFD, BOM or duplicate raw keys;
+- no wrong-script text (Cyrillic in zh/en, CJK in ru/en, simplified-only
+  characters in ja);
+- no value left entirely in English in zh/ru/ja unless it is a technical
+  term allowlisted in `scripts/i18n-allowlist.json`;
+- every literal `t('some.key')` in the Svelte/TypeScript source exists in
+  `en.json` (interpolated keys are skipped);
+- every value in the dynamic concatenation families listed at the top of
+  `scripts/i18n-check.mjs` (`cameras.protocol.*`, `cameras.encoding.*`,
+  `cameras.pushStatus.*`) exists — the source scan cannot see
+  `t('cameras.protocol.' + protocol)`, so a new protocol/codec/status must
+  update both the dictionary and that list.
+
+Add a new language by creating `<locale>.json`, registering it in
+`src/lib/i18n/index.svelte.ts` (dictionary, `detectLanguage`,
+`currentLocale`), adding `lang.<locale>` to **every** dictionary and the
+language switcher, then running `npm run i18n:check`. Technical names
+(H.265, RTSP, URL, …) may stay in Latin script; add their keys to the
+allowlist only after checking that translating them would be wrong.
 
 ### Test stack notes
 

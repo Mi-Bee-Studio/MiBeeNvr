@@ -1,4 +1,4 @@
-import { state, currentLocale } from './i18n';
+import { state, currentLocale } from './i18n/index.svelte';
 
 /**
  * Parse a server timestamp into a Date, treating zoneless timestamps as UTC.
@@ -36,23 +36,41 @@ export function formatDate(dateStr: string): string {
   });
 }
 
+type DurationUnits = {
+  hour: string;
+  minute: string;
+  second: string;
+  /** Space between the number and its unit (Russian units are standalone words). */
+  gap: string;
+};
+
+const DURATION_UNITS: Record<string, DurationUnits> = {
+  en: { hour: 'h', minute: 'm', second: 's', gap: '' },
+  zh: { hour: '时', minute: '分', second: '秒', gap: '' },
+  ru: { hour: 'ч', minute: 'мин', second: 'с', gap: ' ' },
+  ja: { hour: '時間', minute: '分', second: '秒', gap: '' },
+};
+
 /**
- * Format a duration in seconds to a human-readable string.
- * en: "1h 30m 15s" | zh: "1时 30分 15秒"
+ * Format a duration in seconds to a human-readable string in the active UI
+ * language. New locales must add their units to DURATION_UNITS; the fallback
+ * is English so an unknown locale never prints an empty unit.
+ * en: "1h 30m 15s" | zh: "1时 30分 15秒" | ru: "1 ч 30 мин 15 с"
  */
 export function formatDuration(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
   const secs = Math.floor(seconds % 60);
-  const isZh = state.currentLang === 'zh';
+  const units = DURATION_UNITS[state.currentLang] ?? DURATION_UNITS.en;
+  const part = (value: number, unit: string) => `${value}${units.gap}${unit}`;
 
   if (hrs > 0) {
-    return isZh ? `${hrs}时 ${mins}分 ${secs}秒` : `${hrs}h ${mins}m ${secs}s`;
+    return `${part(hrs, units.hour)} ${part(mins, units.minute)} ${part(secs, units.second)}`;
   }
   if (mins > 0) {
-    return isZh ? `${mins}分 ${secs}秒` : `${mins}m ${secs}s`;
+    return `${part(mins, units.minute)} ${part(secs, units.second)}`;
   }
-  return isZh ? `${secs}秒` : `${secs}s`;
+  return part(secs, units.second);
 }
 
 /**

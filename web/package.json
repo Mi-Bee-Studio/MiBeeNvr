@@ -13,7 +13,8 @@
     "format": "prettier --write src/",
     "lint": "prettier --check src/ && eslint src",
     "check": "svelte-check --threshold error",
-    "test": "vitest run"
+    "test": "vitest run",
+    "i18n:check": "node scripts/i18n-check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

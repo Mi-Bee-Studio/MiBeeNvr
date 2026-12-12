@@ -339,7 +339,7 @@
         return [x, y];
       }).filter(p => p.length === 2 && !isNaN(p[0]) && !isNaN(p[1]));
       if (points.length < 3) {
-        showToast(t('settings.ai.zones.needPoints'), 'error');
+        showToast(t('settings.ai.zoneMinPoints'), 'error');
         return;
       }
       await createAIZone({
@@ -347,14 +347,17 @@
         name: newZoneName.trim(),
         points,
       });
-      showToast(t('settings.ai.zones.created'), 'success');
+      showToast(t('settings.ai.zoneCreated'), 'success');
       showCreateZone = false;
       newZoneCamera = '';
       newZoneName = '';
       newZonePoints = '';
       await loadZones();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : t('settings.ai.zones.createError'), 'error');
+      showToast(
+        e instanceof Error ? e.message : t('settings.ai.createZoneFailed', { error: t('common.unknownError') }),
+        'error'
+      );
     } finally {
       zoneCreating = false;
     }
@@ -363,10 +366,10 @@
   async function handleDeleteZone(zoneId: string) {
     try {
       await deleteAIZone(zoneId);
-      showToast(t('settings.ai.zones.deleted'), 'success');
+      showToast(t('settings.ai.zoneDeleted'), 'success');
       await loadZones();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : t('settings.ai.zones.deleteError'), 'error');
+      showToast(e instanceof Error ? e.message : t('settings.ai.deleteZoneFailed'), 'error');
     }
   }
 
@@ -944,7 +947,7 @@
     <!-- ROI Zones -->
     {#if zones.length > 0}
       <div class="mt-4 pt-4 border-t th-border">
-        <h4 class="text-sm font-medium th-text-primary mb-2">{t('settings.ai.zones.title')}</h4>
+        <h4 class="text-sm font-medium th-text-primary mb-2">{t('settings.ai.zoneTitle')}</h4>
         <div class="space-y-2">
           {#each zones as zone (zone.id)}
             <div class="flex items-center justify-between p-2 rounded-md th-bg-hover">
