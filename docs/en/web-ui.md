@@ -70,7 +70,7 @@ The edit form is organized into collapsible sections; beyond basic access settin
 
 The search-and-playback center with three views:
 
-- **Timeline** (default): one track per camera for the day, AI events overlaid as markers and timelapse samples / merged timelapse segments drawn as bars (click a timelapse bar to play); click / drag to position playback
+- **Timeline** (default): one track per camera for the day, AI events overlaid as markers and timelapse samples / merged timelapse segments drawn as bars (click a timelapse bar to play); click / drag to position playback. Wheel-zoom, Shift/middle-drag pan, presets and the overview strip make short events easier to inspect — see [Recording & Playback](recording-playback.md#timeline-view)
 - **List**: segment details (format, duration, size, merge status) with multi-select delete
 - **Timelapse**: dedicated timelapse view
 

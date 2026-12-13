@@ -527,7 +527,7 @@ Options: `--execute` (default is dry-run), `--dry-run`, `--config <path>`, `--he
 #### Timeline Cluttered With Un-Merged Fragments (merge debris)
 **Symptom**: The timeline is littered with many short fragments that never get merged into a long recording. Per-camera summaries may show large amounts of "incompatible"/"failed"/"dark" segments occupying disk.
 
-**Cause**: When `MergeMP4Segments` fails (e.g. SPS/PPS differ between segments after a camera reconnect), the rolling/periodic merge marks those segments with a dead `merge_status` (`incompatible`/`failed`/`dark`) so it doesn't retry forever. These accumulate as debris that will never be merged. A related class is "fake-merged" segments — marked `merged` by the rolling merge singleton fast-path (a batch with <2 valid segments) without actually being merged, permanently ejecting them from the merge queue.
+**Cause**: When `MergeMP4Segments` fails (e.g. SPS/PPS differ between segments after a camera reconnect), the rolling/periodic merge marks those segments with a dead `merge_status` (`incompatible`/`failed`/`dark`) so it doesn't retry forever. These accumulate as debris that will never be merged.
 
 **Solution**: Use the `repair fragments` CLI tool to surface and clear this debris.
 
@@ -546,18 +546,7 @@ Options: `--execute` (default is dry-run), `--dry-run`, `--config <path>`, `--he
 ./mibee-nvr repair fragments --status incompatible,failed,dark --force-delete --execute
 ```
 
-For the "fake-merged" class (merged but never actually merged — empty `merge_path`):
-
-```bash
-# Find them
-./mibee-nvr repair fragments --reset-fake-merged
-
-# Reset them to pending, then restart the service to re-merge
-./mibee-nvr repair fragments --reset-fake-merged --execute
-sudo systemctl restart mibee-nvr
-```
-
-Options: `--execute` (default is dry-run), `--dry-run`, `--retry` (reset matched segments to pending — try this first), `--force-delete` (delete DB row + file; mutually exclusive with `--retry`), `--reset-fake-merged` (separate mode for merged-but-not-actually-merged segments; cannot be combined with `--status`/`--retry`/`--force-delete`), `--max-duration <sec>` (with `--reset-fake-merged`: only match segments shorter than this — targets short singleton fragments while leaving legitimately long already-merged recordings alone; recommended `300` i.e. 5 min), `--status <list>` (default `incompatible`; allowed `incompatible`, `failed`, `dark`), `--camera <id>`, `--limit <n>`, `--config <path>`, `--help`.
+Options: `--execute` (default is dry-run), `--dry-run`, `--retry` (reset matched segments to pending — try this first), `--force-delete` (delete DB row + file; mutually exclusive with `--retry`), `--status <list>` (default `incompatible`; allowed `incompatible`, `failed`, `dark`), `--camera <id>`, `--limit <n>`, `--config <path>`, `--help`.
 
 Live merge states (`pending`/`merged`/`merging`) are never matched by `--status` — the tool refuses values the merge engine is still actively processing.
 

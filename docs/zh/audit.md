@@ -5,7 +5,7 @@
 ## 记录范围
 
 - 所有非 GET/HEAD/OPTIONS 的 API 请求（登录失败也算：401 会落一条 `denied`）；
-- 每条记录包含：时间（UTC）、操作者（BasicAuth 用户名；会话请求记为 `session`）、角色（当前统一 `admin`，角色模型上线后按真实角色）、方法、路径、结果（`success` / `denied` / `error`）、客户端 IP。
+- 每条记录包含：时间（UTC）、操作者（BasicAuth 用户名；会话请求记为 `session`）、角色（认证用户的真实角色——v0.15 起启用 RBAC）、方法、路径、结果（`success` / `denied` / `error`）、客户端 IP。
 
 **不记录**：请求体、查询字符串（避免 `?token=` 泄漏）、响应体。
 
@@ -24,7 +24,7 @@ curl -u admin:密码 'http://<NVR地址>:9090/api/audit?actor=family&action=DELE
 curl -u admin:密码 -o audit.csv 'http://<NVR地址>:9090/api/audit/export.csv?limit=5000'
 ```
 
-返回 JSON: `{ "entries": [...], "count": N }»；每条含 `id, ts, actor, role, action, target, result, ip, detail»。
+返回 JSON: `{ "entries": [...], "count": N }`；每条含 `id, ts, actor, role, action, target, result, ip, detail`。
 
 ## 写入与保留
 
@@ -34,5 +34,5 @@ curl -u admin:密码 -o audit.csv 'http://<NVR地址>:9090/api/audit/export.csv?
 
 ## 注意
 
-- 目前还没有多用户与角色（#1223 的后续部分），因此 `role» 一律为 `admin»；届时会按真实角色记录。
+- 目前还没有多用户与角色（#1223 的后续部分），因此 `role` 一律为 `admin`；届时会按真实角色记录。
 - 审计是「事后追溯」，不是「访问控制」——权限拦截由后续的 RBAC 中间件负责。

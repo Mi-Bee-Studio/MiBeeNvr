@@ -1,6 +1,6 @@
 # Users and Roles
 
-Since v0.15 the NVR supports multiple accounts and three roles. **Without `auth.users» the behaviour is identical to before**: the legacy `auth.username / password_hash» pair is treated as one admin.
+Since v0.15 the NVR supports multiple accounts and three roles. **Without `auth.users` the behaviour is identical to before**: the legacy `auth.username / password_hash` pair is treated as one admin.
 
 ## Configuration
 
@@ -24,7 +24,7 @@ Generate a hash:
 mibee-nvr hash-password 'your-password'
 ```
 
-Accounts under `auth.users» must use `password_hash» (plaintext `password» is not supported there).
+Accounts under `auth.users` must use `password_hash` (plaintext `password` is not supported there).
 
 ## Role matrix
 
@@ -36,12 +36,12 @@ Accounts under `auth.users» must use `password_hash» (plaintext `password» is
 
 - Writes **default to admin**: a new route that forgets classification fails closed, never open.
 - **Audit, settings, backups, P2P, licensing and diagnostics** are control-plane surfaces: they require admin even for GET, so a viewer read is 403 too.
-- `mbv_» API keys (Vision / Home Assistant) stay **admin-equivalent**.
-- Share sessions (`mbviewer_») remain read-only and camera-scoped.
+- `mbv_` API keys (Vision / Home Assistant) stay **admin-equivalent**.
+- Share sessions (`mbviewer_`) remain read-only and camera-scoped.
 
 ## Audit
 
-The audit `role» field now carries the real role; writes rejected by RBAC land as `denied» with the login username as actor (session-token requests as `session»).
+The audit `role` field now carries the real role; writes rejected by RBAC land as `denied` with the login username as actor (session-token requests as `session`).
 
 ## Not yet available
 

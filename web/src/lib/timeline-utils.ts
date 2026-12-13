@@ -1,7 +1,9 @@
 /**
  * Timeline utility functions — pure logic extracted from TimelineBar.svelte
- * for unit testing. No Svelte / DOM dependencies.
+ * for unit testing. No DOM dependencies; reads the active i18n language for
+ * compact duration labels.
  */
+import { state } from './i18n/index.svelte';
 
 export interface TimelineSegment {
   id: string;
@@ -81,11 +83,27 @@ export function parseDayStart(dateStr: string): number {
 /**
  * Format a length in seconds as a human-readable string (e.g. "1h05m", "3m20s", "45s").
  */
+type CompactUnits = { hour: string; minute: string; second: string; gap: string };
+
+const COMPACT_UNITS: Record<string, CompactUnits> = {
+  en: { hour: 'h', minute: 'm', second: 's', gap: '' },
+  zh: { hour: '时', minute: '分', second: '秒', gap: '' },
+  ru: { hour: 'ч', minute: 'мин', second: 'с', gap: ' ' },
+  ja: { hour: '時間', minute: '分', second: '秒', gap: '' },
+};
+
 export function formatLength(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
-  if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`;
-  if (m > 0) return `${m}m${String(s).padStart(2, '0')}s`;
-  return `${s}s`;
+  const units = COMPACT_UNITS[state.currentLang] ?? COMPACT_UNITS.en;
+  const part = (value: number, unit: string) => `${value}${units.gap}${unit}`;
+  const padded = (value: number) => String(value).padStart(2, '0');
+
+  const pair = (a: number, unitA: string, b: number, unitB: string) =>
+    units.gap ? `${a}${units.gap}${unitA} ${padded(b)}${units.gap}${unitB}` : `${a}${unitA}${padded(b)}${unitB}`;
+
+  if (h > 0) return pair(h, units.hour, m, units.minute);
+  if (m > 0) return pair(m, units.minute, s, units.second);
+  return part(s, units.second);
 }

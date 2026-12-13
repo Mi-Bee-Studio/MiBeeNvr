@@ -1,6 +1,6 @@
 # 用户与角色
 
-从 v0.15 起支持多用户与三种角色。**没有配置 `auth.users» 时行为与旧版完全一致**：原有 `auth.username / password_hash» 自动视为一个 admin。
+从 v0.15 起支持多用户与三种角色。**没有配置 `auth.users` 时行为与旧版完全一致**：原有 `auth.username / password_hash` 自动视为一个 admin。
 
 ## 配置
 
@@ -25,7 +25,7 @@ auth:
 mibee-nvr hash-password '你的密码'
 ```
 
-`auth.users» 中的账号必须使用 `password_hash»（不支持明文 `password»）。
+`auth.users` 中的账号必须使用 `password_hash`（不支持明文 `password`）。
 
 ## 角色矩阵
 
@@ -37,12 +37,12 @@ mibee-nvr hash-password '你的密码'
 
 - 写操作**默认 admin**：新加的路由即使忘了归类，也只会更严，不会默认放行。
 - **审计、设置、备份、P2P、许可、诊断包**属于管理面：即使是 GET 也要求 admin，viewer 读同样 403。
-- `mbv_» API key（Vision / Home Assistant）保持 **admin 等价**，不受角色影响。
-- 分享用的 `mbviewer_» 会话仍是只读、按相机授权。
+- `mbv_` API key（Vision / Home Assistant）保持 **admin 等价**，不受角色影响。
+- 分享用的 `mbviewer_` 会话仍是只读、按相机授权。
 
 ## 审计
 
-审计日志的 `role» 字段现在记录真实角色；被 RBAC 拒绝的写请求会以 `denied» 落库，actor 为登录用户名（会话请求记为 `session»）。
+审计日志的 `role` 字段现在记录真实角色；被 RBAC 拒绝的写请求会以 `denied` 落库，actor 为登录用户名（会话请求记为 `session`）。
 
 ## 尚未提供
 

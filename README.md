@@ -32,7 +32,7 @@
 *Surveillance grid: multi-camera live view (WebCodecs / MJPEG) with health scores and AI overlay*
 
 ![Recordings timeline](docs/en/images/recordings.webp)
-*Recordings: per-camera timeline with AI event markers; list and timelapse views available*
+*Recordings: zoomable per-camera timeline with AI event markers; list and timelapse views available*
 
 ![Cameras page](docs/en/images/cameras.webp)
 *Cameras: discovery scanning, drag-and-drop groups, start/stop, and push-out relay management in one place*
@@ -85,7 +85,7 @@ For detailed setup, see [Getting Started](docs/en/getting-started.md).
 - **Adaptive Recording**: Compressed-domain motion analysis drops calm scenes to a timelapse-grade baseline and resumes full rate on motion or loud audio — 75–98% less disk on static scenes, zero frames lost at the switch ([details](#adaptive-recording))
 - **AI Detection, Two Layers**: Browser-side ONNX Runtime Web with WebGPU acceleration — no inference server needed; optional server-side MiBeeVision companion analyzes recordings, writes events back and drives semantic triggers
 - **Modern Web UI**: Dark/light themes, Chinese / English / Russian, responsive; WebCodecs H.265 playback
-- **No Cloud Required**: Self-hosted, no subscriptions, no vendor lock-in — remote access via Tailscale / Cloudflare Tunnel / WireGuard today, with a built-in encrypted remote mode on the way
+- **No Cloud Required**: Self-hosted, no subscriptions, no vendor lock-in — remote access via Tailscale / Cloudflare Tunnel / WireGuard, or the embedded P2P client with a compatible signaling/relay deployment ([details](docs/en/remote-access.md))
 
 ## Adaptive Recording
 

@@ -63,7 +63,7 @@
 |---|---|
 | [Protocol Auto-Selection](streaming-protocol-selection.md) | How the grid picks the best protocol per camera, runtime fallback |
 | [Relay Guide](relay-guide.md) | Pushing streams out to RTMP platforms |
-| [Remote Access](remote-access.md) | Tailscale / Cloudflare Tunnel / ICE-STUN-TURN configuration |
+| [Remote Access](remote-access.md) | Embedded P2P client, Tailscale / Cloudflare Tunnel / ICE-STUN-TURN configuration |
 | [DLNA Media Server](dlna.md) | TVs and network players discovering the NVR via SSDP |
 
 ## Smart Features & Integrations

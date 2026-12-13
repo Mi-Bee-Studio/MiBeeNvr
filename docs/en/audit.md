@@ -5,7 +5,7 @@ Since v0.15 the NVR records **mutating requests** in an `audit_log` table, so "w
 ## What is recorded
 
 - Every non-GET/HEAD/OPTIONS API request (failed logins included: a 401 lands as `denied`);
-- Fields: UTC timestamp, actor (BasicAuth username; session-token requests as `session`), role (currently `admin` until the role model lands), method, path, result (`success` / `denied` / `error`), client IP.
+- Fields: UTC timestamp, actor (BasicAuth username; session-token requests as `session`), role (the authenticated role — RBAC since v0.15), method, path, result (`success` / `denied` / `error`), client IP.
 
 **Not recorded**: request bodies, query strings (avoids leaking `?token=`), response bodies.
 
@@ -24,7 +24,7 @@ curl -u admin:password 'http://<nvr-host>:9090/api/audit?actor=family&action=DEL
 curl -u admin:password -o audit.csv 'http://<nvr-host>:9090/api/audit/export.csv?limit=5000'
 ```
 
-The JSON response is `{ "entries": [...], "count": N }»; each entry carries `id, ts, actor, role, action, target, result, ip, detail».
+The JSON response is `{ "entries": [...], "count": N }`; each entry carries `id, ts, actor, role, action, target, result, ip, detail`.
 
 ## Writing and retention
 
@@ -34,5 +34,5 @@ The JSON response is `{ "entries": [...], "count": N }»; each entry carries `id
 
 ## Notes
 
-- Multi-user roles are not here yet (the rest of #1223), so `role» is always `admin» for now; the real role will be recorded once it lands.
-- Auditing is retrospective; enforcement lives in the upcoming RBAC middleware.
+- Multi-user roles and RBAC are enforced since v0.15 — see [Users and Roles](users-roles.md). The `role` field records the authenticated role, and a write rejected by RBAC is stored with `result=denied`.
+- Auditing is retrospective; the RBAC middleware makes the allow/deny decision before the handler runs.

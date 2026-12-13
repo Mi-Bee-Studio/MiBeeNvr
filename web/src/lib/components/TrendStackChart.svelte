@@ -192,7 +192,7 @@
   <!-- hover breakdown: that day's cameras in the bar's display order -->
   {#if hoverRows}
     <div class="tip" style={tipStyle} role="tooltip">
-      <div class="tip-title">{hoverRows.date} · {t('dashboard.trend.dayTotalPrefix')}{formatFileSize(hoverRows.total)}</div>
+      <div class="tip-title">{hoverRows.date} · {t('dashboard.trend.dayTotalPrefix')} {formatFileSize(hoverRows.total)}</div>
       {#each hoverRows.rows as r (r.name)}
         <div class="tip-row" class:tip-row-active={r.name === hover?.segName}>
           <span class="dot" style="background: {cameraColor.get(r.name)}"></span>

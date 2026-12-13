@@ -532,7 +532,7 @@ sudo apk add ffmpeg
 #### 时间轴被未合并碎片塞满（合并碎片）
 **症状**: 时间轴上布满许多从未合并成长录像的短碎片。按摄像头汇总可能显示大量 `incompatible`/`failed`/`dark` 段占用磁盘。
 
-**原因**: 当 `MergeMP4Segments` 失败时（例如摄像头重连后分段间 SPS/PPS 不同），滚动/周期合并会将这些段标记为死的 `merge_status`（`incompatible`/`failed`/`dark`），以免永远重试。它们会作为永远不会被合并的碎片累积。另一类相关的是"假合并"段 —— 被滚动合并单例快速路径（<2 个有效段的批次）标记为 `merged` 但实际上未合并，永久将它们排出合并队列。
+**原因**: 当 `MergeMP4Segments` 失败时（例如摄像头重连后分段间 SPS/PPS 不同），滚动/周期合并会将这些段标记为死的 `merge_status`（`incompatible`/`failed`/`dark`），以免永远重试。它们会作为永远不会被合并的碎片累积。
 
 **解决**: 使用 `repair fragments` CLI 工具暴露并清理这些碎片。
 
@@ -550,18 +550,7 @@ sudo apk add ffmpeg
 ./mibee-nvr repair fragments --status incompatible,failed,dark --force-delete --execute
 ```
 
-对于"假合并"类（已合并但从未真正合并 —— `merge_path` 为空）：
-
-```bash
-# 查找它们
-./mibee-nvr repair fragments --reset-fake-merged
-
-# 重置为 pending，然后重启服务以重新合并
-./mibee-nvr repair fragments --reset-fake-merged --execute
-sudo systemctl restart mibee-nvr
-```
-
-选项：`--execute`（默认 dry-run）、`--dry-run`、`--retry`（将匹配段重置为 pending —— 先试这个）、`--force-delete`（删除数据库行 + 文件；与 `--retry` 互斥）、`--reset-fake-merged`（针对已合并但未真正合并段的独立模式；不能与 `--status`/`--retry`/`--force-delete` 组合）、`--max-duration <秒>`（配合 `--reset-fake-merged`：只匹配短于此阈值的段 —— 针对短的单例碎片，保留合法的已合并长录像；推荐 `300` 即 5 分钟）、`--status <列表>`（默认 `incompatible`；允许 `incompatible`、`failed`、`dark`）、`--camera <id>`、`--limit <n>`、`--config <path>`、`--help`。
+选项：`--execute`（默认 dry-run）、`--dry-run`、`--retry`（将匹配段重置为 pending —— 先试这个）、`--force-delete`（删除数据库行 + 文件；与 `--retry` 互斥）、`--status <列表>`（默认 `incompatible`；允许 `incompatible`、`failed`、`dark`）、`--camera <id>`、`--limit <n>`、`--config <path>`、`--help`。
 
 活跃合并状态（`pending`/`merged`/`merging`）永远不会被 `--status` 匹配 —— 工具会拒绝合并引擎仍在处理的值。
 

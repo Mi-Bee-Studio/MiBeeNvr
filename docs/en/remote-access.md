@@ -4,9 +4,11 @@ MiBee NVR serves on the LAN by default. This guide covers how to make the NVR re
 
 > **This page covers only the minimal working configuration.** For advanced features of each tool (subnet routing, ACLs, exit nodes, custom certs), consult the tool's own documentation.
 
-## Built-in Remote Connection (coming soon)
+## Built-in P2P Remote Access
 
-MiBee NVR ships with a built-in encrypted remote-connection mode (NAT traversal with automatic relay fallback), designed to work with a companion mobile app. It is being finalized and will be documented here when it ships — the self-hosted options below are available today.
+MiBee NVR embeds a P2P device client for encrypted remote access: it dials out to a compatible signaling/relay service (no inbound port needed) and tunnels the web UI / API through an end-to-end encrypted channel. The feature is optional and needs a signaling deployment plus device credentials — configure the `p2p:` section or the P2P settings panel. See [Embedded P2P Remote Access](../architecture/p2p.md) for the device-side model, configuration keys and reconnect behavior.
+
+If you do not run a P2P signaling/relay deployment, the self-hosted options below are the simplest path.
 
 ---
 

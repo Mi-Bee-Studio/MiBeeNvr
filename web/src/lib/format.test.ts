@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { formatMergeWindowLabel, formatFileSize } from './format';
+import { afterEach, describe, it, expect } from 'vitest';
+import { formatMergeWindowLabel, formatFileSize, formatDuration } from './format';
+import { setLang, state } from './i18n/index.svelte';
+
+afterEach(() => setLang('en'));
 
 describe('formatMergeWindowLabel', () => {
   // window_start values come back from the API as UTC RFC3339 ("...Z").
@@ -32,6 +35,36 @@ describe('formatMergeWindowLabel', () => {
 
   it('falls back to the raw string when the timestamp is unparseable', () => {
     expect(formatMergeWindowLabel('not-a-date', 'natural-day')).toBe('not-a-date');
+  });
+});
+
+describe('formatDuration (locale-aware units)', () => {
+  it('keeps the existing English and Chinese output', () => {
+    setLang('en');
+    expect(formatDuration(5432)).toBe('1h 30m 32s');
+    expect(formatDuration(32)).toBe('32s');
+    setLang('zh');
+    expect(formatDuration(5432)).toBe('1时 30分 32秒');
+    expect(formatDuration(32)).toBe('32秒');
+  });
+
+  it('localizes Russian units instead of falling back to English', () => {
+    setLang('ru');
+    expect(formatDuration(5432)).toBe('1 ч 30 мин 32 с');
+    expect(formatDuration(192)).toBe('3 мин 12 с');
+    expect(formatDuration(12)).toBe('12 с');
+  });
+
+  it('already knows Japanese units for the upcoming ja dictionary', () => {
+    // ja.json is not in main yet (PR #1388); exercise the unit table directly.
+    state.currentLang = 'ja';
+    expect(formatDuration(5432)).toBe('1時間 30分 32秒');
+    expect(formatDuration(32)).toBe('32秒');
+  });
+
+  it('falls back to English for an unknown language', () => {
+    state.currentLang = 'xx';
+    expect(formatDuration(5432)).toBe('1h 30m 32s');
   });
 });
 
