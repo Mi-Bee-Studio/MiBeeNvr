@@ -84,7 +84,7 @@ cd MiBeeNvr && make build
 - **IP 自愈**：Wi-Fi 漫游跨 AP 换 IP 的相机按序列号自动寻回并重连
 - **自适应录制**：压缩域运动分析让安静画面降为延时级稀疏写入，动静或响亮声音即刻恢复全速——静态场景省盘 75%–98%，切换零丢帧（[详见下文](#自适应录制)）
 - **双层 AI 检测**：浏览器端 ONNX Runtime Web + WebGPU 加速、无需推理服务器；服务端可选官方伴随引擎 MiBeeVision——分析录像、事件回写、语义触发自适应录制
-- **现代 Web 界面**：深浅主题、中/英/俄三语、响应式；WebCodecs 播放 H.265
+- **现代 Web 界面**：深浅主题、中/英/俄/日四语、响应式；WebCodecs 播放 H.265
 - **无需云端**：自托管、无订阅、无锁定——可用 Tailscale / Cloudflare Tunnel / WireGuard 远程访问，也可在具备兼容信令/中继部署时使用内置 P2P 客户端（[详见](docs/zh/remote-access.md)）
 
 ## 自适应录制
