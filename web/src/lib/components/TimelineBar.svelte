@@ -18,6 +18,8 @@
   import { formatDate, parseServerDate } from '$lib/format';
   import { findSegmentAt, formatLength as formatLengthUtil, type TimelineSegment } from '$lib/timeline-utils';
   import { effectiveMotion } from '$lib/motion';
+  import { clusterSpans, eventColor, eventRank, pxToSpan, EVENT_MERGE_PX } from '$lib/timeline-events';
+  import { heatPref } from '$lib/heat-preference.svelte';
   import TimelineZoomControls from './TimelineZoomControls.svelte';
   import { panView, pickTickStep, tickValues, wheelZoomFactor, zoomView, type TimeView } from '$lib/timeline-zoom';
 
@@ -95,6 +97,9 @@
   // The codec of a segment stays available in its tooltip and in the player
   // header; only the h264-vs-h265 at-a-glance distinction is given up.
   const UNANALYZED_COLOR = 'rgba(96, 165, 250, 0.55)';
+  // Heat off (default, shared with DayTimeline's toggle): neutral coverage;
+  // the AI event lane carries the color.
+  const NEUTRAL_COLOR = '#94a3b8'; // slate-400
 
   function heatColor(score: number): string {
     const hue = Math.max(0, Math.round(120 - Math.min(1, Math.max(0, score)) * 120));
@@ -107,6 +112,7 @@
 
   function segmentFill(rec: RecordingTimelineSegment): string {
     if (isVideoFormat(rec.format)) {
+      if (!heatPref.on) return NEUTRAL_COLOR;
       const eff = effectiveMotion(rec);
       return eff !== null ? heatColor(eff) : UNANALYZED_COLOR;
     }
@@ -125,10 +131,11 @@
 
   // Current recording's activity badge (moved from the standalone activity strip)
   const currentScore = $derived.by(() => {
-    if (!currentRecording || !isVideoFormat(currentRecording.format)) return null;
+    if (!heatPref.on || !currentRecording || !isVideoFormat(currentRecording.format)) return null;
     return effectiveMotion(currentRecording);
   });
   const hasUnanalyzed = $derived(
+    heatPref.on &&
     segments.some((s) => isVideoFormat(s.rec.format) && (s.rec.motion_score ?? -1) < 0),
   );
 
@@ -512,16 +519,39 @@
     return ((ms - windowStartMs) / (windowEndMs - windowStartMs)) * 100;
   }
 
-  // Event marker color: severity takes priority, then class_name, then default.
-  function eventColor(evt: AIEvent): string {
-    if (evt.severity === 'critical') return '#ef4444'; // red
-    if (evt.severity === 'warning') return '#eab308';  // yellow
-    // Map common class names to colors (matching AiOverlay palette).
-    const cn = (evt.class_name || '').toLowerCase();
-    if (cn === 'person') return '#22c55e';       // green
-    if (['car', 'vehicle', 'truck', 'bus', 'motorcycle', 'bicycle'].includes(cn)) return '#3b82f6'; // blue
-    if (['cat', 'dog', 'animal', 'bird', 'horse'].includes(cn)) return '#f97316'; // orange
-    return '#3b82f6'; // default blue (info)
+  // AI event lane: merge events closer than EVENT_MERGE_PX on screen at the
+  // current zoom (same rule as DayTimeline), so a busy hour reads as a few
+  // blocks and zooming in splits them back into single events.
+  let trackPx = $state(0);
+  $effect(() => {
+    const el = wrapperEl;
+    if (!el) return;
+    trackPx = el.clientWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => (trackPx = el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const eventBlocks = $derived.by(() => {
+    if (!showEvents || aiEvents.length === 0) return [];
+    const spans = aiEvents
+      .map((e) => {
+        const ms = parseServerDate(e.created_at).getTime();
+        return { start: ms, end: ms + (aiEventDurationSec(e) ?? 0) * 1000, item: e };
+      })
+      .filter((x) => Number.isFinite(x.start));
+    const gap = pxToSpan(EVENT_MERGE_PX, windowEndMs - windowStartMs, trackPx || 1000);
+    return clusterSpans(spans, gap, eventRank).filter((c) => c.end >= windowStartMs && c.start <= windowEndMs);
+  });
+
+  function eventBlockTitle(c: (typeof eventBlocks)[number]): string {
+    const range = c.end > c.start ? `${msToLabel(c.start)} – ${msToLabel(c.end)}` : msToLabel(c.start);
+    if (c.count > 1) {
+      return `${range} · ${t('timeline.eventCluster', { count: c.count, total: formatLength(Math.round(c.covered / 1000)) })}`;
+    }
+    const e = c.first;
+    const dur = aiEventDurationSec(e);
+    return `${range} · ${e.class_name || e.event_type}${dur !== null ? ' · ' + formatLength(dur) : ''}`;
   }
 
   function formatLength(sec: number): string {
@@ -627,33 +657,14 @@
             ></div>
           {/each}
 
-          <!-- AI event markers -->
-          {#if showEvents}
-            {#each aiEvents as evt}
-              {@const evtMs = parseServerDate(evt.created_at).getTime()}
-              {@const evtColor = eventColor(evt)}
-              {@const evtDur = aiEventDurationSec(evt)}
-              {#if evtDur !== null}
-                <!-- Duration event (v47): translucent band from start to end,
-                     clamped to the visible window; the start marker below
-                     stays the precise anchor. -->
-                {@const l = Math.max(0, msToPct(evtMs))}
-                {@const r = Math.min(100, msToPct(evtMs + evtDur * 1000))}
-                {#if r > l}
-                  <div
-                    class="timeline-event-range"
-                    style="left: {l}%; width: {Math.max(0.2, r - l)}%; background-color: {evtColor};"
-                    title="{evt.class_name || evt.event_type} · {formatDate(evt.created_at)} · {formatLength(evtDur)}"
-                  ></div>
-                {/if}
-              {/if}
-              <div
-                class="timeline-event-marker"
-                style="left: {msToPct(evtMs)}%; background-color: {evtColor};"
-                title="{evt.class_name || evt.event_type} · {evt.severity} · {Math.round(evt.confidence * 100)}% · {formatDate(evt.created_at)}{evtDur !== null ? ' · ' + formatLength(evtDur) : ''}"
-              ></div>
-            {/each}
-          {/if}
+          <!-- AI event lane (merged blocks along the bottom edge) -->
+          {#each eventBlocks as c (c.first.id)}
+            <div
+              class="timeline-event-block"
+              style="left: {msToPct(c.start)}%; width: {msToPct(c.end) - msToPct(c.start)}%; background-color: {eventColor(c.top)};"
+              title={eventBlockTitle(c)}
+            ></div>
+          {/each}
 
           <!-- Current playback cursor (only on this track if not timelapse) -->
           {#if cursorPct != null && (!currentRecording || currentRecording.format !== 'timelapse')}
@@ -711,11 +722,28 @@
 
     <!-- Legend -->
     <div class="timeline-legend">
-      <span class="legend-item">
-        {t('timeline.heatCalm')}
-        <span class="legend-gradient"></span>
-        {t('timeline.heatBusy')}
-      </span>
+      {#if heatPref.on}
+        <span class="legend-item">
+          {t('timeline.heatCalm')}
+          <span class="legend-gradient"></span>
+          {t('timeline.heatBusy')}
+        </span>
+      {:else}
+        <span class="legend-item">
+          <span class="legend-dot" style="background: {NEUTRAL_COLOR};"></span>
+          {t('timeline.recordings')}
+        </span>
+      {/if}
+      {#if eventBlocks.length > 0}
+        <span class="legend-item">
+          <span class="legend-dot" style="background: {eventColor({ class_name: 'person' })};"></span>
+          {t('library.legendEventPerson')}
+        </span>
+        <span class="legend-item">
+          <span class="legend-dot" style="background: {eventColor({ event_type: 'motion' })};"></span>
+          {t('library.legendEventMotion')}
+        </span>
+      {/if}
       {#if hasUnanalyzed}
         <span class="legend-item">
           <span class="legend-dot" style="background: {UNANALYZED_COLOR};"></span>
@@ -842,31 +870,20 @@
     pointer-events: auto;
     cursor: help;
   }
-  .timeline-event-marker {
+  .timeline-event-block {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    min-width: 2px;
-    border-radius: 1px;
-    opacity: 0.8;
+    bottom: 2px;
+    height: 35%;
+    min-width: 3px;
+    border-radius: 2px;
+    opacity: 0.92;
     z-index: 8;
     pointer-events: auto;
-    cursor: help;
-    transition: opacity 0.15s;
+    cursor: pointer;
+    transition: filter 0.15s;
   }
-  .timeline-event-range {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    opacity: 0.3;
-    z-index: 7;
-    pointer-events: auto;
-    cursor: help;
-  }
-  .timeline-event-marker:hover {
-    opacity: 1;
-    width: 4px;
+  .timeline-event-block:hover {
+    filter: brightness(1.15);
   }
   .timeline-cursor {
     position: absolute;
