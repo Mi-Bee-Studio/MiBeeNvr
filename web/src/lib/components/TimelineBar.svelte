@@ -129,9 +129,11 @@
     return ` · ${t('timeline.score')}: ${eff.toFixed(2)}${lowConf}`;
   }
 
-  // Current recording's activity badge (moved from the standalone activity strip)
+  // Current recording's activity badge (moved from the standalone activity strip).
+  // Independent of the heat toggle: the score is recording metadata (it drives
+  // filtering and the list badges), not a coloring choice.
   const currentScore = $derived.by(() => {
-    if (!heatPref.on || !currentRecording || !isVideoFormat(currentRecording.format)) return null;
+    if (!currentRecording || !isVideoFormat(currentRecording.format)) return null;
     return effectiveMotion(currentRecording);
   });
   const hasUnanalyzed = $derived(
