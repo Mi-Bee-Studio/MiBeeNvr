@@ -6,10 +6,11 @@
 import zh from './zh.json';
 import en from './en.json';
 import ru from './ru.json';
+import ja from './ja.json';
 
 type Translations = Record<string, string>;
 
-const locales: Record<string, Translations> = { zh, en, ru };
+const locales: Record<string, Translations> = { zh, en, ru, ja };
 
 // $state object — components import and read state.currentLang for reactive tracking
 // t() also reads state.currentLang, so any template calling t() re-evaluates on lang change
@@ -22,6 +23,7 @@ function detectLanguage(): string {
   const nav = navigator.language || '';
   if (/^zh\b/i.test(nav)) return 'zh';
   if (/^ru\b/i.test(nav)) return 'ru';
+  if (/^ja\b/i.test(nav)) return 'ja';
 
   return 'en';
 }
@@ -47,6 +49,8 @@ export function currentLocale(): string {
       return 'zh-CN';
     case 'ru':
       return 'ru-RU';
+    case 'ja':
+      return 'ja-JP';
     default:
       return 'en-US';
   }

@@ -84,7 +84,7 @@ For detailed setup, see [Getting Started](docs/en/getting-started.md).
 - **IP Self-Healing**: Cameras that change IP (Wi-Fi roaming across APs) are auto-relocated by serial number and reconnected
 - **Adaptive Recording**: Compressed-domain motion analysis drops calm scenes to a timelapse-grade baseline and resumes full rate on motion or loud audio — 75–98% less disk on static scenes, zero frames lost at the switch ([details](#adaptive-recording))
 - **AI Detection, Two Layers**: Browser-side ONNX Runtime Web with WebGPU acceleration — no inference server needed; optional server-side MiBeeVision companion analyzes recordings, writes events back and drives semantic triggers
-- **Modern Web UI**: Dark/light themes, Chinese / English / Russian, responsive; WebCodecs H.265 playback
+- **Modern Web UI**: Dark/light themes, Chinese / English / Russian / Japanese, responsive; WebCodecs H.265 playback
 - **No Cloud Required**: Self-hosted, no subscriptions, no vendor lock-in — remote access via Tailscale / Cloudflare Tunnel / WireGuard, or the embedded P2P client with a compatible signaling/relay deployment ([details](docs/en/remote-access.md))
 
 ## Adaptive Recording
