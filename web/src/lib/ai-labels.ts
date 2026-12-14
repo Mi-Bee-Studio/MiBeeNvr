@@ -97,6 +97,7 @@ const COCO_LABELS_ZH: Record<string, string> = {
 
 // 事件类型 → 通俗中文。未知类型原样返回(不硬翻,避免误导)。
 const EVENT_TYPE_LABELS_ZH: Record<string, string> = {
+  motion: '移动',
   zone_intrusion: '进入区域',
   line_crossing: '越线',
   loitering: '逗留',

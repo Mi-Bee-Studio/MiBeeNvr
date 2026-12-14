@@ -28,6 +28,8 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   import { Clock } from 'lucide-svelte';
   import { portal } from '$lib/actions/portal';
   import TimelineZoomControls from './TimelineZoomControls.svelte';
+  import { clusterSpans, eventColor, eventRank, pxToSpan, EVENT_MERGE_PX, type EventSpan } from '$lib/timeline-events';
+  import { heatPref, setHeat } from '$lib/heat-preference.svelte';
   import { panView, pickTickStep, tickValues, wheelZoomFactor, zoomView, type TimeView } from '$lib/timeline-zoom';
 
   // Minimal shape DayTimeline actually reads from each recording. Accepting this
@@ -173,98 +175,82 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     return e.button === 1 || (e.button === 0 && e.shiftKey);
   }
 
-  // ── AI event markers per camera row ──
-  // Each event maps to a position on the 24h axis (seconds-from-midnight). High-
-  // frequency detection (e.g. person every second) can produce thousands of
-  // events/day on one camera; rendering each as a DOM node would both overwhelm
-  // the row and merge into an unreadable solid bar. We cluster events within a
-  // small time window (CLUSTER_SEC) into a single marker carrying a count badge.
-  const CLUSTER_SEC = 2; // events ≤2s apart collapse into one marker
-
+  // ── AI event lane per camera row ──
+  // Events are drawn as a thin lane along the bottom of the track (the
+  // recording band above stays neutral coverage). Neighbouring events merge
+  // by on-screen distance — closer than EVENT_MERGE_PX pixels at the current
+  // zoom — so a busy day reads as a few solid blocks at 24h and splits back
+  // into individual events when zoomed in. Point events (no end) get a
+  // minimum on-screen width in CSS.
   interface AIMarker {
-    /** A stable render key (first event id in cluster, or cluster start sec) */
+    /** stable render key (first event id in the block) */
     key: string;
-    /** seconds-from-midnight of the cluster representative */
+    /** block start / end, seconds-from-midnight */
     sec: number;
-    /** cluster size (1 if standalone) */
+    endSec: number;
+    /** events merged into this block (1 if standalone) */
     count: number;
-    /** representative event for color/tooltip */
+    /** union length of the merged events, seconds */
+    coveredSec: number;
+    /** earliest event — click target and tooltip */
     event: TimelineAIEvent;
-    /** epoch-ms of the representative event (for offset computation on click) */
+    /** highest-ranked event — block color */
+    top: TimelineAIEvent;
+    /** epoch-ms of the earliest event (offset computation on click) */
     epochMs: number;
-    /** seconds-from-midnight of the latest end in the cluster (duration events) */
-    endSec?: number;
   }
 
-  const aiMarkersByCam = $derived.by<Map<string, AIMarker[]>>(() => {
-    const m = new Map<string, AIMarker[]>();
-    if (!aiEvents || aiEvents.length === 0) return m;
-    // Bucket by camera first.
-    const byCam = new Map<string, TimelineAIEvent[]>();
-    for (const e of aiEvents) {
-      const list = byCam.get(e.camera_id) ?? [];
-      list.push(e);
-      byCam.set(e.camera_id, list);
-    }
-    for (const [camId, evs] of byCam) {
-      // Sort by time ascending so clustering is order-independent.
-      const sorted = evs
-        .map((e) => {
-          const ms = parseServerDate(e.created_at).getTime();
-          const dur = aiEventDurationSec(e);
-          return { e, ms, endMs: dur === null ? undefined : ms + dur * 1000 };
-        })
-        .filter((x) => Number.isFinite(x.ms))
-        .sort((a, b) => a.ms - b.ms);
-      const markers: AIMarker[] = [];
-      let cluster: typeof sorted = [];
-      const flush = () => {
-        if (cluster.length === 0) return;
-        const rep = cluster[0];
-        let endMs: number | undefined;
-        for (const c of cluster) {
-          if (c.endMs !== undefined && (endMs === undefined || c.endMs > endMs)) endMs = c.endMs;
-        }
-        markers.push({
-          key: `ai-${rep.e.id}`,
-          sec: clampDay(epochMsToDaySec(rep.ms, dayStartMs)),
-          count: cluster.length,
-          event: rep.e,
-          epochMs: rep.ms,
-          endSec: endMs === undefined ? undefined : clampDay(epochMsToDaySec(endMs, dayStartMs)),
-        });
-        cluster = [];
-      };
-      for (const item of sorted) {
-        if (cluster.length === 0) {
-          cluster = [item];
-          continue;
-        }
-        const last = cluster[cluster.length - 1];
-        if ((item.ms - last.ms) / 1000 <= CLUSTER_SEC) {
-          cluster.push(item);
-        } else {
-          flush();
-          cluster = [item];
-        }
-      }
-      flush();
-      m.set(camId, markers);
+  // Width of the tracks in px (all rows share it) — drives the merge distance.
+  let trackPx = $state(0);
+  $effect(() => {
+    const el = rootEl?.querySelector('[data-day-track]') as HTMLElement | null;
+    if (!el) return;
+    trackPx = el.clientWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => (trackPx = el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  // Day-second spans per camera; recomputed only when the events change.
+  const aiSpansByCam = $derived.by<Map<string, EventSpan<{ e: TimelineAIEvent; ms: number }>[]>>(() => {
+    const m = new Map<string, EventSpan<{ e: TimelineAIEvent; ms: number }>[]>();
+    for (const e of aiEvents ?? []) {
+      const ms = parseServerDate(e.created_at).getTime();
+      if (!Number.isFinite(ms)) continue;
+      const dur = aiEventDurationSec(e) ?? 0;
+      const start = clampDay(epochMsToDaySec(ms, dayStartMs));
+      const end = clampDay(epochMsToDaySec(ms + dur * 1000, dayStartMs));
+      const list = m.get(e.camera_id) ?? [];
+      list.push({ start, end, item: { e, ms } });
+      m.set(e.camera_id, list);
     }
     return m;
   });
 
-  // Event marker color: severity first, then class_name, then default.
-  // Mirrors TimelineBar.eventColor so the two timelines read consistently.
-  function eventColor(evt: TimelineAIEvent): string {
-    if (evt.severity === 'critical') return '#ef4444'; // red
-    if (evt.severity === 'warning') return '#eab308';  // yellow
-    const cn = (evt.class_name || '').toLowerCase();
-    if (cn === 'person') return '#22c55e';       // green
-    if (['car', 'vehicle', 'truck', 'bus', 'motorcycle', 'bicycle'].includes(cn)) return '#3b82f6'; // blue
-    if (['cat', 'dog', 'animal', 'bird', 'horse'].includes(cn)) return '#f97316'; // orange
-    return '#3b82f6'; // default blue (info)
-  }
+  // Start ticks only once single events are wide enough to read (≤15 min view).
+  const showStartTicks = $derived(viewSpan <= 900);
+
+  const aiMarkersByCam = $derived.by<Map<string, AIMarker[]>>(() => {
+    const m = new Map<string, AIMarker[]>();
+    const gap = pxToSpan(EVENT_MERGE_PX, viewSpan, trackPx || 1000);
+    for (const [camId, spans] of aiSpansByCam) {
+      m.set(
+        camId,
+        clusterSpans(spans, gap, (x) => eventRank(x.e)).map((c) => ({
+          key: `ai-${c.first.e.id}`,
+          sec: c.start,
+          endSec: c.end,
+          count: c.count,
+          coveredSec: c.covered,
+          event: c.first.e,
+          top: c.top.e,
+          epochMs: c.first.ms,
+        })),
+      );
+    }
+    return m;
+  });
 
   // Resolve a marker click → (recordingId, offset). Prefer the event's own
   // recording_id if it lands on one of this row's segments; otherwise snap with
@@ -318,14 +304,14 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   }
 
   function markerTooltipLabel(marker: AIMarker): string {
-    const parts = [
-      marker.endSec !== undefined && marker.endSec > marker.sec
-        ? `${secToClock(marker.sec)} – ${secToClock(marker.endSec)}`
-        : secToClock(marker.sec),
-      eventTypeLabel(marker.event.event_type),
-    ];
+    const range =
+      marker.endSec > marker.sec ? `${secToClock(marker.sec)} – ${secToClock(marker.endSec)}` : secToClock(marker.sec);
+    if (marker.count > 1) {
+      return `${range} · ${t('timeline.eventCluster', { count: marker.count, total: formatLength(Math.round(marker.coveredSec)) })}`;
+    }
+    const parts = [range, eventTypeLabel(marker.event.event_type)];
     if (marker.event.class_name) parts.push(classLabel(marker.event.class_name));
-    if (marker.count > 1) parts.push(`×${marker.count}`);
+    if (marker.endSec > marker.sec) parts.push(formatLength(Math.round(marker.endSec - marker.sec)));
     return parts.join(' ');
   }
 
@@ -450,7 +436,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   // (green = calm → red = busy) instead of the flat per-format color, turning
   // each row into an activity heat strip. Bands without a score (or non-video
   // formats like timelapse/mjpeg) keep their format color.
-  let showHeat = $state(true);
+  const showHeat = $derived(heatPref.on);
   const rowsHaveHeat = $derived(rows.some((r) => r.bands.some((b) => b.motionScore >= 0)));
 
   function heatColor(score: number): string {
@@ -596,7 +582,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
           type="button"
           class="absolute -translate-x-full mr-2 text-[10px] px-1.5 py-0.5 rounded border th-border th-text-secondary whitespace-nowrap {showHeat ? 'heat-toggle-active' : ''}"
           style="position: relative; left: -8px"
-          onclick={() => (showHeat = !showHeat)}
+          onclick={() => setHeat(!showHeat)}
           title={t('recordings.heatToggleHint')}
         >
           🌡 {t('recordings.heatToggle')}
@@ -736,36 +722,31 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
               ></button>
             {/each}
 
-            <!-- AI event markers overlay (stage E). Each marker sits above the
-                 bands; click jumps to the recording at that moment. -->
+            <!-- AI event lane: merged event blocks along the bottom of the
+                 track, colored by the highest-ranked event in the block.
+                 Click jumps to the recording at the block's first event.
+                 Sits above the audio strip / timelapse ribbon when present. -->
             {#if aiMarkersByCam.get(row.camera.id)}
               {@const markers = aiMarkersByCam.get(row.camera.id)!}
+              {@const laneBottom = (row.tlRibbons.length > 0 ? 7 : 0) + (row.audioSegs.length > 0 ? 7 : 0)}
               {#each markers as marker (marker.key)}
-                {#if inView(marker.sec, marker.endSec ?? marker.sec)}
-                {@const reachable = isMarkerReachable(row, marker)}
-                {#if marker.endSec !== undefined && marker.endSec > marker.sec}
-                  <!-- Duration event (v47): translucent span start→end; the
-                       marker button stays at the start as the click target. -->
-                  <div
-                    class="ai-range"
-                    style="left: {pct(marker.sec)}%; width: {wpct(marker.sec, marker.endSec)}%; background: {eventColor(marker.event)};"
-                  ></div>
-                {/if}
-                <button
-                  type="button"
-                  class="ai-marker {reachable ? '' : 'ai-marker-unreachable'}"
-                  style="left: {pct(marker.sec)}%; background: {eventColor(marker.event)};"
-                  title={markerTooltipLabel(marker) + (reachable ? '' : ' · ' + t('library.aiMarkerNoRecording'))}
-                  onclick={(e) => reachable && onMarkerClick(e, row, marker)}
-                  onmousedown={(e) => e.stopPropagation()}
-                  onmouseenter={(e) => onMarkerEnter(e, marker, row.camera.id)}
-                  onmouseleave={onMarkerLeave}
-                  disabled={!reachable}
-                >
-                  {#if marker.count > 1}
-                    <span class="ai-marker-count">{marker.count}</span>
+                {#if inView(marker.sec, marker.endSec)}
+                  {@const reachable = isMarkerReachable(row, marker)}
+                  {@const color = eventColor(marker.top)}
+                  {#if showStartTicks && marker.count === 1}
+                    <div class="ai-start-tick" style="left: {pct(marker.sec)}%; background: {color};"></div>
                   {/if}
-                </button>
+                  <button
+                    type="button"
+                    class="ai-block {reachable ? '' : 'ai-block-unreachable'}"
+                    style="left: {pct(marker.sec)}%; width: {wpct(marker.sec, marker.endSec)}%; bottom: {laneBottom}px; background: {color};"
+                    aria-label={markerTooltipLabel(marker)}
+                    onclick={(e) => reachable && onMarkerClick(e, row, marker)}
+                    onmousedown={(e) => e.stopPropagation()}
+                    onmouseenter={(e) => onMarkerEnter(e, marker, row.camera.id)}
+                    onmouseleave={onMarkerLeave}
+                    disabled={!reachable}
+                  ></button>
                 {/if}
               {/each}
             {/if}
@@ -804,6 +785,10 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
       <span class="flex items-center gap-1"><span class="band-legend tl-ribbon-legend"></span>{t('library.legendTimelapseSample')}</span>
       <span class="flex items-center gap-1"><span class="band-legend merge-strip-legend"></span>{t('library.legendTimelapseMerge')}</span>
       <span class="flex items-center gap-1"><span class="band-legend audio-strip-legend"></span>{t('library.legendAudio')}</span>
+      {#if aiEvents && aiEvents.length > 0}
+        <span class="flex items-center gap-1"><span class="band-legend" style="background: {eventColor({ class_name: 'person' })}"></span>{t('library.legendEventPerson')}</span>
+        <span class="flex items-center gap-1"><span class="band-legend" style="background: {eventColor({ event_type: 'motion' })}"></span>{t('library.legendEventMotion')}</span>
+      {/if}
       <span class="ml-auto">{t('library.timelineHint')}</span>
     </div>
   </div>
@@ -890,7 +875,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
 
   /* Format colors — distinguishable, accessible against track bg */
   .band-video {
-    background: #3b82f6; /* blue-500 */
+    background: #94a3b8; /* slate-400 — neutral coverage; events carry the color */
   }
   .band-avi {
     background: #8b5cf6; /* violet-500 */
@@ -991,69 +976,47 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
   .merge-strip-legend {
     background: linear-gradient(180deg, #22d3ee, #0891b2);
   }
-  /* AI event markers — thin vertical bars with a triangular tip, sitting above
-     the recording bands. Clickable (button) so keyboard/AT users can reach them. */
-  .ai-marker {
+  /* AI event lane — merged event blocks along the bottom of the track.
+     A button so keyboard/AT users can reach them; min-width keeps point
+     events and short bursts visible at the 24h zoom. */
+  .ai-block {
     position: absolute;
-    top: -3px;
-    bottom: -3px;
-    width: 3px;
+    height: 12px;
     min-width: 3px;
     border: 0;
     padding: 0;
-    margin-left: -1.5px; /* center the bar on its `left` anchor */
-    border-radius: 1px;
+    margin: 0;
+    border-radius: 2px;
     cursor: pointer;
     z-index: 5;
-    opacity: 0.95;
-    transition: opacity 0.1s, transform 0.1s;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); /* outline for contrast on any band color */
+    opacity: 0.92;
+    transition: filter 0.1s, transform 0.1s;
   }
-  .ai-range {
-    position: absolute;
-    top: -3px;
-    bottom: -3px;
-    min-width: 2px;
-    opacity: 0.3;
-    border-radius: 1px;
-    pointer-events: none;
-    z-index: 4;
-  }
-  .ai-marker:hover {
-    opacity: 1;
-    transform: scaleX(1.6);
+  .ai-block:hover {
+    filter: brightness(1.15);
+    transform: scaleY(1.25);
+    transform-origin: bottom;
     z-index: 6;
   }
-  .ai-marker:focus-visible {
+  .ai-block:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 1px;
     z-index: 6;
   }
-  .ai-marker-unreachable {
+  .ai-block-unreachable {
     opacity: 0.35;
     cursor: not-allowed;
-    background: repeating-linear-gradient(
-      45deg,
-      transparent,
-      transparent 1px,
-      rgba(107, 114, 128, 0.9) 1px,
-      rgba(107, 114, 128, 0.9) 2px
-    ) !important;
   }
-  .ai-marker-count {
+  /* Start of a single event — only when zoomed in (≤15 min view). */
+  .ai-start-tick {
     position: absolute;
-    top: -10px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 9px;
-    line-height: 1;
-    font-weight: 600;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.7);
-    border-radius: 6px;
-    padding: 1px 3px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    opacity: 0.85;
     pointer-events: none;
-    white-space: nowrap;
+    z-index: 4;
   }
   .band-legend {
     display: inline-block;
