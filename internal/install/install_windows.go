@@ -221,10 +221,29 @@ func portInUse(addr string) bool {
 	return true
 }
 
-// configListenInUse reports whether a service instance is answering on the
-// configured listen address (wildcards probed on loopback).
-func configListenInUse(cfgPath string) bool {
-	return portInUse(loopbackListenAddr(cfgPath))
+// otherNvrProcessExists reports whether a mibee-nvr.exe process other than
+// the current one is running (Toolhelp snapshot; image-name compare is
+// case-insensitive like the filesystem). This is the positive identification
+// the uninstall gate needs: the config port can be squatted by an unrelated
+// program (#1396 — a media player on 0.0.0.0:9090 made the ARP uninstaller
+// believe our server was up, and its shutdown probe could never succeed
+// against a third party), so port occupancy alone must not decide. Probe
+// failure reads as "none" — a broken snapshot must not block an uninstall.
+func otherNvrProcessExists() bool {
+	self := os.Getpid()
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if pe.ProcessID != uint32(self) && strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), "mibee-nvr.exe") {
+			return true
+		}
+	}
+	return false
 }
 
 // loopbackListenAddr resolves the configured listen address into the
@@ -377,10 +396,17 @@ func Uninstall(purge bool) (*Result, error) {
 					return nil, fmt.Errorf("install: MiBee NVR 正在运行且无法自动停止——请从托盘图标右键退出（或结束 mibee-nvr 进程）后重试卸载")
 				}
 			}
-		} else if configListenInUse(cfgPath) {
-			// ARP path: our own process always locks the file, so probe the
-			// service port for the running instance instead.
-			if !stopRunningInstance(cfgPath) {
+		} else if otherNvrProcessExists() {
+			// ARP path: our own process always locks the file, so look for
+			// another mibee-nvr.exe process — positive identification. The
+			// config port cannot decide this: an unrelated program may squat
+			// it (#1396 — a media player on 0.0.0.0:9090 made the uninstaller
+			// believe the server was up and refuse; the shutdown probe never
+			// succeeds against a third party, and the port can stay occupied
+			// even after our process is gone). Stop is best-effort; the gate
+			// re-checks for a live process, not the port.
+			stopRunningInstance(cfgPath)
+			if otherNvrProcessExists() {
 				return nil, fmt.Errorf("install: MiBee NVR 正在运行且无法自动停止——请从托盘图标右键退出（或结束 mibee-nvr 进程）后重试卸载")
 			}
 		}
