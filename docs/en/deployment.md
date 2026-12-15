@@ -72,6 +72,15 @@ docker compose --project-directory . -f deploy/docker/docker-compose.yml up -d
 - **Auto-initialization**: If no config file exists at `/data/mibee-nvr.yaml`, one is generated automatically with sensible defaults. No manual setup required.
 - **Initial password**: Set via `NVR_PASSWORD` environment variable. If not set, the app starts in setup mode (no auth) — set a password through the Web UI Settings page.
 - **Data directory**: `storage.root_dir` is automatically set to `/data` inside Docker containers via the `NVR_DATA_DIR` environment variable.
+
+#### Docker Hub mirror
+
+The image above is hosted on GHCR (the source of truth). The same multi-arch image is mirrored to Docker Hub with identical tags (`X.Y.Z`, `X.Y`, `X`, `latest`) — swap the registry prefix when Hub pulls faster:
+
+```bash
+docker pull mibeestudio/mibee-nvr:latest
+```
+
 #### docker-compose.yml Reference
 
 Full configuration with annotated fields:

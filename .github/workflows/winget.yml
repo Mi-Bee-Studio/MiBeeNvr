@@ -1,0 +1,37 @@
+# Auto-submit the Windows installer manifest to microsoft/winget-pkgs on each
+# GitHub release, so `winget install MiBee.NVR` / `winget upgrade` track
+# releases without manual PRs.
+#
+# One-time setup before this workflow can succeed:
+#   1. The package must already exist in winget-pkgs (the first version is a
+#      manual submission, e.g. with `wingetcreate new` or `komac new`; this
+#      action only bumps existing packages).
+#   2. Secret WINGET_PAT: a classic PAT with the `public_repo` scope — the
+#      action forks microsoft/winget-pkgs under the token owner's account and
+#      opens the version-bump PR from that fork.
+#
+# Only the Setup installer is packaged (installers-regex): the bare
+# mibee-nvr-windows-amd64.exe is a portable server binary, not an installer,
+# and the macOS/darwin/linux artifacts never match the regex anyway.
+name: winget
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit manifest to winget-pkgs
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: MiBee.NVR
+          installers-regex: '^MiBeeNVR-Setup-.*\.exe$'
+          # The winget-pkgs fork lives under the PAT owner's personal account
+          # (repo owner is an org and cannot hold the fork).
+          fork-user: mickeyzzc
+          token: ${{ secrets.WINGET_PAT }}
