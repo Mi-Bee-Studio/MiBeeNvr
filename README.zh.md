@@ -55,6 +55,12 @@ docker compose --project-directory . -f deploy/docker/docker-compose.yml up -d
 
 录像存外接盘时，修改 `docker-compose.yml` 中的卷挂载并设置 `NVR_DATA_DIR=/data` 与之对应（文件内有注释示例）。
 
+镜像发布在 GHCR（`ghcr.io/mi-bee-studio/mibeenvr`），Docker Hub 保留同标签镜像——Hub 拉取更快时直接用它：
+
+```bash
+docker run -d --name mibee-nvr --restart unless-stopped -p 9090:9090 -v ./data:/data mibeestudio/mibee-nvr:latest
+```
+
 <details>
 <summary>其它方式：预编译二进制、源码编译</summary>
 
