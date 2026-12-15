@@ -1,0 +1,61 @@
+# One-off backfill: copy already-released ghcr images to the Docker Hub
+# mirror without waiting for the next release. Dispatch-only; needs the same
+# opt-in as the release mirror (Variable ENABLE_DOCKERHUB, Secrets
+# DOCKERHUB_USERNAME/DOCKERHUB_TOKEN). ghcr stays the source of truth.
+#
+# Inventory note: ghcr holds exact-version images from v0.11.0 (2026-08-31)
+# onward only — earlier releases predate the registry push step in the
+# release workflow (its env block mentions ghcr but has no login/push), so
+# tags like 0.10.1 do not exist on any registry and cannot be mirrored.
+name: dockerhub-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Space-separated exact ghcr tags to mirror (default: all stable releases since image push began)'
+        required: false
+        default: '0.11.0 0.12.0 0.13.0 0.13.1 0.14.0 0.14.1 0.15.0 0.16.0 0.16.1 0.16.2 0.16.3'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  backfill:
+    if: vars.ENABLE_DOCKERHUB == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror tags ghcr → Docker Hub (skopeo)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO || 'mibeestudio/mibee-nvr' }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq skopeo
+          failed=""
+          for tag in ${TAGS}; do
+            echo "::group::Mirror tag ${tag}"
+            # Per-tag continue: one bogus/missing source tag must not abort
+            # the rest of the backfill; failures are reported at the end.
+            if skopeo copy --all --retry-times 3 \
+                 "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+                 "docker://docker.io/${DOCKERHUB_REPO}:${tag}" \
+                 --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+                 --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"; then
+              echo "ok: ${tag}"
+            else
+              echo "::warning::mirror failed for ${tag}"
+              failed="${failed} ${tag}"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "${failed}" ]; then
+            echo "Failed tags:${failed}"
+            exit 1
+          fi
+          echo "All requested tags mirrored."
