@@ -4,12 +4,30 @@ package install
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows/registry"
 )
+
+// helperMode idles forever when the test binary is re-executed as a
+// stand-in "running server" (GO_INSTALL_TEST_HELPER=1). A plain select{}
+// would trip the runtime's deadlock detector, so sleep in a loop.
+func helperMode() {
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv("GO_INSTALL_TEST_HELPER") == "1" {
+		helperMode()
+	}
+	os.Exit(m.Run())
+}
 
 // TestShortcutRoundtrip exercises the raw-vtable .lnk writer against the
 // shell itself: create a shortcut, read it back through IShellLinkW and
@@ -65,4 +83,65 @@ func TestRegistryRoundtrip(t *testing.T) {
 	if err := registry.DeleteKey(registry.CURRENT_USER, key); err != nil {
 		t.Fatalf("DeleteKey: %v", err)
 	}
+}
+
+// TestOtherNvrProcessExists exercises the positive identification behind the
+// ARP uninstall gate (#1396): a process named mibee-nvr.exe must be found in
+// the Toolhelp snapshot, the test binary's own process must not count, and a
+// killed helper must drop out of the view.
+func TestOtherNvrProcessExists(t *testing.T) {
+	if otherNvrProcessExists() {
+		t.Skip("a mibee-nvr.exe is already running on this host; cannot assert absence")
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	// Toolhelp reports the image name, so the stand-in must literally be
+	// named mibee-nvr.exe: copy the test binary under that name.
+	helper := filepath.Join(t.TempDir(), "mibee-nvr.exe")
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatalf("read test binary: %v", err)
+	}
+	if err := os.WriteFile(helper, b, 0o755); err != nil {
+		t.Fatalf("copy test binary: %v", err)
+	}
+
+	cmd := exec.Command(helper)
+	cmd.Env = append(os.Environ(), "GO_INSTALL_TEST_HELPER=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start helper: %v", err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	}()
+
+	// The snapshot is a point-in-time view; poll briefly for the helper to
+	// surface in it.
+	found := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if otherNvrProcessExists() {
+			found = true
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !found {
+		t.Fatal("helper named mibee-nvr.exe not detected in the process list")
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("kill helper: %v", err)
+	}
+	_, _ = cmd.Process.Wait()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if !otherNvrProcessExists() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("killed helper still visible to otherNvrProcessExists")
 }
