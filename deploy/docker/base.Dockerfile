@@ -12,5 +12,10 @@
 # All other features (recording, playback, live streaming, timelapse, merge)
 # are pure Go and need no external binary.
 
-FROM alpine:3.21
+# alpine:3.24 — latest stable branch, supported to ~2028-06. 3.21 went EOL
+# 2026-11: its repos no longer receive security fixes, so the fixable CVEs
+# Docker Scout reports on release images (zlib, busybox, …) can never be
+# picked up while pinned to it. Major ffmpeg version may differ on this
+# branch — smoke-test H.265↔H.264 transcoding after the base rebuild.
+FROM alpine:3.24
 RUN apk add --no-cache su-exec tzdata ffmpeg xz

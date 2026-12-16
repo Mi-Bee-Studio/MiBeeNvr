@@ -66,7 +66,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # FAILS THE BUILD here (explicit failure > a silently corrupt model on disk).
 # The model is architecture-independent (a protobuf blob), so a single download
 # serves amd64/arm64/armv7.
-FROM --platform=$BUILDPLATFORM alpine:3.20 AS model
+# Build-time only (never ships in the image — only the downloaded model is
+# COPYed out), so its CVE surface doesn't matter to users; still keep the
+# branch supported so the build tooling itself gets fixes.
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS model
 RUN apk add --no-cache curl
 ARG YOLO_MODEL_URL=https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.onnx
 RUN mkdir -p /opt/mibee-nvr/models && \
