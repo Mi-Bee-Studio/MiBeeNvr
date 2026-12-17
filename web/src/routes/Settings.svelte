@@ -4,6 +4,7 @@
   import { showToast } from '$lib/toast.svelte';
   import { settingsForm } from '$lib/settings/settings-form.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+  import ErrorBoundary from '$lib/components/ErrorBoundary.svelte';
   import {
     Settings,
     HardDrive,
@@ -215,53 +216,85 @@
         coordinator — is a larger rewrite for no user-facing benefit.
       -->
       <div class="flex-1 min-w-0 space-y-6 pb-24">
+        <!-- Each panel sits in its own boundary: one panel throwing must not
+             take the whole shell down silently (#1355 class, #1358). -->
         <div class={activeCategory === 'general' ? '' : 'hidden'}>
-          <GeneralPanel />
-        <TLSPanel />
+          <ErrorBoundary name="settings-general">
+            <GeneralPanel />
+            <TLSPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'storage' ? '' : 'hidden'}>
-          <StoragePanel />
+          <ErrorBoundary name="settings-storage">
+            <StoragePanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'cameras' ? '' : 'hidden'}>
-          <CameraAccessPanel />
+          <ErrorBoundary name="settings-cameras">
+            <CameraAccessPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'streaming' ? '' : 'hidden'}>
-          <StreamingPanel />
+          <ErrorBoundary name="settings-streaming">
+            <StreamingPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'gb28181' ? '' : 'hidden'}>
-          <GB28181Panel />
+          <ErrorBoundary name="settings-gb28181">
+            <GB28181Panel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'doorbell' ? '' : 'hidden'}>
-          <DoorbellPanel />
+          <ErrorBoundary name="settings-doorbell">
+            <DoorbellPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'dlna' ? '' : 'hidden'}>
-          <DlnaPanel />
+          <ErrorBoundary name="settings-dlna">
+            <DlnaPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'notifications' ? '' : 'hidden'}>
-          <NotificationsPanel />
+          <ErrorBoundary name="settings-notifications">
+            <NotificationsPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'ai' ? '' : 'hidden'}>
-          <AIPanel />
+          <ErrorBoundary name="settings-ai">
+            <AIPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'p2p' ? '' : 'hidden'}>
-          <P2pPanel />
+          <ErrorBoundary name="settings-p2p">
+            <P2pPanel />
+          </ErrorBoundary>
         </div>
         <div class={activeCategory === 'processing' ? '' : 'hidden'}>
-          <ProcessingPanel />
+          <ErrorBoundary name="settings-processing">
+            <ProcessingPanel />
+          </ErrorBoundary>
         </div>
         {#if isAdmin}
           <div class={activeCategory === 'users' ? '' : 'hidden'}>
-            <UsersPanel />
+            <ErrorBoundary name="settings-users">
+              <UsersPanel />
+            </ErrorBoundary>
           </div>
           <div class={activeCategory === 'audit' ? '' : 'hidden'}>
-            <AuditPanel />
+            <ErrorBoundary name="settings-audit">
+              <AuditPanel />
+            </ErrorBoundary>
           </div>
           <div class={activeCategory === 'backup' ? '' : 'hidden'}>
-            <BackupPanel />
+            <ErrorBoundary name="settings-backup">
+              <BackupPanel />
+            </ErrorBoundary>
           </div>
         {/if}
         <div class={activeCategory === 'about' ? '' : 'hidden'}>
-          <UpdatePanel />
+          <ErrorBoundary name="settings-about">
+            <UpdatePanel />
+          </ErrorBoundary>
         </div>
       </div>
     </div>

@@ -420,6 +420,7 @@
   "common.resume": "Возобновить",
   "common.retry": "Повторить",
   "common.routeLoadFailed": "Не удалось загрузить ресурсы страницы — возможно, вышла новая версия",
+  "common.renderError": "Не удалось отобразить этот раздел",
   "common.saved": "Сохранено",
   "common.saving": "Сохранение...",
   "common.showPassword": "Показать пароль",
