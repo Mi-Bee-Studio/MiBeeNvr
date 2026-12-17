@@ -36,3 +36,7 @@ The JSON response is `{ "entries": [...], "count": N }`; each entry carries `id,
 
 - Multi-user roles and RBAC are enforced since v0.15 — see [Users and Roles](users-roles.md). The `role` field records the authenticated role, and a write rejected by RBAC is stored with `result=denied`.
 - Auditing is retrospective; the RBAC middleware makes the allow/deny decision before the handler runs.
+
+## Not the same thing as "model decision audit"
+
+Some competing products (e.g. OpenNVR) use "audit" to mean **model decision auditing** — recording which model weight fingerprint produced each alert. MiBee NVR's audit log is a different dimension: **who changed what NVR configuration, and when** (the `/api/audit` endpoint above). Same word, different things — don't conflate the two when comparing products.
