@@ -1628,7 +1628,7 @@
   "timeline.unanalyzed": "не анализировалось",
   "timeline.zoomIn": "Приблизить",
   "timeline.zoomOut": "Отдалить",
-  "timeline.zoomHint": "Колесо — масштаб · Shift+колесо, перетаскивание с Shift/средней кнопкой или полоса — прокрутка · двойной клик по шкале — сброс",
+  "timeline.zoomHint": "Колесо с Ctrl — масштаб · Shift+колесо, перетаскивание с Shift/средней кнопкой, стрелки или полоса — панорама · двойной клик по шкале — сброс",
   "timeline.eventCluster": "Событий: {count} · всего {total}",
   "transcoding.action.cancel": "Отмена",
   "transcoding.action.disable": "Отключить",

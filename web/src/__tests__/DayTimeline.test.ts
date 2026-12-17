@@ -100,3 +100,67 @@ describe('DayTimeline linked audio track (#963)', () => {
     expect(container.querySelectorAll('.audio-strip').length).toBe(1);
   });
 });
+
+describe('DayTimeline zoom/pan gestures (#1390)', () => {
+  afterEach(cleanup);
+
+  // jsdom has no layout: give the first track a fixed 1000px geometry so the
+  // gesture handlers can convert client coordinates to day-seconds.
+  function trackOf(container: HTMLElement): HTMLElement {
+    const track = container.querySelector('[data-day-track]') as HTMLElement;
+    track.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 1000, bottom: 36, width: 1000, height: 36, x: 0, y: 0 } as DOMRect);
+    return track;
+  }
+
+  it('plain wheel over the track does not zoom, so the page keeps scrolling', async () => {
+    const { container } = render(DayTimeline, { props: baseProps() });
+    const track = trackOf(container);
+    expect(container.querySelector('.zoom-strip')).toBeNull();
+    await fireEvent.wheel(track, { deltaY: -240, deltaMode: 0 });
+    expect(container.querySelector('.zoom-strip')).toBeNull();
+  });
+
+  it('ctrl+wheel zooms in and shows the overview strip', async () => {
+    const { container } = render(DayTimeline, { props: baseProps() });
+    const track = trackOf(container);
+    await fireEvent.wheel(track, { deltaY: -240, deltaMode: 0, ctrlKey: true });
+    expect(container.querySelector('.zoom-strip')).not.toBeNull();
+  });
+
+  it('a middle-button pan does not swallow the next left click', async () => {
+    const props = baseProps();
+    const { container } = render(DayTimeline, { props });
+    const track = trackOf(container);
+    // x=340 → 29376s ≈ 08:09, inside rec-door-1 (08:00–09:00)
+    fireEvent.mouseDown(track, { button: 1 });
+    fireEvent.mouseMove(track, { clientX: 150 });
+    fireEvent.mouseUp(track);
+    await fireEvent.click(track, { clientX: 340 });
+    expect(props.onseek).toHaveBeenCalledWith('rec-door-1', expect.any(Number));
+  });
+
+  it('a Shift+drag still swallows the click that closes the gesture', async () => {
+    const props = baseProps();
+    const { container } = render(DayTimeline, { props });
+    const track = trackOf(container);
+    fireEvent.mouseDown(track, { button: 0, shiftKey: true });
+    fireEvent.mouseMove(track, { clientX: 150 });
+    fireEvent.mouseUp(track);
+    await fireEvent.click(track, { clientX: 340 });
+    expect(props.onseek).not.toHaveBeenCalled();
+    // The next ordinary click seeks again (flag consumed by the first one).
+    await fireEvent.click(track, { clientX: 340 });
+    expect(props.onseek).toHaveBeenCalledWith('rec-door-1', expect.any(Number));
+  });
+
+  it('arrow keys pan the shared window while zoomed', async () => {
+    const { container } = render(DayTimeline, { props: baseProps() });
+    const track = trackOf(container);
+    await fireEvent.wheel(track, { deltaY: -240, deltaMode: 0, ctrlKey: true });
+    const before = parseFloat((container.querySelector('.zoom-thumb') as HTMLElement).style.left);
+    await fireEvent.keyDown(track, { key: 'ArrowRight' });
+    const after = parseFloat((container.querySelector('.zoom-thumb') as HTMLElement).style.left);
+    expect(after).toBeGreaterThan(before);
+  });
+});
