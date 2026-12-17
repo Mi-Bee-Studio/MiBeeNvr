@@ -198,6 +198,9 @@
         return;
       }
       const factor = wheelZoomFactor(e);
+      // Plain vertical wheel keeps the page scrolling; zoom needs Ctrl/⌘+wheel
+      // (trackpad pinch also arrives as ctrl+wheel and keeps working).
+      if (!e.ctrlKey && !e.metaKey) return;
       if (factor > 1 && fullyOut) return; // let the page scroll
       e.preventDefault();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -207,7 +210,10 @@
     return () => el.removeEventListener('wheel', onWheel);
   });
 
-  // Middle-button or Shift+drag pans the window.
+  // Middle-button or Shift+drag pans the window. userPanAt timestamps the last
+  // manual pan so the auto page-forward below holds off for a short grace
+  // period instead of fighting the user for the window.
+  let userPanAt = 0;
   function isPanGesture(e: MouseEvent): boolean {
     return e.button === 1 || (e.button === 0 && e.shiftKey);
   }
@@ -218,6 +224,7 @@
     const x0 = e.clientX;
     const v0 = view;
     const move = (ev: MouseEvent) => {
+      userPanAt = Date.now();
       setView(panView(v0, (-(ev.clientX - x0) / rect.width) * (v0.end - v0.start), zoomBounds));
     };
     const up = () => {
@@ -226,6 +233,16 @@
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
+  }
+  function panByKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const rect = trackRect();
+    if (!rect || rect.width <= 0) return;
+    const span = windowEndMs - windowStartMs;
+    if (span <= 0 || span >= zoomBounds.end - zoomBounds.start - 1) return;
+    e.preventDefault();
+    const step = span * (e.shiftKey ? 0.01 : 0.1);
+    setView(panView(view, e.key === 'ArrowRight' ? step : -step, zoomBounds));
   }
 
   // Current playback position in epoch-ms
@@ -244,12 +261,19 @@
     return (offsetSec / windowSpanSec) * 100;
   });
 
+  // The 10px cursor head would be clipped by the track's overflow-x: clip at
+  // the very edges, so it renders at a slightly pulled-in position while the
+  // line stays exact.
+  const cursorHeadPct = $derived(cursorPct == null ? null : Math.min(99.4, Math.max(0.6, cursorPct)));
+
   // While zoomed, keep the playhead in view as playback runs past the right
   // edge (page forward). A cursor far outside the window means the user panned
-  // away or jumped elsewhere — leave the window alone then.
+  // away or jumped elsewhere — leave the window alone then; a recent manual
+  // pan gets a short grace period so the page-forward does not snap back.
   $effect(() => {
     const ms = currentEpochMs;
     if (ms == null || dragging) return;
+    if (Date.now() - userPanAt < 5000) return;
     const span = windowEndMs - windowStartMs;
     if (span <= 0 || span >= zoomBounds.end - zoomBounds.start - 1) return;
     if (ms > windowEndMs && ms < windowEndMs + span * 0.25) {
@@ -631,6 +655,7 @@
           onmousedown={handleMouseDown}
           onmousemove={handleMouseMove}
           onmouseleave={handleMouseLeave}
+          onkeydown={panByKey}
         >
           {#if clipSelection}
             <div
@@ -672,8 +697,8 @@
           {#if cursorPct != null && (!currentRecording || currentRecording.format !== 'timelapse')}
             <div class="timeline-cursor" style="left: {cursorPct}%;">
               <div class="timeline-cursor-line"></div>
-              <div class="timeline-cursor-head"></div>
             </div>
+            <div class="timeline-cursor-head" style="left: {cursorHeadPct}%;"></div>
           {/if}
 
           <!-- Hover indicator -->
@@ -697,6 +722,7 @@
           onmousedown={handleMouseDown}
           onmousemove={handleMouseMove}
           onmouseleave={handleMouseLeave}
+          onkeydown={panByKey}
         >
           <!-- Timelapse segments -->
           {#each timelapseSegments as seg (seg.rec.id)}
@@ -711,8 +737,8 @@
           {#if cursorPct != null && currentRecording?.format === 'timelapse'}
             <div class="timeline-cursor" style="left: {cursorPct}%;">
               <div class="timeline-cursor-line"></div>
-              <div class="timeline-cursor-head"></div>
             </div>
+            <div class="timeline-cursor-head" style="left: {cursorHeadPct}%;"></div>
           {/if}
         </div>
       {/if}
@@ -904,8 +930,8 @@
   }
   .timeline-cursor-head {
     position: absolute;
-    top: -2px;
-    left: -5px;
+    top: -6px;
+    transform: translateX(-50%);
     width: 10px;
     height: 10px;
     background: #ef4444;

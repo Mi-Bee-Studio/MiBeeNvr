@@ -1644,7 +1644,7 @@
   "timeline.unanalyzed": "未解析",
   "timeline.zoomIn": "拡大",
   "timeline.zoomOut": "縮小",
-  "timeline.zoomHint": "ホイールでズーム · Shift+ホイール、Shift/中ボタンのドラッグ、または帯のドラッグで移動 · 目盛りのダブルクリックでリセット",
+  "timeline.zoomHint": "Ctrl+ホイールでズーム · Shift+ホイール、Shift/中ボタンのドラッグ、矢印キー、または帯のドラッグで移動 · 目盛りのダブルクリックでリセット",
   "timeline.eventCluster": "{count} 件のイベント · 合計 {total}",
   "transcoding.action.cancel": "キャンセル",
   "transcoding.action.disable": "無効化",

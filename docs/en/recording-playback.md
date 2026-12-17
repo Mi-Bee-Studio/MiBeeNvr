@@ -78,7 +78,7 @@ The Recordings page defaults to a per-camera timeline of the day's coverage, wit
 - **Timelapse bar playback**: click a merged timelapse bar to play it directly
 - **AI markers**: hover to see the event summary (category, target, hit count); click to jump to that moment
 - **now indicator**: the current time position
-- **Zoom & pan**: mouse wheel zooms around the pointer; presets **24h / 6h / 1h / 15m / 5m**, the **+ / −** buttons and the overview strip (shown while zoomed) move the window. Shift+wheel, Shift+drag or middle-button drag pans; double-click the scale resets to the whole day. At 2h or closer, tooltips include seconds.
+- **Zoom & pan**: Ctrl/⌘+wheel zooms around the pointer (plain wheel keeps scrolling the page; trackpad pinch works too); presets **24h / 6h / 1h / 15m / 5m**, the **+ / −** buttons and the overview strip (shown while zoomed) move the window. Shift+wheel, Shift+drag, middle-button drag, or the left/right arrow keys on a focused timeline (Shift = fine step) pans; double-click the scale resets to the whole day. At 2h or closer, tooltips include seconds.
 
 ### List View
 

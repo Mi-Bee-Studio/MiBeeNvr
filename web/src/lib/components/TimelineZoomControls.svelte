@@ -163,6 +163,15 @@
     cursor: pointer;
     touch-action: none;
   }
+  /* The strip stays 8px tall visually but has a taller invisible hit area. */
+  .zoom-strip::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: 0;
+    right: 0;
+  }
   .zoom-thumb {
     position: absolute;
     top: 0;
