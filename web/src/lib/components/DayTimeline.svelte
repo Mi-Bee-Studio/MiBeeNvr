@@ -80,9 +80,10 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
 
   // ── Zoom / pan ──
   // The axis shows a [viewStart, viewEnd] window of the day (seconds from
-  // midnight). Wheel zooms around the pointer, Shift+wheel / horizontal wheel /
-  // middle-button or Shift+drag pans, the overview strip shows where the
-  // window sits in the day. Reset to the whole day when the date changes.
+  // midnight). Ctrl/⌘+wheel zooms around the pointer (plain wheel keeps
+  // scrolling the page), Shift+wheel / horizontal wheel / middle-button or
+  // Shift+drag / arrow keys pan, the overview strip shows where the window
+  // sits in the day. Reset to the whole day when the date changes.
   const DAY_BOUNDS: TimeView = { start: 0, end: DAY_SECONDS };
   const MIN_VIEW_SEC = 60;
   let view = $state<TimeView>({ start: 0, end: DAY_SECONDS });
@@ -141,6 +142,9 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
         return;
       }
       const factor = wheelZoomFactor(e);
+      // Plain vertical wheel keeps the page scrolling; zoom needs Ctrl/⌘+wheel
+      // (trackpad pinch also arrives as ctrl+wheel and keeps working).
+      if (!e.ctrlKey && !e.metaKey) return;
       // Fully zoomed out and scrolling "out": let the page scroll.
       if (factor > 1 && viewSpan >= DAY_SECONDS) return;
       e.preventDefault();
@@ -159,6 +163,10 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     e.preventDefault();
     const x0 = e.clientX;
     const v0 = view;
+    // Middle-button drags emit no click event, so the flag would linger and
+    // swallow the next unrelated left click; a left-button (Shift) drag hands
+    // the flag to the click handler that closes the same gesture.
+    const swallowClick = e.button === 0;
     panMoved = false;
     const move = (ev: MouseEvent) => {
       if (Math.abs(ev.clientX - x0) > 2) panMoved = true;
@@ -167,6 +175,7 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     const up = () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
+      if (!swallowClick) panMoved = false;
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
@@ -646,6 +655,14 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
               // Seek to first segment on keyboard activate
               const first = row.segments[0];
               if (first) onseek(first.id, 0);
+              return;
+            }
+            // Arrow keys pan the shared window while zoomed (Shift = fine step).
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              if (viewSpan >= DAY_SECONDS) return;
+              e.preventDefault();
+              const step = viewSpan * (e.shiftKey ? 0.01 : 0.1);
+              view = panView(view, e.key === 'ArrowLeft' ? -step : step, DAY_BOUNDS);
             }
           }}
         >

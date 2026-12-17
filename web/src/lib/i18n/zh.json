@@ -1599,7 +1599,7 @@
   "timeline.unanalyzed": "未分析",
   "timeline.zoomIn": "放大",
   "timeline.zoomOut": "缩小",
-  "timeline.zoomHint": "滚轮缩放 · Shift+滚轮、Shift/中键拖动或拖缩略条平移 · 双击刻度复位",
+  "timeline.zoomHint": "Ctrl+滚轮缩放 · Shift+滚轮、Shift/中键拖动、方向键或拖缩略条平移 · 双击刻度复位",
   "timeline.eventCluster": "{count} 个事件 · 共 {total}",
   "transcoding.action.cancel": "取消",
   "transcoding.action.disable": "禁用",
