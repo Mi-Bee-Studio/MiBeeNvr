@@ -41,7 +41,10 @@
 | RTSP ingest | ✅ | ✅ | ✅ | ✅ | ✅ |
 | ONVIF discovery / PTZ | ✅ | ⚠️ limited | ⚠️ limited | ❌ | ❌ |
 | Xiaomi cameras w/o cloud | ✅ | ❌ | ❌ | ⚠️ partial | ❌ |
-| GB/T 28181 | ✅ experimental | ❌ | ❌ | ❌ | ❌ |
+| GB/T 28181 production (ingest / cascading / talk-back / PTZ) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| GB35114 national crypto (A/B/C levels, SM2/SM3/SM4) | ✅ requires `-tags gb35114` build | ❌ | ❌ | ❌ | ❌ |
+| Thermal / dual-spectrum with live temperature | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Multi-user RBAC + operation audit log | ✅ | ❌ | ⚠️ multi-user, no audit trail | ❌ | ❌ |
 | SRT / RTMP / WHIP push-in | ✅ | ⚠️ | ⚠️ | ✅ | ✅ |
 | MP4 recording + retention | ✅ | ✅ | ✅ | ❌ | ⚠️ segments only |
 | Adaptive write density (disk savings, nothing missed) | ✅ compressed-domain + tiered | ⚠️ via event retention | ⚠️ Mocord | ❌ | ❌ |
@@ -56,6 +59,19 @@
 | NAS one-click app packages | ✅ 6 stores | ⚠️ community | ⚠️ | ❌ | ❌ |
 | Chinese UI / Chinese docs | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Runtime dependencies | None (FFmpeg optional) | Docker + Coral advised | LAMP stack | None | None |
+
+## National standard + thermal: unique today
+
+This combination is not matched by any mainstream open-source NVR at the moment (qualitative check against each project's public docs as of 2026-12; every project listed here is a respected open-source work — this states factual differences only, for buyers with GB28181 or thermal requirements):
+
+| Capability | MiBee NVR | Frigate | OpenNVR | ZoneMinder | Viseron |
+|------------|:---------:|:-------:|:-------:|:----------:|:-------:|
+| GB28181 production support + GB35114 national crypto | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Thermal dual-spectrum + live temperature + alarm linkage | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Single binary / native packages / low resource | ✅ | ❌ (Docker) | ❌ (Docker) | ❌ | ❌ |
+
+- GB28181 covers device ingest, cascading uplink, talk-back and PTZ; GB35114 covers level-A certificate mutual recognition, level-B per-frame video signing and level-C SM4 media encryption (`-tags gb35114` build).
+- Thermal: dual-spectrum pairing with side-by-side viewing, temperature probe points / min-max badges / hover readout, threshold highlighting, minute-level temperature history playback, and device-side temperature alarms that trigger recording + forensic snapshots (ONVIF RadiometryAlarm and GB28181 alarm NOTIFY paths).
 
 ## Dimension Notes
 
