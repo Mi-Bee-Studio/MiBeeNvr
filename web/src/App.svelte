@@ -24,6 +24,7 @@
   };
   import Header from '$lib/components/Header.svelte';
   import SetupWizard from '$lib/components/SetupWizard.svelte';
+  import ErrorBoundary from '$lib/components/ErrorBoundary.svelte';
   import { KEEPALIVE_ROUTES, setActiveKeepAliveRoute } from '$lib/page-lifecycle.svelte';
   import { initRum } from '$lib/rum';
 
@@ -384,7 +385,8 @@ function parseRoute(hash: string) {
     </div>
   {/await}
 {:else}
-  <Header showBack={currentRoute === 'recording-detail' || currentRoute === 'timelapse-merge' || currentRoute === 'live'} />
+  <ErrorBoundary name="app-shell">
+    <Header showBack={currentRoute === 'recording-detail' || currentRoute === 'timelapse-merge' || currentRoute === 'live'} />
 
 <SetupWizard />
   <!-- Compute route props OUTSIDE the {#await} block so they update reactively
@@ -432,6 +434,7 @@ function parseRoute(hash: string) {
       </div>
     {/if}
   {/each}
+  </ErrorBoundary>
 {/if}
 
 <style>

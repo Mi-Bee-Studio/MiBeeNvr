@@ -408,6 +408,7 @@
   "common.resume": "恢复",
   "common.retry": "重试",
   "common.routeLoadFailed": "页面资源加载失败，可能已发布新版本",
+  "common.renderError": "界面渲染出错",
   "common.saved": "已保存",
   "common.saving": "保存中...",
   "common.showPassword": "显示密码",

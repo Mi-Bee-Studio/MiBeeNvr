@@ -420,6 +420,7 @@
   "common.resume": "再開",
   "common.retry": "再試行",
   "common.routeLoadFailed": "ページの読み込みに失敗しました。新しいバージョンが公開された可能性があります",
+  "common.renderError": "この画面の描画中にエラーが発生しました",
   "common.saved": "保存しました",
   "common.saving": "保存中...",
   "common.showPassword": "パスワードを表示",

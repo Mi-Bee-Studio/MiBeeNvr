@@ -420,6 +420,7 @@
   "common.resume": "Resume",
   "common.retry": "Retry",
   "common.routeLoadFailed": "Failed to load page resources — a new version may have been published",
+  "common.renderError": "This view failed to render",
   "common.saved": "Saved",
   "common.saving": "Saving...",
   "common.showPassword": "Show password",
