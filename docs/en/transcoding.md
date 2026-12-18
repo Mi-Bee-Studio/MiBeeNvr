@@ -246,6 +246,18 @@ curl -u admin:password http://localhost:9090/api/transcoding/ffmpeg/status
 
 Expanding a failed task in the transcode history shows the **exact FFmpeg command line** and the **tail of the FFmpeg error output** (recorded with the task — no manual log gathering needed). The task API (`GET /api/transcoding/tasks`) returns the same via its `command` field and the `error` field with the stderr tail attached.
 
+## Advanced Configuration and Runtime Fallback
+
+The "Advanced" fold at the bottom of the transcoding settings card exposes two escape hatches (yaml keys `transcoding.force_software` / `transcoding.extra_args`; the latter can be overridden per camera via `cameras[].transcoding.extra_args`):
+
+- **Force software encoding** (`force_software`): ignore the hardware probe result — every task runs software encoders. For machines whose GPU stack misbehaves in ways the probe cannot see.
+- **Extra arguments** (`extra_args`, one per line): appended verbatim **after** the generated flags — FFmpeg last-wins, so they can swap the encoder (e.g. `-c:v h264_qsv`). Args are passed as an exec array (never through a shell — no injection surface); **must not contain an output path**; hard limits of 32 args, 200 chars each.
+
+The transcoding subsystem also ships two automated fallbacks:
+
+- **Runtime degradation**: when a hardware task fails, the queue immediately retries once with software encoders and marks the camera in memory — subsequent tasks skip hardware directly instead of re-attempting a broken path per segment. A degraded-but-successful task is annotated `hardware attempt failed; completed via software fallback`. Re-probing or restarting the NVR clears the markers.
+- **Re-probe**: the "Re-probe" button in the settings card re-runs the hardware probe and applies the fresh result **without a restart**, clearing the fallback markers. Fix your drivers / container device mapping, click once, done.
+
 ## Replace Mode
 
 ### How It Works

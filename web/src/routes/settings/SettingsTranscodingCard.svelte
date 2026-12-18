@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { getTranscodingCheck, getTranscodingStatus, getFFmpegStatus, downloadFFmpeg, retryDownload, getTranscodingSettings, updateTranscodingSettings } from '$lib/api/transcoding';
-  import type { SelfCheckResult, DownloadStatus, HardwareCapabilities, ManagerStatus, TranscodeTask } from '$lib/api/transcoding';
+  import { getTranscodingCheck, getTranscodingStatus, getFFmpegStatus, downloadFFmpeg, retryDownload, getTranscodingSettings, updateTranscodingSettings, reprobeTranscoding } from '$lib/api/transcoding';
+  import type { SelfCheckResult, DownloadStatus, HardwareCapabilities, ManagerStatus, TranscodeTask, TranscodingSettings } from '$lib/api/transcoding';
   import { t } from '$lib/i18n';
-  import { AlertCircle, AlertTriangle, Download, RotateCw, Cpu, ChevronDown, ChevronUp, XCircle, Info } from 'lucide-svelte';
+  import { AlertCircle, AlertTriangle, Download, RotateCw, Cpu, ChevronDown, ChevronUp, XCircle, Info, Wrench } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
   const FFMPEG_DOWNLOAD_TIMEOUT = 5 * 60 * 1000; // 5 minutes in ms
 
@@ -20,6 +20,14 @@
   let transcodingCheckError = $state('');
   let downloadStartTime = $state<number | null>(null);
   let downloadPollStartTime = $state<number | null>(null);
+
+  // Advanced escape hatches (#85 Phase 2)
+  let advancedOpen = $state(false);
+  let forceSoftware = $state(false);
+  let extraArgsText = $state('');
+  let advancedDirty = $state(false);
+  let savingAdvanced = $state(false);
+  let reprobing = $state(false);
 
   // Transcoding queue status state
   let managerStatus = $state<ManagerStatus | null>(null);
@@ -63,33 +71,86 @@
     return Math.round(seconds) + 's';
   }
 
+  function hwFromCheck(result: SelfCheckResult): HardwareCapabilities {
+    return {
+      h264_encoder: result.encoders.h264 || '',
+      h265_encoder: result.encoders.h265 || '',
+      total_cores: result.total_cores,
+      total_memory_mb: result.total_memory_mb,
+      estimated_fps: result.estimated_fps,
+      max_concurrent_streams: result.max_concurrent,
+      h264_encoder_type: result.h264_encoder_type,
+      h265_encoder_type: result.h265_encoder_type,
+      h264_pipeline: result.h264_pipeline || '',
+      h265_pipeline: result.h265_pipeline || '',
+      h264_low_power: result.h264_low_power || false,
+      h265_low_power: result.h265_low_power || false,
+      notes: result.notes || [],
+      devices: result.devices,
+      arch: '',
+      ffmpeg_available: result.supported,
+    };
+  }
+
+  function loadAdvancedFromSettings(cfg: TranscodingSettings) {
+    forceSoftware = cfg.force_software || false;
+    extraArgsText = (cfg.extra_args || []).join('\n');
+    advancedDirty = false;
+  }
+
+  function onAdvancedInput() {
+    advancedDirty = true;
+  }
+
+  function resetAdvanced() {
+    forceSoftware = false;
+    extraArgsText = '';
+    advancedDirty = true;
+  }
+
+  async function saveAdvanced() {
+    savingAdvanced = true;
+    try {
+      const extra = extraArgsText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+      const res = await updateTranscodingSettings({ force_software: forceSoftware, extra_args: extra });
+      advancedDirty = false;
+      const msg = res?.restart_required
+        ? t('transcoding.advanced_saved') + ' — ' + t('transcoding.restart_required')
+        : t('transcoding.advanced_saved');
+      showToast(msg, 'success');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      showToast(msg || t('common.error'), 'error');
+    } finally {
+      savingAdvanced = false;
+    }
+  }
+
+  async function handleReprobe() {
+    reprobing = true;
+    try {
+      const result = await reprobeTranscoding();
+      hardwareInfo = hwFromCheck(result);
+      showToast(t('transcoding.reprobe_done'), 'success');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      showToast(msg || t('common.error'), 'error');
+    } finally {
+      reprobing = false;
+    }
+  }
+
   async function loadTranscodingSettings() {
     try {
       const transcodingCfg = await getTranscodingSettings();
       transcodingEnabled = transcodingCfg.enabled;
       transcodingMaxWorkers = transcodingCfg.max_workers || 1;
+      loadAdvancedFromSettings(transcodingCfg);
       if (transcodingEnabled) {
         try {
           const checkResult = await getTranscodingCheck();
           transcodingCheck = checkResult;
-          hardwareInfo = {
-            h264_encoder: checkResult.encoders.h264 || '',
-            h265_encoder: checkResult.encoders.h265 || '',
-            total_cores: checkResult.total_cores,
-            total_memory_mb: checkResult.total_memory_mb,
-            estimated_fps: checkResult.estimated_fps,
-            max_concurrent_streams: checkResult.max_concurrent,
-            h264_encoder_type: checkResult.h264_encoder_type,
-            h265_encoder_type: checkResult.h265_encoder_type,
-            h264_pipeline: checkResult.h264_pipeline || '',
-            h265_pipeline: checkResult.h265_pipeline || '',
-            h264_low_power: checkResult.h264_low_power || false,
-            h265_low_power: checkResult.h265_low_power || false,
-            notes: checkResult.notes || [],
-            devices: checkResult.devices,
-            arch: '',
-            ffmpeg_available: checkResult.supported,
-          };
+          hardwareInfo = hwFromCheck(checkResult);
         } catch (e) {
           console.warn('Failed to load transcoding hardware info:', e);
         }
@@ -107,24 +168,7 @@
     try {
       const result = await getTranscodingCheck();
       transcodingCheck = result;
-      const hw: HardwareCapabilities = {
-        h264_encoder: result.encoders.h264 || '',
-        h265_encoder: result.encoders.h265 || '',
-        total_cores: result.total_cores,
-        total_memory_mb: result.total_memory_mb,
-        estimated_fps: result.estimated_fps,
-        max_concurrent_streams: result.max_concurrent,
-        h264_encoder_type: result.h264_encoder_type,
-        h265_encoder_type: result.h265_encoder_type,
-        h264_pipeline: result.h264_pipeline || '',
-        h265_pipeline: result.h265_pipeline || '',
-        h264_low_power: result.h264_low_power || false,
-        h265_low_power: result.h265_low_power || false,
-        notes: result.notes || [],
-        devices: result.devices,
-        arch: '',
-        ffmpeg_available: result.supported,
-      };
+      const hw: HardwareCapabilities = hwFromCheck(result);
       if (result.supported) {
         hardwareInfo = hw;
         const res = await updateTranscodingSettings({ enabled: true, max_workers: transcodingMaxWorkers });
@@ -388,6 +432,77 @@
         {/if}
       </div>
     {/if}
+
+    <!-- Re-probe + advanced escape hatches (#85 Phase 2) -->
+    <div class="mt-3 flex items-center gap-4">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-sm font-medium th-text-secondary hover:th-text-primary transition-colors disabled:opacity-50"
+        disabled={reprobing}
+        onclick={handleReprobe}
+      >
+        <RotateCw size={14} class={reprobing ? 'animate-spin' : ''} />
+        <span>{reprobing ? t('transcoding.reprobing') : t('transcoding.reprobe')}</span>
+      </button>
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-sm font-medium th-text-secondary hover:th-text-primary transition-colors"
+        onclick={() => advancedOpen = !advancedOpen}
+      >
+        <Wrench size={14} />
+        <span>{t('transcoding.advanced')}</span>
+        {#if forceSoftware || extraArgsText.trim().length > 0}
+          <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-[var(--color-warning)]/10 text-[var(--color-warning-light)]">{t('transcoding.override_active')}</span>
+        {/if}
+        {#if advancedOpen}
+          <ChevronUp size={14} />
+        {:else}
+          <ChevronDown size={14} />
+        {/if}
+      </button>
+    </div>
+    <div class="mt-2 overflow-hidden transition-all duration-200 {advancedOpen ? 'max-h-[600px] opacity-100' : 'max-h-0 opacity-0'}">
+      <div class="p-3 rounded-md th-bg-hover border th-border space-y-3">
+        <label class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" class="mt-0.5" checked={forceSoftware} onchange={(e) => { forceSoftware = e.currentTarget.checked; onAdvancedInput(); }} />
+          <span>
+            <span class="text-sm font-medium th-text-primary">{t('transcoding.force_software')}</span>
+            <span class="block text-xs th-text-secondary">{t('transcoding.force_software.hint')}</span>
+          </span>
+        </label>
+        <div>
+          <div class="text-xs th-text-secondary mb-1">{t('transcoding.extra_args')}</div>
+          <textarea
+            class="w-full h-24 p-2 rounded-md th-bg-tertiary border th-border text-xs font-mono th-text-primary focus:outline-none focus:ring-1 focus:ring-[var(--color-info)]"
+            placeholder="-c:v h264_qsv"
+            value={extraArgsText}
+            oninput={(e) => { extraArgsText = e.currentTarget.value; onAdvancedInput(); }}
+          ></textarea>
+          <p class="mt-1 text-xs th-text-secondary">{t('transcoding.extra_args.hint')}</p>
+        </div>
+        <div class="flex items-start gap-1.5 text-xs text-[var(--color-warning-light)]">
+          <AlertTriangle size={12} class="mt-0.5 shrink-0" />
+          <span>{t('transcoding.advanced.warning')}</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="px-3 py-1.5 text-sm font-medium rounded-md bg-[var(--color-info)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+            disabled={!advancedDirty || savingAdvanced}
+            onclick={saveAdvanced}
+          >
+            {savingAdvanced ? t('common.saving') : t('common.save')}
+          </button>
+          <button
+            type="button"
+            class="px-3 py-1.5 text-sm rounded-md border th-border th-text-secondary hover:th-text-primary transition-colors"
+            onclick={resetAdvanced}
+          >
+            {t('transcoding.advanced.reset')}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
 {:else if displayState === 'downloading'}

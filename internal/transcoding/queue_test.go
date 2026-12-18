@@ -1800,4 +1800,3 @@ exit 0
 	q.RefreshCaps(caps)
 	require.False(t, q.hwFallbackActive("test-cam"))
 }
-
