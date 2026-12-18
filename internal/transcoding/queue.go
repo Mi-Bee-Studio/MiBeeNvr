@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -416,6 +417,17 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 
 	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
 
+	// Persist the exact command line BEFORE starting (#1399): a hung or
+	// failing task then carries its own command in the task record, and the
+	// error column gets the stderr tail on failure — no more hand-gathered
+	// diagnostics. Written on a live context: this is a diagnostic, not
+	// lifecycle state.
+	if err := storage.RetryOnBusy(context.Background(), func() error {
+		return q.store.SetTaskCommand(context.Background(), task.ID, ffmpegPath+" "+strings.Join(args, " "))
+	}); err != nil {
+		queueLogger.Warn("failed to persist task command", "task_id", task.ID, "error", err)
+	}
+
 	// Process group for clean kill — prevents orphaned FFmpeg on RPi
 	procctl.SetProcessGroup(cmd)
 
@@ -437,11 +449,13 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 		queueLogger.Warn("failed to set process priority", "pid", pid, "error", err)
 	}
 
-	// Parse progress from stderr
+	// Parse progress from stderr; the ring keeps the last lines so a failure
+	// can persist the real FFmpeg error instead of a bare "exit status 1".
+	tail := newStderrRing(16, 240)
 	progressDone := make(chan struct{})
 	go func() {
 		defer close(progressDone)
-		q.parseProgress(ctx, task.ID, stderr, opts)
+		q.parseProgress(ctx, task.ID, stderr, opts, tail)
 	}()
 
 	// Wait for FFmpeg to finish
@@ -481,8 +495,14 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 			return
 		}
 		errMsg := waitErr.Error()
-		if len(errMsg) > 500 {
-			errMsg = errMsg[:500]
+		if t := tail.Tail(); t != "" {
+			// Surface the real FFmpeg error (#1399): "exit status 1" alone
+			// made every failure undiagnosable — the JSL user's tasks failed
+			// at encoder init and the only visible clue was the exit code.
+			errMsg += "\nffmpeg stderr (tail):\n" + t
+		}
+		if len(errMsg) > 2000 {
+			errMsg = errMsg[:2000]
 		}
 		q.finishTask(context.Background(), task, "failed", 0, errMsg)
 		queueLogger.Warn("task failed", "task_id", task.ID, "error", waitErr)
@@ -574,7 +594,8 @@ func (q *TranscodeQueue) removeOutput(path string) {
 }
 
 // parseProgress reads FFmpeg stderr line by line and updates task progress.
-func (q *TranscodeQueue) parseProgress(ctx context.Context, taskID int64, stderr interface{ Read([]byte) (int, error) }, opts TranscodeOptions) {
+// Every line is also fed to tail so a failed task can persist the real error.
+func (q *TranscodeQueue) parseProgress(ctx context.Context, taskID int64, stderr interface{ Read([]byte) (int, error) }, opts TranscodeOptions, tail *stderrRing) {
 	// Estimate total duration from input — if unknown, skip progress
 	totalDuration := 0.0
 	if info, err := GetMediaInfo(q.config.FFprobePath, opts.InputPath); err == nil {
@@ -592,6 +613,7 @@ func (q *TranscodeQueue) parseProgress(ctx context.Context, taskID int64, stderr
 		}
 
 		line := scanner.Text()
+		tail.Add(line)
 		matches := progressRegex.FindStringSubmatch(line)
 		if len(matches) < 4 {
 			continue
@@ -785,4 +807,42 @@ func killProcessGroup(cmd *exec.Cmd) {
 	if err := procctl.KillProcessGroup(cmd); err != nil {
 		queueLogger.Warn("failed to kill ffmpeg process group", "pid", cmd.Process.Pid, "error", err)
 	}
+}
+
+// stderrRing keeps the last N stderr lines (each length-capped) so a failed
+// task can persist the actual FFmpeg error instead of a bare "exit status 1"
+// (#1399 — every VAAPI failure on JSL showed nothing but the exit code).
+type stderrRing struct {
+	mu    sync.Mutex
+	lines []string
+	cap   int
+	maxLn int
+}
+
+func newStderrRing(n, maxLineLen int) *stderrRing {
+	return &stderrRing{cap: n, maxLn: maxLineLen}
+}
+
+// Add retains one line; empty lines are dropped, long ones truncated.
+func (r *stderrRing) Add(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	if len(line) > r.maxLn {
+		line = line[:r.maxLn]
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.lines) >= r.cap {
+		r.lines = r.lines[1:]
+	}
+	r.lines = append(r.lines, line)
+}
+
+// Tail returns the retained lines joined by newline; "" when nothing was captured.
+func (r *stderrRing) Tail() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.lines, "\n")
 }

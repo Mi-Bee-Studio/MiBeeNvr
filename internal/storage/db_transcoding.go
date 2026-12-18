@@ -27,6 +27,7 @@ type TranscodeTask struct {
 	Framerate       int            `json:"framerate"`
 	Bitrate         string         `json:"bitrate"`
 	CRF             int            `json:"crf"`
+	Command         string         `json:"command"` // exact FFmpeg command line, persisted when the queue starts the task (#1399)
 }
 
 // MarshalJSON produces clean JSON for nullable fields.
@@ -109,14 +110,14 @@ func (d *DB) DequeueTask(ctx context.Context) (*TranscodeTask, error) {
 	q := `UPDATE transcoding_tasks SET status = 'running', started_at = COALESCE(started_at, ?)
 		WHERE id = (SELECT id FROM transcoding_tasks WHERE status = 'pending' ORDER BY created_at ASC, id ASC LIMIT 1)
 		RETURNING id, camera_id, recording_id, input_path, input_format, output_path, output_format,
-			status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf;`
+			status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf, command;`
 	row := tx.QueryRowContext(ctx, q, now)
 	task := &TranscodeTask{}
 	err = row.Scan(
 		&task.ID, &task.CameraID, &task.RecordingID,
 		&task.InputPath, &task.InputFormat, &task.OutputPath, &task.OutputFormat,
 		&task.Status, &task.Progress, &task.Error,
-		&task.CreatedAt, &task.StartedAt, &task.CompletedAt, &task.OriginalDeleted, &task.Framerate, &task.Bitrate, &task.CRF,
+		&task.CreatedAt, &task.StartedAt, &task.CompletedAt, &task.OriginalDeleted, &task.Framerate, &task.Bitrate, &task.CRF, &task.Command,
 	)
 	if err != nil {
 		return nil, err
@@ -153,6 +154,15 @@ func (d *DB) UpdateTaskStatus(ctx context.Context, id int64, status string, prog
 	return err
 }
 
+// SetTaskCommand persists the exact FFmpeg command line a task is running
+// (issue #1399): failures can then be diagnosed from the task record alone —
+// the error column carries the stderr tail, this column carries the command.
+func (d *DB) SetTaskCommand(ctx context.Context, id int64, command string) error {
+	_, err := d.db.ExecContext(ctx,
+		`UPDATE transcoding_tasks SET command = ? WHERE id = ?;`, command, id)
+	return err
+}
+
 // CountTasksByStatus returns the number of tasks with the given status.
 // Cheaper than GetTasksByStatus when only the backlog depth matters (#848).
 func (d *DB) CountTasksByStatus(ctx context.Context, status string) (int64, error) {
@@ -165,7 +175,7 @@ func (d *DB) CountTasksByStatus(ctx context.Context, status string) (int64, erro
 // GetTasksByStatus returns all tasks with the given status, ordered by created_at ascending.
 func (d *DB) GetTasksByStatus(ctx context.Context, status string) ([]TranscodeTask, error) {
 	q := `SELECT id, camera_id, recording_id, input_path, input_format, output_path, output_format,
-		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf
+		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf, command
 		FROM transcoding_tasks WHERE status = ? ORDER BY created_at ASC, id ASC;`
 	rows, err := d.readConn().QueryContext(ctx, q, status)
 	if err != nil {
@@ -181,7 +191,7 @@ func (d *DB) GetTasksByStatus(ctx context.Context, status string) ([]TranscodeTa
 			&t.ID, &t.CameraID, &t.RecordingID,
 			&t.InputPath, &t.InputFormat, &t.OutputPath, &t.OutputFormat,
 			&t.Status, &t.Progress, &t.Error,
-			&t.CreatedAt, &startedAt, &completedAt, &t.OriginalDeleted, &t.Framerate, &t.Bitrate, &t.CRF,
+			&t.CreatedAt, &startedAt, &completedAt, &t.OriginalDeleted, &t.Framerate, &t.Bitrate, &t.CRF, &t.Command,
 		); err != nil {
 			return nil, err
 		}
@@ -195,7 +205,7 @@ func (d *DB) GetTasksByStatus(ctx context.Context, status string) ([]TranscodeTa
 // GetTaskByID returns a task by its ID, or nil if not found.
 func (d *DB) GetTaskByID(ctx context.Context, id int64) (*TranscodeTask, error) {
 	q := `SELECT id, camera_id, recording_id, input_path, input_format, output_path, output_format,
-		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf
+		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf, command
 		FROM transcoding_tasks WHERE id = ?;`
 	row := d.readConn().QueryRowContext(ctx, q, id)
 	task := &TranscodeTask{}
@@ -204,7 +214,7 @@ func (d *DB) GetTaskByID(ctx context.Context, id int64) (*TranscodeTask, error) 
 		&task.ID, &task.CameraID, &task.RecordingID,
 		&task.InputPath, &task.InputFormat, &task.OutputPath, &task.OutputFormat,
 		&task.Status, &task.Progress, &task.Error,
-		&task.CreatedAt, &startedAt, &completedAt, &task.OriginalDeleted, &task.Framerate, &task.Bitrate, &task.CRF,
+		&task.CreatedAt, &startedAt, &completedAt, &task.OriginalDeleted, &task.Framerate, &task.Bitrate, &task.CRF, &task.Command,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -287,7 +297,7 @@ func (d *DB) ListTranscodeTasks(ctx context.Context, f TranscodeTaskFilter) ([]T
 
 	// Data query
 	dataQ := `SELECT id, camera_id, recording_id, input_path, input_format, output_path, output_format,
-		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf
+		status, progress, error, created_at, started_at, completed_at, original_deleted, framerate, bitrate, crf, command
 		FROM transcoding_tasks` + whereClause + ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
 	rows, err := d.readConn().QueryContext(ctx, dataQ, append(args, f.Limit, f.Offset)...)
 	if err != nil {
@@ -303,7 +313,7 @@ func (d *DB) ListTranscodeTasks(ctx context.Context, f TranscodeTaskFilter) ([]T
 			&t.ID, &t.CameraID, &t.RecordingID,
 			&t.InputPath, &t.InputFormat, &t.OutputPath, &t.OutputFormat,
 			&t.Status, &t.Progress, &t.Error,
-			&t.CreatedAt, &startedAt, &completedAt, &t.OriginalDeleted, &t.Framerate, &t.Bitrate, &t.CRF,
+			&t.CreatedAt, &startedAt, &completedAt, &t.OriginalDeleted, &t.Framerate, &t.Bitrate, &t.CRF, &t.Command,
 		); err != nil {
 			return nil, 0, err
 		}

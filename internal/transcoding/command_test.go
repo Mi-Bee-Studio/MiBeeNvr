@@ -57,7 +57,7 @@ func v4l2m2mCaps() HardwareCapabilities {
 	}
 }
 
-// Helper: VAAPI capabilities.
+// Helper: VAAPI capabilities (zero-value pipeline → tolerant hwupload default).
 func vaapiCaps() HardwareCapabilities {
 	return HardwareCapabilities{
 		Arch:            "amd64",
@@ -68,6 +68,27 @@ func vaapiCaps() HardwareCapabilities {
 		FFmpegAvailable: true,
 		FFmpegPath:      "/usr/bin/ffmpeg",
 	}
+}
+
+// Helper: VAAPI capabilities validated by the probe for the full-hardware
+// pipeline (hwaccel decode + regular entrypoint) with a pinned render node —
+// the shape a desktop iGPU probe produces.
+func vaapiFullHWCaps() HardwareCapabilities {
+	caps := vaapiCaps()
+	caps.H264Pipeline = PipelineHWAccel
+	caps.H265Pipeline = PipelineHWAccel
+	caps.RenderNode = "/dev/dri/renderD128"
+	return caps
+}
+
+// Helper: index of the first occurrence of want in args, or -1.
+func argsIndexOf(args []string, want string) int {
+	for i, a := range args {
+		if a == want {
+			return i
+		}
+	}
+	return -1
 }
 
 // Helper: default H.264→H.265 options.
@@ -106,13 +127,151 @@ func TestBuildCommand_H264ToH265_V4L2M2M(t *testing.T) {
 }
 
 func TestBuildCommand_H264ToH265_VAAPI(t *testing.T) {
+	// Zero-value pipeline caps default to the tolerant hwupload pipeline:
+	// NO hwaccel flags, explicit upload filter chain instead.
 	args, err := BuildFFmpegCommand(h264ToH265Opts(), vaapiCaps())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	argsContain(t, args, "-c:v", "hevc_vaapi")
-	argsContain(t, args, "-hwaccel", "vaapi")
-	argsContain(t, args, "-hwaccel_output_format", "vaapi")
+	argsNotContain(t, args, "-hwaccel")
+	argsContain(t, args, "-vf", "format=nv12,hwupload")
+}
+
+// The #1399 regression: hwaccel input flags MUST precede -i. FFmpeg applies
+// options to the next file after them — flags placed after the input are
+// silently dropped from the decode path, which is what broke every VAAPI
+// task on record.
+func TestBuildCommand_VAAPI_HWAccelFlagsBeforeInput(t *testing.T) {
+	args, err := BuildFFmpegCommand(h264ToH265Opts(), vaapiFullHWCaps())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	iIdx := argsIndexOf(args, "-i")
+	hwaccelIdx := argsIndexOf(args, "-hwaccel")
+	if iIdx == -1 || hwaccelIdx == -1 {
+		t.Fatalf("missing -i or -hwaccel in %v", args)
+	}
+	if hwaccelIdx > iIdx {
+		t.Fatalf("-hwaccel (idx %d) must precede -i (idx %d) in %v", hwaccelIdx, iIdx, args)
+	}
+	argsContain(t, args, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi")
+	// Device pinning is also an input-side (global) flag.
+	initIdx := argsIndexOf(args, "-init_hw_device")
+	if initIdx == -1 || initIdx > iIdx {
+		t.Fatalf("-init_hw_device (idx %d) must precede -i (idx %d) in %v", initIdx, iIdx, args)
+	}
+	argsContain(t, args, "-init_hw_device", "vaapi=va:/dev/dri/renderD128")
+}
+
+func TestBuildCommand_VAAPI_HWUploadPinsDevice(t *testing.T) {
+	caps := vaapiCaps()
+	caps.RenderNode = "/dev/dri/renderD128"
+	args, err := BuildFFmpegCommand(h264ToH265Opts(), caps)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	argsContain(t, args, "-init_hw_device", "vaapi=va:/dev/dri/renderD128")
+	argsContain(t, args, "-filter_hw_device", "va")
+	argsContain(t, args, "-vf", "format=nv12,hwupload")
+	// Full-hardware-only flags must be absent on the hwupload pipeline.
+	argsNotContain(t, args, "-hwaccel")
+	argsNotContain(t, args, "-hwaccel_output_format")
+}
+
+func TestBuildCommand_VAAPI_LowPowerEntrypoint(t *testing.T) {
+	// Jasper/Elkhart Lake boxes only have the VDENC entrypoint; the probe
+	// records it per output codec and the builder must pass it to the encoder.
+	caps := vaapiCaps()
+	caps.H264LowPower = true
+	caps.H265LowPower = true
+	caps.H264Pipeline = PipelineHWAccel
+	caps.H265Pipeline = PipelineHWAccel
+
+	t.Run("h264 output gets -low_power 1", func(t *testing.T) {
+		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		args, err := BuildFFmpegCommand(opts, caps)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-c:v", "h264_vaapi")
+		argsContain(t, args, "-low_power", "1")
+	})
+	t.Run("h265 output gets -low_power 1", func(t *testing.T) {
+		args, err := BuildFFmpegCommand(h264ToH265Opts(), caps)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-c:v", "hevc_vaapi")
+		argsContain(t, args, "-low_power", "1")
+	})
+	t.Run("regular entrypoint gets no flag", func(t *testing.T) {
+		args, err := BuildFFmpegCommand(h264ToH265Opts(), vaapiFullHWCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsNotContain(t, args, "-low_power")
+	})
+}
+
+func TestBuildCommand_VAAPI_BitDepthNormalization(t *testing.T) {
+	// H.264 VAAPI encoders are 8-bit only; cameras frequently emit H.265
+	// Main10. Full-hardware H.265→H.264 must convert on the GPU
+	// (scale_vaapi=format=nv12); H.265→H.265 needs no conversion.
+	t.Run("hwaccel h265 to h264 normalizes via scale_vaapi", func(t *testing.T) {
+		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		args, err := BuildFFmpegCommand(opts, vaapiFullHWCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-vf", "scale_vaapi=format=nv12")
+	})
+	t.Run("hwaccel h264 to h265 needs no filter", func(t *testing.T) {
+		args, err := BuildFFmpegCommand(h264ToH265Opts(), vaapiFullHWCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsNotContain(t, args, "-vf")
+	})
+	t.Run("hwupload h265 to h264 converts via format=nv12", func(t *testing.T) {
+		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		args, err := BuildFFmpegCommand(opts, vaapiCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-vf", "format=nv12,hwupload")
+	})
+}
+
+func TestBuildCommand_VAAPI_ScaleMergedIntoSingleVf(t *testing.T) {
+	// FFmpeg accepts only ONE -vf per output stream: the resolution override
+	// and the frame-plumbing filters must compose into a single chain.
+	opts := h264ToH265Opts()
+	opts.Width = 1280
+	opts.Height = 720
+
+	t.Run("hwupload composes sw scale then upload", func(t *testing.T) {
+		args, err := BuildFFmpegCommand(opts, vaapiCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-vf", "scale=1280:720,format=nv12,hwupload")
+		if got := strings.Count(strings.Join(args, " "), "-vf"); got != 1 {
+			t.Fatalf("expected exactly one -vf, got %d in %v", got, args)
+		}
+	})
+	t.Run("hwaccel composes gpu scale with format", func(t *testing.T) {
+		opts.InputCodec = "h265"
+		opts.OutputCodec = "h264"
+		args, err := BuildFFmpegCommand(opts, vaapiFullHWCaps())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		argsContain(t, args, "-vf", "scale_vaapi=w=1280:h=720:format=nv12")
+	})
 }
 
 func TestBuildCommand_H265ToH264_Software(t *testing.T) {
