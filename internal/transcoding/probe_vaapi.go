@@ -51,9 +51,7 @@ var (
 	vaapiDecodeSmoke = func(ffmpegPath, encoder string, lowPower bool, sample string) bool {
 		return runFFmpegProbe(ffmpegPath, vaapiDecodeSmokeArgs(encoder, lowPower, sample), 15*time.Second)
 	}
-	generateVaapiSample = func(ffmpegPath, codec string) string {
-		return generateVaapiSampleFile(ffmpegPath, codec)
-	}
+	generateVaapiSample = generateVaapiSampleFile
 )
 
 // Cached per-probe sample bitstreams (elementary streams generated with the

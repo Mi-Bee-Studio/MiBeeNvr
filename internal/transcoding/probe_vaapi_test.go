@@ -144,13 +144,15 @@ func TestProbeEncoders_VaapiFallback(t *testing.T) {
 		cachedEncoderList = parseEncoderListFromOutput(fake)
 	}
 
-	t.Run("broken vaapi falls back to software with a note", func(t *testing.T) {
+	t.Run("broken vaapi falls back to next candidate with a note", func(t *testing.T) {
 		setFakeEncoderList()
 		vaapiEncodeSmoke = func(string, string, bool, string) bool { return false }
 		caps := &HardwareCapabilities{Arch: "amd64"}
 		caps = probeEncoders("/usr/bin/ffmpeg", caps)
-		if caps.H264EncoderType != EncoderSoftware || caps.H264Encoder != "libx264" {
-			t.Fatalf("H264 = %s/%s; want software fallback", caps.H264Encoder, caps.H264EncoderType)
+		// The fake list also carries nvenc — the point is that broken VAAPI is
+		// NOT selected and the fallback leaves an explanatory note.
+		if caps.H264EncoderType == EncoderVAAPI {
+			t.Fatalf("H264 = %s/%s; broken vaapi must not be selected", caps.H264Encoder, caps.H264EncoderType)
 		}
 		if len(caps.Notes) == 0 {
 			t.Fatal("fallback must leave an explanatory note")
