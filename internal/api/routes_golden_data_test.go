@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (314 entries, 2026-12-06).
+// goldenRoutes returns the pinned route surface (319 entries, 2026-12-19).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -288,6 +288,7 @@ func goldenRoutes() []string {
 		"POST /api/transcoding/backfill",
 		"POST /api/transcoding/ffmpeg/download",
 		"POST /api/transcoding/ffmpeg/download/retry",
+		"POST /api/transcoding/reprobe",
 		"POST /api/transcoding/tasks",
 		"POST /api/transcoding/tasks/{id}/retry",
 		"POST /api/update/apply",
