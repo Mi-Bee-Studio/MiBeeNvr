@@ -38,6 +38,7 @@ type TranscodeManager struct {
 	eventBus   *event.EventBus
 	m          *metrics.Metrics
 	cfg        *config.Config
+	ffmpegPath string // resolved binary path — reused by Reprobe
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -112,6 +113,15 @@ func NewTranscodeManager(store *storage.DB, cfg ManagerConfig, m *metrics.Metric
 		FFprobePath:     ffprobePath,
 		ReplaceOriginal: cfg.ReplaceOriginal,
 		JobTimeout:      jobTimeout,
+		ForceSoftware:   cfg.Config != nil && cfg.Config.Transcoding.ForceSoftware,
+		ExtraArgsFor: func(cameraID string) []string {
+			// Closure over the LIVE config: settings PUTs persist into the
+			// same struct, so extra_args changes apply without restart.
+			if cfg.Config == nil {
+				return nil
+			}
+			return cfg.Config.ResolveTranscodingConfig(cameraID).ExtraArgs
+		},
 	}, m)
 
 	return &TranscodeManager{
@@ -123,7 +133,24 @@ func NewTranscodeManager(store *storage.DB, cfg ManagerConfig, m *metrics.Metric
 		eventBus:   cfg.EventBus,
 		m:          m,
 		cfg:        cfg.Config,
+		ffmpegPath: ffmpegPath,
 	}, nil
+}
+
+// Reprobe re-runs the hardware capability probe and hot-swaps the fresh
+// result into the manager and its queue (#85 Phase 2) — subsequent tasks
+// build commands from the new capabilities without a restart. Also clears
+// the queue's runtime hw→sw fallback markers: the operator re-probing just
+// changed something on purpose. Returns the fresh capabilities.
+func (m *TranscodeManager) Reprobe() *HardwareCapabilities {
+	caps := ProbeHardwareCapabilitiesExplicit(m.ffmpegPath)
+	m.caps = caps
+	if m.queue != nil {
+		m.queue.RefreshCaps(caps)
+	}
+	mgrLogger.Info("transcoding re-probe complete",
+		"h264", caps.H264Encoder, "h265", caps.H265Encoder)
+	return caps
 }
 
 // Run starts the transcoding queue workers and the FFmpeg status watcher.

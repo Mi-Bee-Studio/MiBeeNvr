@@ -31,6 +31,9 @@ type TranscodeManagerAPI interface {
 	// ApplyRuntimeConfig hot-applies the worker budget / per-job timeout
 	// (settings PUT hook). Nil-safe at the call site.
 	ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration)
+	// Reprobe re-runs the hardware probe and hot-swaps the fresh result into
+	// the running queue (#85 Phase 2 — the settings "re-probe" button).
+	Reprobe() *transcoding.HardwareCapabilities
 }
 
 // --- Self-check endpoint ---
@@ -66,7 +69,15 @@ func (s *server) handleTranscodingCheck(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Build response — omit sensitive fields (FFmpegPath)
-	resp := map[string]any{
+	resp := s.transcodeCheckPayload(caps, ffmpegStatus)
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// transcodeCheckPayload builds the shared self-check response shape used by
+// GET /api/transcoding/check and POST /api/transcoding/reprobe.
+func (s *server) transcodeCheckPayload(caps *transcoding.HardwareCapabilities, ffmpegStatus string) map[string]any {
+	return map[string]any{
 		"supported":     caps.FFmpegAvailable,
 		"ffmpeg_status": ffmpegStatus,
 		"encoders": map[string]string{
@@ -99,8 +110,29 @@ func (s *server) handleTranscodingCheck(w http.ResponseWriter, r *http.Request) 
 		"h265_low_power": caps.H265LowPower,
 		"notes":          caps.Notes,
 	}
+}
 
-	writeJSON(w, http.StatusOK, resp)
+// handleTranscodingReprobe handles POST /api/transcoding/reprobe.
+// Re-runs the hardware capability probe and hot-swaps the fresh result into
+// the running manager/queue (#85 Phase 2) — subsequent tasks build commands
+// from the new capabilities without a restart; the queue's runtime hw→sw
+// fallback markers are cleared (the operator re-probing changed something on
+// purpose). Returns the same payload shape as GET /api/transcoding/check.
+func (s *server) handleTranscodingReprobe(w http.ResponseWriter, r *http.Request) {
+	tm := s.transcodeMgr()
+	if tm == nil {
+		WriteError(w, http.StatusServiceUnavailable, "transcoding is not enabled")
+		return
+	}
+
+	caps := tm.Reprobe()
+
+	ffmpegStatus := "available"
+	if caps != nil && !caps.FFmpegAvailable {
+		ffmpegStatus = "not_installed"
+	}
+
+	writeJSON(w, http.StatusOK, s.transcodeCheckPayload(caps, ffmpegStatus))
 }
 
 // transcodeWarnings returns human-readable warnings about transcoding limitations.

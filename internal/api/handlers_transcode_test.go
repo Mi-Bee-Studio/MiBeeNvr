@@ -302,6 +302,7 @@ func TestFFmpegDownloadRetry_Returns200IfAvailable(t *testing.T) {
 type mockTranscodeManager struct {
 	appliedMaxWorkers int
 	appliedJobTimeout time.Duration
+	reprobeCount      int
 	status            transcoding.ManagerStatus
 	queue             transcoding.QueueAPI
 }
@@ -320,6 +321,11 @@ func (m *mockTranscodeManager) GetStatus() transcoding.ManagerStatus {
 func (m *mockTranscodeManager) ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration) {
 	m.appliedMaxWorkers = maxWorkers
 	m.appliedJobTimeout = jobTimeout
+}
+
+func (m *mockTranscodeManager) Reprobe() *transcoding.HardwareCapabilities {
+	m.reprobeCount++
+	return &transcoding.HardwareCapabilities{FFmpegAvailable: true, H264Encoder: "libx264", H265Encoder: "libx265"}
 }
 
 func (m *mockTranscodeManager) Queue() transcoding.QueueAPI {

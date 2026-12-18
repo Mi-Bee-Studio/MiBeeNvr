@@ -51,13 +51,10 @@ type TranscodeQueue struct {
 	wg           sync.WaitGroup
 	stopped      bool
 	completionFn CompletionFunc // optional post-completion callback
-}
 
-// defaultMaxPendingTasks bounds the pending backlog (#848): flapping-camera
-// fragment storms (~7s segments, one task each) can otherwise pile up tasks
-// faster than a single ARM worker drains them, monopolizing I/O and CPU for
-// content that is mostly debris. Negative config values disable the cap.
-const defaultMaxPendingTasks = 200
+	capsMu     sync.RWMutex // guards caps hot-swap (Reprobe, #85 Phase 2)
+	hwFallback sync.Map     // camera ID → struct{}: hardware failed once, run software until re-probe/restart
+}
 
 // QueueConfig holds configuration for the transcode queue.
 type QueueConfig struct {
@@ -72,7 +69,21 @@ type QueueConfig struct {
 	// pending (#848). 0 = default (defaultMaxPendingTasks), negative =
 	// unlimited.
 	MaxPendingTasks int
+
+	// ForceSoftware (advanced escape hatch, #85 Phase 2): run every task with
+	// software encoders regardless of the probe result.
+	ForceSoftware bool
+	// ExtraArgsFor resolves the advanced extra_args list for a camera at task
+	// start (global list with per-camera override). Nil = none. Wired as a
+	// closure over the live config so settings changes apply without restart.
+	ExtraArgsFor func(cameraID string) []string
 }
+
+// defaultMaxPendingTasks bounds the pending backlog (#848): flapping-camera
+// fragment storms (~7s segments, one task each) can otherwise pile up tasks
+// faster than a single ARM worker drains them, monopolizing I/O and CPU for
+// content that is mostly debris. Negative config values disable the cap.
+const defaultMaxPendingTasks = 200
 
 // NewTranscodeQueue creates a TranscodeQueue.
 func NewTranscodeQueue(store *storage.DB, caps *HardwareCapabilities, dl *Downloader, cfg QueueConfig, m *metrics.Metrics) *TranscodeQueue {
@@ -168,20 +179,20 @@ func (q *TranscodeQueue) Enqueue(ctx context.Context, task *storage.TranscodeTas
 		}
 	}
 
-	if q.caps != nil && isARMArch(q.caps.Arch) {
+	if probeCaps := q.capsSnapshot(); probeCaps != nil && isARMArch(probeCaps.Arch) {
 		// Log warning when software encoding is selected on ARM — it's slow but
 		// may be the only option when v4l2m2m is listed but device lacks encode capability.
 		if !isMJPEGInputTask(task.InputFormat) {
 			switch task.OutputFormat {
 			case "h264":
-				if q.caps.H264EncoderType == EncoderSoftware {
-					warnSoftwareEncoderOnce("libx264:"+q.caps.Arch,
-						"software H.264 encoding on ARM — transcoding will be slow", "arch", q.caps.Arch)
+				if probeCaps.H264EncoderType == EncoderSoftware {
+					warnSoftwareEncoderOnce("libx264:"+probeCaps.Arch,
+						"software H.264 encoding on ARM — transcoding will be slow", "arch", probeCaps.Arch)
 				}
 			case "h265":
-				if q.caps.H265EncoderType == EncoderSoftware {
-					warnSoftwareEncoderOnce("libx265:"+q.caps.Arch,
-						"software H.265 encoding on ARM — transcoding will be slow", "arch", q.caps.Arch)
+				if probeCaps.H265EncoderType == EncoderSoftware {
+					warnSoftwareEncoderOnce("libx265:"+probeCaps.Arch,
+						"software H.265 encoding on ARM — transcoding will be slow", "arch", probeCaps.Arch)
 				}
 			}
 		}
@@ -190,12 +201,12 @@ func (q *TranscodeQueue) Enqueue(ctx context.Context, task *storage.TranscodeTas
 		// Software decoding works but is slower; still allow the task to proceed.
 		switch task.InputFormat {
 		case "h264":
-			if q.caps.H264DecoderType != EncoderV4L2M2M && q.caps.H264DecoderType != EncoderVAAPI && q.caps.H264DecoderType != EncoderNVENC {
-				slog.Warn("no hardware H.264 decoder on ARM — using software decode", "arch", q.caps.Arch)
+			if probeCaps.H264DecoderType != EncoderV4L2M2M && probeCaps.H264DecoderType != EncoderVAAPI && probeCaps.H264DecoderType != EncoderNVENC {
+				slog.Warn("no hardware H.264 decoder on ARM — using software decode", "arch", probeCaps.Arch)
 			}
 		case "h265":
-			if q.caps.H265DecoderType != EncoderV4L2M2M && q.caps.H265DecoderType != EncoderVAAPI && q.caps.H265DecoderType != EncoderNVENC {
-				slog.Warn("no hardware H.265 decoder on ARM — using software decode", "arch", q.caps.Arch)
+			if probeCaps.H265DecoderType != EncoderV4L2M2M && probeCaps.H265DecoderType != EncoderVAAPI && probeCaps.H265DecoderType != EncoderNVENC {
+				slog.Warn("no hardware H.265 decoder on ARM — using software decode", "arch", probeCaps.Arch)
 			}
 
 		}
@@ -203,21 +214,21 @@ func (q *TranscodeQueue) Enqueue(ctx context.Context, task *storage.TranscodeTas
 		// On RPi 3B (1GB RAM) this can be memory-intensive — warn but allow (user-initiated, has timeout).
 		if isMJPEGInputTask(task.InputFormat) &&
 			task.OutputFormat == "h265" &&
-			q.caps.H265EncoderType == EncoderSoftware {
+			probeCaps.H265EncoderType == EncoderSoftware {
 			slog.Warn("MJPEG→H.265 software transcoding on ARM — libx265 is memory-intensive on 1GB devices; task may be slow or trigger OOM",
-				"arch", q.caps.Arch, "task_id", task.ID)
+				"arch", probeCaps.Arch, "task_id", task.ID)
 		}
 
 	}
 
 	// Check input resolution against encoder limits (all architectures)
-	if q.caps != nil && (q.caps.MaxEncodeWidth > 0 || q.caps.MaxEncodeHeight > 0) {
+	if probeCaps := q.capsSnapshot(); probeCaps != nil && (probeCaps.MaxEncodeWidth > 0 || probeCaps.MaxEncodeHeight > 0) {
 		if info, err := GetMediaInfo(q.config.FFprobePath, task.InputPath); err == nil && info != nil {
-			if q.caps.MaxEncodeWidth > 0 && info.Width > q.caps.MaxEncodeWidth {
-				return fmt.Errorf("input width %d exceeds encoder maximum %d", info.Width, q.caps.MaxEncodeWidth)
+			if probeCaps.MaxEncodeWidth > 0 && info.Width > probeCaps.MaxEncodeWidth {
+				return fmt.Errorf("input width %d exceeds encoder maximum %d", info.Width, probeCaps.MaxEncodeWidth)
 			}
-			if q.caps.MaxEncodeHeight > 0 && info.Height > q.caps.MaxEncodeHeight {
-				return fmt.Errorf("input height %d exceeds encoder maximum %d", info.Height, q.caps.MaxEncodeHeight)
+			if probeCaps.MaxEncodeHeight > 0 && info.Height > probeCaps.MaxEncodeHeight {
+				return fmt.Errorf("input height %d exceeds encoder maximum %d", info.Height, probeCaps.MaxEncodeHeight)
 			}
 		}
 		// If ffprobe fails (file doesn't exist yet), skip check — let it fail at transcode time
@@ -261,7 +272,7 @@ func (q *TranscodeQueue) GetStatus() ManagerStatus {
 
 	return ManagerStatus{
 		Enabled:       true,
-		Hardware:      q.caps,
+		Hardware:      q.capsSnapshot(),
 		QueueLength:   len(pendingTasks),
 		ActiveJobs:    activeCount,
 		RecentResults: nil, // populated by API layer if needed
@@ -396,110 +407,148 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 		}
 	}
 
-	// Convert storage task to transcoding options with default preset
+	// Convert storage task to transcoding options with default preset, then
+	// apply the advanced escape hatches and the runtime fallback marker
+	// (#85 Phase 2).
 	opts := q.taskToOptions(task, "")
+	if q.config.ForceSoftware || q.hwFallbackActive(task.CameraID) {
+		opts.ForceSoftware = true
+	}
+	if q.config.ExtraArgsFor != nil {
+		opts.ExtraArgs = q.config.ExtraArgsFor(task.CameraID)
+	}
 
-	// Build FFmpeg command
-	args, err := BuildFFmpegCommand(opts, *q.caps)
-	if err != nil {
-		q.finishTask(ctx, task, "failed", 0, fmt.Sprintf("command build failed: %v", err))
-		return
+	caps := q.capsSnapshot()
+	if caps == nil {
+		caps = &HardwareCapabilities{}
 	}
 
 	// Resolve FFmpeg binary path
 	ffmpegPath := q.config.FFmpegPath
 	if ffmpegPath == "" {
-		ffmpegPath = q.caps.FFmpegPath
+		ffmpegPath = caps.FFmpegPath
 	}
 	if ffmpegPath == "" {
 		ffmpegPath = "ffmpeg"
 	}
 
-	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+	// errRunCtxDone marks that runAttempt already handled a context death
+	// (timeout/cancellation): terminal status written, output removed — the
+	// caller must stop without touching the task again.
+	errRunCtxDone := errors.New("transcode worker: context done (already handled)")
 
-	// Persist the exact command line BEFORE starting (#1399): a hung or
-	// failing task then carries its own command in the task record, and the
-	// error column gets the stderr tail on failure — no more hand-gathered
-	// diagnostics. Written on a live context: this is a diagnostic, not
-	// lifecycle state.
-	if err := storage.RetryOnBusy(context.Background(), func() error {
-		return q.store.SetTaskCommand(context.Background(), task.ID, ffmpegPath+" "+strings.Join(args, " "))
-	}); err != nil {
-		queueLogger.Warn("failed to persist task command", "task_id", task.ID, "error", err)
-	}
-
-	// Process group for clean kill — prevents orphaned FFmpeg on RPi
-	procctl.SetProcessGroup(cmd)
-
-	// Capture stderr for progress parsing
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		q.finishTask(ctx, task, "failed", 0, fmt.Sprintf("stderr pipe failed: %v", err))
-		return
-	}
-
-	if err := cmd.Start(); err != nil {
-		q.finishTask(ctx, task, "failed", 0, fmt.Sprintf("ffmpeg start failed: %v", err))
-		return
-	}
-
-	// Set low priority (nice 10) — don't starve recording pipeline
-	pid := cmd.Process.Pid
-	if err := procctl.LowerPriority(pid); err != nil {
-		queueLogger.Warn("failed to set process priority", "pid", pid, "error", err)
-	}
-
-	// Parse progress from stderr; the ring keeps the last lines so a failure
-	// can persist the real FFmpeg error instead of a bare "exit status 1".
-	tail := newStderrRing(16, 240)
-	progressDone := make(chan struct{})
-	go func() {
-		defer close(progressDone)
-		q.parseProgress(ctx, task.ID, stderr, opts, tail)
-	}()
-
-	// Wait for FFmpeg to finish
-	waitErr := cmd.Wait()
-
-	// Wait for progress parser to finish
-	<-progressDone
-
-	// Determine final status
-	select {
-	case <-ctx.Done():
-		// Context cancelled or timed out — kill process group
-		killProcessGroup(cmd)
-		if ctx.Err() == context.DeadlineExceeded {
-			timeoutMsg := fmt.Sprintf("transcode job timed out after %s", q.config.JobTimeout)
-			q.finishTask(context.Background(), task, "failed", 0, timeoutMsg)
-			queueLogger.Warn("task timed out", "task_id", task.ID, "timeout", q.config.JobTimeout)
-		} else {
-			q.finishTask(context.Background(), task, "cancelled", 0, "")
-			queueLogger.Info("task cancelled", "task_id", task.ID)
+	// runAttempt performs ONE ffmpeg execution for the task. Terminal statuses
+	// are written only for context death; plain failures return to the caller
+	// so the hw→sw fallback can retry before finishing the task.
+	lastTail := ""
+	runAttempt := func(attemptOpts TranscodeOptions) error {
+		args, err := BuildFFmpegCommand(attemptOpts, *caps)
+		if err != nil {
+			return fmt.Errorf("command build failed: %w", err)
 		}
-		q.removeOutput(task.OutputPath)
-		return
-	default:
+
+		cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+
+		// Persist the exact command line BEFORE starting (#1399): a hung or
+		// failing task then carries its own command in the task record — on a
+		// two-attempt task the final (software) command is what lands.
+		if err := storage.RetryOnBusy(context.Background(), func() error {
+			return q.store.SetTaskCommand(context.Background(), task.ID, ffmpegPath+" "+strings.Join(args, " "))
+		}); err != nil {
+			queueLogger.Warn("failed to persist task command", "task_id", task.ID, "error", err)
+		}
+
+		// Process group for clean kill — prevents orphaned FFmpeg on RPi
+		procctl.SetProcessGroup(cmd)
+
+		// Capture stderr for progress parsing
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			return fmt.Errorf("stderr pipe failed: %w", err)
+		}
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("ffmpeg start failed: %w", err)
+		}
+
+		// Set low priority (nice 10) — don't starve recording pipeline
+		pid := cmd.Process.Pid
+		if err := procctl.LowerPriority(pid); err != nil {
+			queueLogger.Warn("failed to set process priority", "pid", pid, "error", err)
+		}
+
+		// Parse progress from stderr; the ring keeps the last lines so a
+		// failure can persist the real FFmpeg error instead of "exit status 1".
+		tail := newStderrRing(16, 240)
+		progressDone := make(chan struct{})
+		go func() {
+			defer close(progressDone)
+			q.parseProgress(ctx, task.ID, stderr, attemptOpts, tail)
+		}()
+
+		waitErr := cmd.Wait()
+		<-progressDone
+
+		select {
+		case <-ctx.Done():
+			// Context cancelled or timed out — kill process group
+			killProcessGroup(cmd)
+			if ctx.Err() == context.DeadlineExceeded {
+				timeoutMsg := fmt.Sprintf("transcode job timed out after %s", q.config.JobTimeout)
+				q.finishTask(context.Background(), task, "failed", 0, timeoutMsg)
+				queueLogger.Warn("task timed out", "task_id", task.ID, "timeout", q.config.JobTimeout)
+			} else {
+				q.finishTask(context.Background(), task, "cancelled", 0, "")
+				queueLogger.Info("task cancelled", "task_id", task.ID)
+			}
+			q.removeOutput(task.OutputPath)
+			return errRunCtxDone
+		default:
+		}
+		lastTail = tail.Tail()
+		return waitErr
 	}
+
+	// attemptIsHW reports whether an attempt would run a hardware encoder.
+	attemptIsHW := func(attemptOpts TranscodeOptions) bool {
+		if attemptOpts.ForceSoftware {
+			return false
+		}
+		enc := resolveEncoder(attemptOpts, *caps)
+		return enc != "libx264" && enc != "libx265"
+	}
+
+	hwAttempt := attemptIsHW(opts)
+	waitErr := runAttempt(opts)
+	if errors.Is(waitErr, errRunCtxDone) {
+		return
+	}
+
+	// Runtime hw→sw fallback (#85 Phase 2): one hardware failure retries
+	// immediately with software encoders and marks the camera so subsequent
+	// tasks skip the broken path until re-probe or restart. The task record
+	// carries the trajectory (final command = software attempt).
+	fellBackToSoftware := false
+	if waitErr != nil && hwAttempt && ctx.Err() == nil {
+		q.markHWFallback(task.CameraID)
+		queueLogger.Warn("hardware attempt failed — retrying with software encoders",
+			"task_id", task.ID, "camera_id", task.CameraID, "error", waitErr)
+		softOpts := opts
+		softOpts.ForceSoftware = true
+		waitErr = runAttempt(softOpts)
+		if errors.Is(waitErr, errRunCtxDone) {
+			return
+		}
+		if waitErr == nil {
+			fellBackToSoftware = true
+		}
+	}
+
 	if waitErr != nil {
-		// Check if it was cancelled/timed out (context error vs ffmpeg error)
-		if ctx.Err() == context.DeadlineExceeded {
-			timeoutMsg := fmt.Sprintf("transcode job timed out after %s", q.config.JobTimeout)
-			q.finishTask(context.Background(), task, "failed", 0, timeoutMsg)
-			q.removeOutput(task.OutputPath)
-			return
-		}
-		if ctx.Err() != nil {
-			q.finishTask(context.Background(), task, "cancelled", 0, "")
-			q.removeOutput(task.OutputPath)
-			return
-		}
 		errMsg := waitErr.Error()
-		if t := tail.Tail(); t != "" {
+		if lastTail != "" {
 			// Surface the real FFmpeg error (#1399): "exit status 1" alone
-			// made every failure undiagnosable — the JSL user's tasks failed
-			// at encoder init and the only visible clue was the exit code.
-			errMsg += "\nffmpeg stderr (tail):\n" + t
+			// made every failure undiagnosable.
+			errMsg += "\nffmpeg stderr (tail):\n" + lastTail
 		}
 		if len(errMsg) > 2000 {
 			errMsg = errMsg[:2000]
@@ -513,7 +562,11 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 	success = true
 	// Success
 	duration := time.Since(startTime)
-	q.finishTask(context.Background(), task, "completed", 1.0, "")
+	degradeNote := ""
+	if fellBackToSoftware {
+		degradeNote = "hardware attempt failed; completed via software fallback"
+	}
+	q.finishTask(context.Background(), task, "completed", 1.0, degradeNote)
 	queueLogger.Info(
 		"task completed",
 		"task_id", task.ID,
@@ -538,6 +591,45 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 	if q.config.ReplaceOriginal {
 		q.replaceOriginal(task)
 	}
+}
+
+// capsSnapshot returns the current probe result under the hot-swap lock.
+func (q *TranscodeQueue) capsSnapshot() *HardwareCapabilities {
+	q.capsMu.RLock()
+	defer q.capsMu.RUnlock()
+	return q.caps
+}
+
+// RefreshCaps hot-swaps the probe result after a re-probe (#85 Phase 2):
+// subsequent tasks build commands from the fresh capabilities without a
+// restart. Also clears the runtime hw→sw fallback markers — the operator
+// re-probing just changed something on purpose.
+func (q *TranscodeQueue) RefreshCaps(caps *HardwareCapabilities) {
+	q.capsMu.Lock()
+	q.caps = caps
+	q.capsMu.Unlock()
+	q.clearHWFallbacks()
+	queueLogger.Info("transcode capabilities refreshed", "h264", caps.H264Encoder, "h265", caps.H265Encoder)
+}
+
+// markHWFallback records that hardware encoding failed for a camera; later
+// tasks for it run software directly (in-memory, until re-probe/restart).
+func (q *TranscodeQueue) markHWFallback(cameraID string) {
+	q.hwFallback.Store(cameraID, struct{}{})
+}
+
+// hwFallbackActive reports whether the camera is in the software-fallback set.
+func (q *TranscodeQueue) hwFallbackActive(cameraID string) bool {
+	_, ok := q.hwFallback.Load(cameraID)
+	return ok
+}
+
+// clearHWFallbacks forgets all runtime fallback markers.
+func (q *TranscodeQueue) clearHWFallbacks() {
+	q.hwFallback.Range(func(k, _ any) bool {
+		q.hwFallback.Delete(k)
+		return true
+	})
 }
 
 // finishTask updates the task status in the database.
@@ -566,8 +658,8 @@ func (q *TranscodeQueue) finishTask(ctx context.Context, task *storage.Transcode
 // resolveMetricLabels returns the encoder name and CRF label for Prometheus metrics.
 func (q *TranscodeQueue) resolveMetricLabels(task *storage.TranscodeTask) (encoder string, crf string) {
 	var caps HardwareCapabilities
-	if q.caps != nil {
-		caps = *q.caps
+	if snap := q.capsSnapshot(); snap != nil {
+		caps = *snap
 	}
 	opts := TranscodeOptions{
 		InputCodec:  task.InputFormat,

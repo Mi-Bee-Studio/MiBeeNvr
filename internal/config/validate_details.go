@@ -592,6 +592,16 @@ func validateConfigDetails(cfg *Config) error {
 	if cfg.Transcoding.MaxWorkers < 1 || cfg.Transcoding.MaxWorkers > 4 {
 		return fmt.Errorf("transcoding.max_workers must be between 1 and 4, got %d", cfg.Transcoding.MaxWorkers)
 	}
+	if err := validateTranscodeExtraArgs("transcoding.extra_args", cfg.Transcoding.ExtraArgs); err != nil {
+		return err
+	}
+	for _, cam := range cfg.Cameras {
+		if cam.Transcoding != nil {
+			if err := validateTranscodeExtraArgs("cameras["+cam.ID+"].transcoding.extra_args", cam.Transcoding.ExtraArgs); err != nil {
+				return err
+			}
+		}
+	}
 	if cfg.Transcoding.MinSegmentDurationS < 0 || cfg.Transcoding.MinSegmentDurationS > 3600 {
 		return fmt.Errorf("transcoding.min_segment_duration_s must be between 0 and 3600, got %d", cfg.Transcoding.MinSegmentDurationS)
 	}
@@ -974,4 +984,32 @@ func validateConfigDetails(cfg *Config) error {
 		}
 	}
 	return nil
+}
+
+// validateTranscodeExtraArgs bounds the advanced extra_args lists (#85
+// Phase 2): enough headroom for real encoder overrides, tight enough that a
+// fat-fingered paste cannot produce an unbounded command. Args travel in an
+// exec array (no shell), so metacharacters are inert — only control
+// characters and unbounded length are rejected.
+func validateTranscodeExtraArgs(where string, args []string) error {
+	if len(args) > 32 {
+		return fmt.Errorf("%s: at most 32 arguments, got %d", where, len(args))
+	}
+	for i, a := range args {
+		switch {
+		case strings.TrimSpace(a) == "":
+			return fmt.Errorf("%s[%d]: empty argument", where, i)
+		case len(a) > 200:
+			return fmt.Errorf("%s[%d]: argument too long (max 200 chars)", where, i)
+		case strings.ContainsAny(a, "\x00\r\n"):
+			return fmt.Errorf("%s[%d]: control characters not allowed", where, i)
+		}
+	}
+	return nil
+}
+
+// ValidateTranscodeExtraArgs exposes the extra_args bound checks to the
+// settings API — same rules the config validator applies at load time.
+func ValidateTranscodeExtraArgs(where string, args []string) error {
+	return validateTranscodeExtraArgs(where, args)
 }

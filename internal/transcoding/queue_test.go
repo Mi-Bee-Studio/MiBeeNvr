@@ -1701,3 +1701,120 @@ func TestParseProgressFeedsTail(t *testing.T) {
 	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, TranscodeOptions{}, tail)
 	require.Contains(t, tail.Tail(), "Impossible to convert between the formats")
 }
+
+// TestRunWorker_HWFallbackToSoftware (#85 Phase 2): a failed hardware attempt
+// retries immediately with software encoders, marks the camera so the NEXT
+// task skips hardware directly, and completed-via-fallback tasks carry the
+// trajectory note.
+func TestRunWorker_HWFallbackToSoftware(t *testing.T) {
+	db := newTestQueueDB(t)
+
+	dir := t.TempDir()
+	mockFFmpeg := filepath.Join(dir, "ffmpeg")
+	// Fake ffmpeg: fail whenever a hardware encoder is requested (any -c:v
+	// that is not libx*), succeed for libx264.
+	mockScript := `#!/bin/sh
+enc=""
+out=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-c:v" ]; then enc="$arg"; fi
+  if [ "$prev" = "-y" ]; then out="$arg"; fi
+  prev="$arg"
+done
+if [ "$enc" = "libx264" ]; then
+  echo "ok" > "$out"
+  exit 0
+fi
+echo "vaapi encode boom" >&2
+exit 1
+`
+	require.NoError(t, os.WriteFile(mockFFmpeg, []byte(mockScript), 0o755))
+	mockFFprobe := filepath.Join(dir, "ffprobe")
+	require.NoError(t, os.WriteFile(mockFFprobe, []byte(`#!/bin/sh
+echo '{"streams":[{"codec_name":"h265","duration":10.0,"width":640,"height":360}]}'
+exit 0
+`), 0o755))
+
+	// Full-hardware vaapi caps — the first attempt builds the hwaccel command.
+	caps := &HardwareCapabilities{
+		Arch:            "amd64",
+		H264Encoder:     "h264_vaapi",
+		H265Encoder:     "hevc_vaapi",
+		H264EncoderType: EncoderVAAPI,
+		H265EncoderType: EncoderVAAPI,
+		H264Pipeline:    PipelineHWAccel,
+		H265Pipeline:    PipelineHWAccel,
+		RenderNode:      "/dev/dri/renderD128",
+		FFmpegAvailable: true,
+		FFmpegPath:      mockFFmpeg,
+	}
+
+	q := NewTranscodeQueue(db, caps, nil, QueueConfig{
+		MaxWorkers:  1,
+		FFmpegPath:  mockFFmpeg,
+		FFprobePath: mockFFprobe,
+	}, metrics.NewMetrics())
+
+	tmpDir := t.TempDir()
+	inputPath := filepath.Join(tmpDir, "input.mp4")
+	require.NoError(t, os.WriteFile(inputPath, []byte("fake h265 data"), 0o644))
+
+	require.False(t, q.hwFallbackActive("cam-hw"))
+	taskID := helperInsertTask(t, db, inputPath, filepath.Join(tmpDir, "out1.mp4"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go q.Run(ctx)
+
+	require.Eventually(t, func() bool {
+		task, err := db.GetTaskByID(context.Background(), taskID)
+		require.NoError(t, err)
+		return task != nil && (task.Status == "failed" || task.Status == "completed")
+	}, 10*time.Second, 100*time.Millisecond, "task should finish")
+
+	// First task: hw attempt failed → software retry succeeded → completed
+	// with the trajectory note.
+	task1, err := db.GetTaskByID(context.Background(), taskID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", task1.Status, "body: %+v", task1)
+	require.Contains(t, task1.Error.String, "software fallback")
+	require.NotContains(t, task1.Command, "vaapi", "persisted command must be the software attempt")
+	require.True(t, q.hwFallbackActive("cam-hw"), "camera should be marked for direct-software")
+
+	// Second task for the same camera: skips hardware entirely (single run).
+	taskID2 := helperInsertTask2(t, db, inputPath, filepath.Join(tmpDir, "out2.mp4"), "cam-hw")
+	require.Eventually(t, func() bool {
+		task, err := db.GetTaskByID(context.Background(), taskID2)
+		require.NoError(t, err)
+		return task != nil && (task.Status == "failed" || task.Status == "completed")
+	}, 10*time.Second, 100*time.Millisecond, "second task should finish")
+
+	task2, err := db.GetTaskByID(context.Background(), taskID2)
+	require.NoError(t, err)
+	require.Equal(t, "completed", task2.Status)
+	require.False(t, strings.Contains(task2.Error.String, "software fallback"),
+		"direct-software task must not carry the fallback note")
+
+	// Re-probe clears the markers (RefreshCaps).
+	q.RefreshCaps(caps)
+	require.False(t, q.hwFallbackActive("cam-hw"))
+}
+
+// helperInsertTask2 inserts a task with an explicit camera ID (the base
+// helper pins cam-1).
+func helperInsertTask2(t *testing.T, db *storage.DB, inputPath, outputPath, cameraID string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	task := &storage.TranscodeTask{
+		CameraID:     cameraID,
+		RecordingID:  "rec-x",
+		InputPath:    inputPath,
+		InputFormat:  "h265",
+		OutputPath:   outputPath,
+		OutputFormat: "h264",
+		CreatedAt:    time.Now().UTC().Format("2006-01-02 15:04:05.999999999"),
+	}
+	require.NoError(t, db.EnqueueTask(ctx, task))
+	return task.ID
+}

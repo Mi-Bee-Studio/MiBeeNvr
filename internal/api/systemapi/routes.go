@@ -47,6 +47,7 @@ func Register(r chi.Router, deps Deps) {
 
 	// Transcoding subsystem (check/status/tasks/backfill/config listing).
 	r.Get("/api/transcoding/check", s.handleTranscodingCheck)
+	r.Post("/api/transcoding/reprobe", s.handleTranscodingReprobe)
 	r.Get("/api/transcoding/ffmpeg/status", s.handleFFmpegStatus)
 	r.Post("/api/transcoding/ffmpeg/download", s.handleFFmpegDownload)
 	r.Post("/api/transcoding/ffmpeg/download/retry", s.handleFFmpegDownloadRetry)
