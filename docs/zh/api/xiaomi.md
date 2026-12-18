@@ -106,6 +106,49 @@ curl -u username:password \
 }
 ```
 
+## 发起小米扫码登录
+
+**端点：** `POST /api/xiaomi/qr/start`
+
+开启一次小米扫码登录会话（米家 App 扫一扫，无需输入密码）。返回的 `qr` 是小米侧二维码图片地址，直接展示给用户即可；`session_id` 用于轮询。长轮询目标只在服务端保存——拿到它即可在扫码确认后换取 passToken，故绝不回传前端。
+
+**请求体（可选）：**
+```json
+{
+  "region": "cn"
+}
+```
+
+**响应：**
+```json
+{
+  "session_id": "r4nd0ms3ss10n",
+  "qr": "https://account.xiaomi.com/.../qr?...",
+  "expires_in": 300
+}
+```
+
+## 轮询小米扫码登录
+
+**端点：** `GET /api/xiaomi/qr/poll?session_id=...`
+
+长轮询一轮扫码结果（服务端最多挂起约 12 秒，前端超时应大于此值）。`waiting` 表示尚未确认，继续轮询即可；`expired` 表示会话过期，需重新发起；扫码确认后返回 `status: "ok"`，凭据已自动落盘（与密码登录一致）。
+
+**响应（等待中）：**
+```json
+{ "status": "waiting" }
+```
+
+**响应（已过期）：**
+```json
+{ "status": "expired" }
+```
+
+**响应（登录成功）：**
+```json
+{ "status": "ok", "user_id": "1234567890" }
+```
+
 ## 列出小米设备
 
 **端点：** `GET /api/xiaomi/devices`

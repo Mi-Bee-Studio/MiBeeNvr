@@ -319,9 +319,9 @@ export type {
 } from './settings';
 
 // Xiaomi — cloud auth, devices, sync
-export { xiaomiAuth, xiaomiDevices, xiaomiCaptcha, xiaomiVerify, xiaomiSync } from './xiaomi';
+export { xiaomiAuth, xiaomiDevices, xiaomiCaptcha, xiaomiVerify, xiaomiSync, xiaomiQRStart, xiaomiQRPoll } from './xiaomi';
 
-export type { XiaomiDevice, XiaomiDevicesResponse, XiaomiAuthResponse } from './xiaomi';
+export type { XiaomiDevice, XiaomiDevicesResponse, XiaomiAuthResponse, XiaomiQRStartResponse, XiaomiQRPollResponse } from './xiaomi';
 
 // Health — camera health status and events
 export { getHealthStatus, getHealthEvents, getCameraHealth, getHealthCameras, getStability } from './health';

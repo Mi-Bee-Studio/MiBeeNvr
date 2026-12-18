@@ -1,10 +1,12 @@
 package camerasapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -276,6 +278,73 @@ func (s *server) handleCheckVendor(w http.ResponseWriter, r *http.Request) {
 		"vendor":     vendor,
 		"compatible": true,
 	})
+}
+
+// handleXiaomiQRStart opens a Mi-Home-app QR login session (#82). The
+// response carries the QR image URL; the server-side polling target stays
+// internal — it alone can mint the passToken after the scan lands.
+func (s *server) handleXiaomiQRStart(w http.ResponseWriter, r *http.Request) {
+	if s.deps.CloudProxy == nil {
+		WriteError(w, http.StatusServiceUnavailable, "xiaomi cloud not available")
+		return
+	}
+
+	var req struct {
+		Region string `json:"region,omitempty"`
+	}
+	if r.Body != nil {
+		// Empty body is fine — region defaults server-side; only a malformed
+		// non-empty body is rejected.
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+		if err == nil && len(bytes.TrimSpace(body)) > 0 {
+			if err := json.Unmarshal(body, &req); err != nil {
+				WriteError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+		}
+	}
+
+	start, err := s.deps.CloudProxy.StartQRLogin(r.Context(), req.Region)
+	if err != nil {
+		// 502 not 401 — upstream Xiaomi trouble, the NVR session is fine (#1014).
+		WriteError(w, http.StatusBadGateway, fmt.Sprintf("qr login start failed: %v", err))
+		return
+	}
+
+	writeJSON(w, http.StatusOK, start)
+}
+
+// handleXiaomiQRPoll long-polls one round of a QR login session. waiting →
+// the frontend polls again; expired → it should offer a fresh QR; success →
+// the cloud token is already persisted here.
+func (s *server) handleXiaomiQRPoll(w http.ResponseWriter, r *http.Request) {
+	if s.deps.CloudProxy == nil {
+		WriteError(w, http.StatusServiceUnavailable, "xiaomi cloud not available")
+		return
+	}
+
+	sessionID := r.URL.Query().Get("session_id")
+	if sessionID == "" {
+		WriteError(w, http.StatusBadRequest, "session_id parameter required")
+		return
+	}
+
+	poll, err := s.deps.CloudProxy.PollQRLogin(r.Context(), sessionID)
+	if err != nil {
+		WriteError(w, http.StatusBadGateway, fmt.Sprintf("qr login poll failed: %v", err))
+		return
+	}
+
+	if poll.Status == QRStatusSuccess && poll.Result != nil {
+		s.saveXiaomiToken(poll.Result)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":  "ok",
+			"user_id": poll.Result.UserID,
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"status": poll.Status})
 }
 
 // saveXiaomiToken persists auth result to config file.

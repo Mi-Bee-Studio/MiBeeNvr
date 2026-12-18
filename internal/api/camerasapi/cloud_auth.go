@@ -55,4 +55,34 @@ type CloudAuthProxy interface {
 	// CheckVendor determines the vendor protocol for a Xiaomi device by DID.
 	// Returns vendor name ("cs2", "tutk", etc.) or error if unable to determine.
 	CheckVendor(ctx context.Context, did string) (string, error)
+
+	// StartQRLogin opens a Mi-Home-app QR login session (region picks the
+	// locale; "" defaults to cn). Returns the QR image URL for the frontend
+	// and a server-side session id — the polling target itself never leaves
+	// the server, since it alone can mint the passToken once the scan lands.
+	StartQRLogin(ctx context.Context, region string) (*QRLoginStart, error)
+
+	// PollQRLogin reports one long-poll round: status waiting / expired /
+	// success. Result is set only on success.
+	PollQRLogin(ctx context.Context, sessionID string) (*QRLoginPoll, error)
+}
+
+// QRLoginStart is a freshly opened QR login session.
+type QRLoginStart struct {
+	SessionID string `json:"session_id"`
+	QR        string `json:"qr"`
+	ExpiresIn int    `json:"expires_in"`
+}
+
+// QR login poll statuses (mirrors xiaomi.QRStatus*).
+const (
+	QRStatusWaiting = "waiting"
+	QRStatusExpired = "expired"
+	QRStatusSuccess = "success"
+)
+
+// QRLoginPoll is one poll round. Result is set only on success.
+type QRLoginPoll struct {
+	Status string           `json:"status"`
+	Result *CloudAuthResult `json:"-"`
 }
