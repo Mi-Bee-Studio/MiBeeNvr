@@ -189,8 +189,10 @@ func TestBuildCommand_VAAPI_LowPowerEntrypoint(t *testing.T) {
 	caps.H265Pipeline = PipelineHWAccel
 
 	t.Run("h264 output gets -low_power 1", func(t *testing.T) {
-		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
-			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		opts := TranscodeOptions{
+			InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30,
+		}
 		args, err := BuildFFmpegCommand(opts, caps)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -220,8 +222,10 @@ func TestBuildCommand_VAAPI_BitDepthNormalization(t *testing.T) {
 	// Main10. Full-hardware H.265→H.264 must convert on the GPU
 	// (scale_vaapi=format=nv12); H.265→H.265 needs no conversion.
 	t.Run("hwaccel h265 to h264 normalizes via scale_vaapi", func(t *testing.T) {
-		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
-			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		opts := TranscodeOptions{
+			InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30,
+		}
 		args, err := BuildFFmpegCommand(opts, vaapiFullHWCaps())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -236,8 +240,10 @@ func TestBuildCommand_VAAPI_BitDepthNormalization(t *testing.T) {
 		argsNotContain(t, args, "-vf")
 	})
 	t.Run("hwupload h265 to h264 converts via format=nv12", func(t *testing.T) {
-		opts := TranscodeOptions{InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
-			InputCodec: "h265", OutputCodec: "h264", Framerate: 30}
+		opts := TranscodeOptions{
+			InputPath: "/tmp/in.mp4", OutputPath: "/tmp/out.mp4",
+			InputCodec: "h265", OutputCodec: "h264", Framerate: 30,
+		}
 		args, err := BuildFFmpegCommand(opts, vaapiCaps())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
