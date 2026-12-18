@@ -13,6 +13,11 @@ export interface HardwareCapabilities {
   h265_encoder: string;
   h264_encoder_type: string;
   h265_encoder_type: string;
+  h264_pipeline?: string; // '' | 'hwupload' | 'hwaccel' (VAAPI only)
+  h265_pipeline?: string;
+  h264_low_power?: boolean;
+  h265_low_power?: boolean;
+  notes?: string[]; // probe decisions (smoke results, fallbacks)
   devices: string[];
   max_concurrent_streams: number;
   estimated_fps: number;
@@ -22,6 +27,8 @@ export interface HardwareCapabilities {
 export interface TranscodingSettings {
   enabled?: boolean;
   max_workers?: number;
+  force_software?: boolean; // advanced: ignore the probe, always software encoders (#85 P2)
+  extra_args?: string[]; // advanced: appended verbatim to every transcode command (one per entry)
 }
 
 export interface SelfCheckResult {
@@ -33,6 +40,11 @@ export interface SelfCheckResult {
   estimated_fps: number;
   total_cores: number;
   total_memory_mb: number;
+  h264_pipeline: string; // '' | 'hwupload' (software decode + HW encode) | 'hwaccel' (full HW)
+  h265_pipeline: string;
+  h264_low_power: boolean; // VAAPI low-power entrypoint (VDENC) selected by probe
+  h265_low_power: boolean;
+  notes: string[]; // probe decisions worth surfacing (smoke results, fallbacks)
   h264_encoder_type: string;
   h265_encoder_type: string;
   devices: string[];
@@ -58,6 +70,7 @@ export interface TranscodeTask {
   status: string;
   progress: number;
   error: string;
+  command?: string; // exact FFmpeg command line, persisted when the task starts (#1399)
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
@@ -76,6 +89,12 @@ export interface ManagerStatus {
 
 export async function getTranscodingCheck(): Promise<SelfCheckResult> {
   return apiRequest<SelfCheckResult>('/transcoding/check');
+}
+
+// Re-run the hardware capability probe and hot-swap the fresh result into
+// the running queue (#85 Phase 2 — no restart needed).
+export async function reprobeTranscoding(): Promise<SelfCheckResult> {
+  return apiRequest<SelfCheckResult>('/transcoding/reprobe', { method: 'POST' });
 }
 
 // --- FFmpeg management ---
