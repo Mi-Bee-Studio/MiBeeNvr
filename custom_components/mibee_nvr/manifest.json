@@ -10,5 +10,6 @@
   "issue_tracker": "https://github.com/Mi-Bee-Studio/MiBeeNvr/issues",
   "loggers": ["mibee_nvr"],
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.17.0",
+  "zeroconf": ["_mibee-nvr._tcp.local."]
 }

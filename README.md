@@ -82,6 +82,16 @@ cd MiBeeNvr && make build
 
 For detailed setup, see [Getting Started](docs/en/getting-started.md).
 
+## Home Assistant
+
+A bundled custom integration turns the NVR into native HA entities — install it straight from HACS:
+
+1. **HACS → ⋮ → Custom repositories** → add `Mi-Bee-Studio/MiBeeNvr` (category: *Integration*) → download **MiBee NVR**. Once accepted into the HACS default repository list, it shows up in the HACS search directly.
+2. Restart Home Assistant.
+3. **Settings → Devices & Services → Add Integration → MiBee NVR** — enter the web UI address, port (`9090` by default) and your web login; RTSP port (`8554`) and polling interval are adjustable in the integration options. NVRs advertising `_mibee-nvr._tcp` over mDNS are discovered automatically — confirm the pre-filled address and log in.
+
+What you get per camera: a **camera entity** (H.264/H.265 via the built-in RTSP output; MJPEG/JPEG via passthrough), **connectivity** and **recording** binary sensors, and a **recording** switch. See [the integration guide](docs/en/home-assistant.md) for MQTT triggers, low-latency cards and more.
+
 ## Why MiBee NVR?
 
 - **Single Binary**: Zero dependencies, embedded Svelte 5 SPA, `CGO_ENABLED=0`

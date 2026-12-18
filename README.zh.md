@@ -82,6 +82,16 @@ cd MiBeeNvr && make build
 
 详细步骤见[快速上手](docs/zh/getting-started.md)。
 
+## Home Assistant
+
+仓库内置的自定义集成可以把 NVR 变成 HA 原生实体——直接经 HACS 安装：
+
+1. **HACS → ⋮ → 自定义仓库** → 添加 `Mi-Bee-Studio/MiBeeNvr`（类别：*集成*）→ 下载 **MiBee NVR**。待通过 HACS 默认仓库列表审核后，直接在 HACS 搜索即可。
+2. 重启 Home Assistant。
+3. **设置 → 设备与服务 → 添加集成 → MiBee NVR**——填 Web UI 地址、端口（默认 `9090`）与 Web 登录凭据；RTSP 端口（`8554`）与轮询间隔可在集成选项里调整。经 mDNS 广播 `_mibee-nvr._tcp` 的 NVR 会被自动发现——确认预填地址并登录即可。
+
+每台相机可获得：**摄像头实体**（H.264/H.265 走内置 RTSP 输出；MJPEG/JPEG 走直通）、**connectivity** 与 **recording** 两个二进制传感器、一个 **recording** 开关。MQTT 触发、低延迟卡片等见[集成指南](docs/zh/home-assistant.md)。
+
 ## 为什么选 MiBee NVR？
 
 - **单二进制**：零依赖、内嵌 Svelte 5 SPA、`CGO_ENABLED=0`
