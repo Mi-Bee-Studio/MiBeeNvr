@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (320 entries; +2 xiaomi QR login 2026-12-18, +1 reprobe 2026-12-19).
+// goldenRoutes returns the pinned route surface (321 entries; +2 xiaomi QR login 2026-12-18, +2 transcoding reprobe/diagnostics 2026-12-19).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -170,6 +170,7 @@ func goldenRoutes() []string {
 		"GET /api/timelapse/{id}",
 		"GET /api/transcoding/cameras",
 		"GET /api/transcoding/check",
+		"GET /api/transcoding/diagnostics",
 		"GET /api/transcoding/ffmpeg/status",
 		"GET /api/transcoding/recordings-without-transcode",
 		"GET /api/transcoding/status",

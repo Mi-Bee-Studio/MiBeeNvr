@@ -4,7 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/httpx"
@@ -709,4 +714,108 @@ func (s *server) handleTranscodingRecordingsWithoutTranscode(w http.ResponseWrit
 	writeJSON(w, http.StatusOK, map[string]any{
 		"count": len(recordings),
 	})
+}
+
+// handleTranscodingDiagnostics handles GET /api/transcoding/diagnostics.
+// One-click support bundle (#85 P3): everything needed to diagnose hardware
+// transcoding problems in a single JSON download — build info, ffmpeg build,
+// the probe result (pipeline/entrypoint/notes), the DRI device list, a
+// best-effort vainfo, and recent task history with exact commands and error
+// output. Admin-only (authed router). Nothing here contains credentials.
+func (s *server) handleTranscodingDiagnostics(w http.ResponseWriter, r *http.Request) {
+	report := map[string]any{
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
+		"go_version":   runtime.Version(),
+		"goos":         runtime.GOOS,
+		"goarch":       runtime.GOARCH,
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		vcs := map[string]string{}
+		for _, kv := range bi.Settings {
+			switch kv.Key {
+			case "vcs.revision":
+				vcs["revision"] = kv.Value
+			case "vcs.time":
+				vcs["time"] = kv.Value
+			case "vcs.modified":
+				vcs["modified"] = kv.Value
+			}
+		}
+		report["build"] = map[string]any{"go_version": bi.GoVersion, "vcs": vcs}
+	}
+
+	ffmpegPath := ""
+	if s.deps.Config != nil {
+		ffmpegPath = s.deps.Config.Transcoding.FFmpegPath
+		report["ffmpeg_path_configured"] = ffmpegPath != ""
+	}
+	if ffmpegPath == "" {
+		if p, err := exec.LookPath("ffmpeg"); err == nil {
+			ffmpegPath = p
+		}
+	}
+
+	if ffmpegPath != "" {
+		if v, err := runCapture(ffmpegPath, []string{"-version"}, 5*time.Second); err == nil {
+			report["ffmpeg_version"] = tailOf(v, 600)
+		} else {
+			report["ffmpeg_version_error"] = err.Error()
+		}
+		if hw, err := runCapture(ffmpegPath, []string{"-hide_banner", "-hwaccels"}, 5*time.Second); err == nil {
+			report["ffmpeg_hwaccels"] = tailOf(hw, 600)
+		}
+	}
+
+	caps := transcoding.ProbeHardwareCapabilities(ffmpegPath)
+	report["probe"] = s.transcodeCheckPayload(caps, "available")
+
+	// DRI render nodes (VAAPI's device gate; empty on Windows/non-Linux).
+	if matches, _ := filepath.Glob("/dev/dri/*"); len(matches) > 0 {
+		report["dri_devices"] = matches
+	}
+
+	// Best-effort vainfo — absent binary or driver just becomes a note.
+	if out, err := runCapture("vainfo", nil, 5*time.Second); err == nil {
+		report["vainfo"] = tailOf(out, 2000)
+	} else {
+		report["vainfo_error"] = err.Error()
+	}
+
+	if s.deps.DB != nil {
+		tasks, _, err := s.deps.DB.ListTranscodeTasks(r.Context(), storage.TranscodeTaskFilter{Limit: 20})
+		if err == nil {
+			sl := make([]map[string]any, 0, len(tasks))
+			for i := range tasks {
+				t := &tasks[i]
+				sl = append(sl, map[string]any{
+					"id": t.ID, "camera_id": t.CameraID, "status": t.Status,
+					"input_format": t.InputFormat, "output_format": t.OutputFormat,
+					"created_at": t.CreatedAt, "command": t.Command, "error": t.Error.String,
+				})
+			}
+			report["recent_tasks"] = sl
+		}
+	}
+
+	w.Header().Set("Content-Disposition", `attachment; filename="transcoding-diagnostics.json"`)
+	writeJSON(w, http.StatusOK, report)
+}
+
+// runCapture runs a short-lived diagnostic command and returns its combined
+// output ("" on any failure — the report fields explain the absence).
+func runCapture(name string, args []string, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// tailOf keeps the last maxRunes runes of a diagnostic capture.
+func tailOf(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return strings.TrimRight(s, " \n\r\t")
+	}
+	return string(r[len(r)-maxRunes:])
 }

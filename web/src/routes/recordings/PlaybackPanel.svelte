@@ -44,6 +44,7 @@
   import VideoPlaybackControls from '$lib/components/VideoPlaybackControls.svelte';
   import AviPlayback from '$lib/components/AviPlayback.svelte';
   import TimelineBar from '$lib/components/TimelineBar.svelte';
+  import H265FallbackPlayer from '$lib/components/recordings/H265FallbackPlayer.svelte';
 
   export type PlaybackMode = 'video' | 'timelapse' | 'avi' | 'mjpeg' | 'audio' | 'unsupported';
 
@@ -131,6 +132,8 @@
   // When true, the merged MP4 failed to load (network / missing / unsupported
   // codec) and we fall back to the JPEG frame viewer for timelapse/MJPEG.
   let useFrameFallback = $state(false);
+  // Decode fallback (回放兼容线): H.265 native playback failed → canvas decode path
+  let useDecodeFallback = $state(false);
 
   // --- Seamless next-segment chain (video double buffer) ---
   // armedNext/armedRecId describe what the standby element holds. Events from
@@ -834,6 +837,15 @@
     }
 
     if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      // 回放兼容线: try the WebCodecs/WASM decode fallback for H.265 before
+      // surfacing the error overlay (the transcode button stays as the last
+      // resort if the fallback itself cannot decode).
+      if (recording?.format === 'h265') {
+        useDecodeFallback = true;
+        videoError = null;
+        videoErrorMsg = '';
+        return;
+      }
       videoError = 'src_not_supported';
       videoErrorMsg = t('detail.videoFormatNotSupported');
     } else if (code === MediaError.MEDIA_ERR_NETWORK) {
@@ -1209,7 +1221,34 @@
         <Loader2 size={32} class="animate-spin th-text-secondary" />
       </div>
     {/if}
-    {#if videoUrl}
+    {#if videoUrl && useDecodeFallback}
+      <H265FallbackPlayer
+        url={videoUrl}
+        onended={() => handleVideoEnded(new Event('fallback-ended'))}
+        onerror={(m) => {
+          // Fallback could not decode either — surface the overlay + transcode.
+          console.warn('H.265 decode fallback failed', m);
+          useDecodeFallback = false;
+          videoError = 'src_not_supported';
+          videoErrorMsg = t('detail.videoFormatNotSupported');
+        }}
+      />
+      {#if videoError && !useDecodeFallback}
+        <VideoErrorOverlay
+          errorMsg={videoErrorMsg}
+          showTranscode={false}
+          transcoding={transcodeForPlayback}
+          transcodeError={transcodeForPlaybackError}
+          retryCount={videoRetryCount}
+          maxRetries={MAX_VIDEO_RETRIES}
+          repairRunning={repairRunning}
+          repairNote={repairNote}
+          ontranscode={startTranscodeForPlayback}
+          onretry={handleVideoRetry}
+          onrepair={tryRepairRecording}
+        />
+      {/if}
+    {:else if videoUrl}
       <!-- Double-buffered video stack (#321): both elements share one grid cell;
            the standby (invisible, preload=auto) buffers the next segment and
            flips into view on adoption — no element recreation, no black flash.

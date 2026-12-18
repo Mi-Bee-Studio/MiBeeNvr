@@ -59,4 +59,5 @@ func Register(r chi.Router, deps Deps) {
 	r.Post("/api/transcoding/backfill", s.handleTranscodingBackfill)
 	r.Get("/api/transcoding/cameras", s.handleTranscodingCameraConfigs)
 	r.Get("/api/transcoding/recordings-without-transcode", s.handleTranscodingRecordingsWithoutTranscode)
+	r.Get("/api/transcoding/diagnostics", s.handleTranscodingDiagnostics)
 }
