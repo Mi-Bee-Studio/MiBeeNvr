@@ -106,6 +106,57 @@ curl -u username:password \
 }
 ```
 
+## Start Xiaomi QR Login
+
+**Endpoint:** `POST /api/xiaomi/qr/start`
+
+Opens a Xiaomi QR login session (scan with the Mi Home app — no password
+typed anywhere). The returned `qr` is an image URL on Xiaomi's side; show it
+to the user as-is. `session_id` is for polling. The long-polling target is
+kept server-side only — it alone can mint the passToken once the scan is
+confirmed, so it is never sent to the frontend.
+
+**Request body (optional):**
+```json
+{
+  "region": "cn"
+}
+```
+
+**Response:**
+```json
+{
+  "session_id": "r4nd0ms3ss10n",
+  "qr": "https://account.xiaomi.com/.../qr?...",
+  "expires_in": 300
+}
+```
+
+## Poll Xiaomi QR Login
+
+**Endpoint:** `GET /api/xiaomi/qr/poll?session_id=...`
+
+One long-poll round for the scan result (the server holds the request for up
+to ~12s; the frontend timeout must exceed that). `waiting` — not confirmed
+yet, poll again; `expired` — start a new session; on confirmation the
+response is `status: "ok"` and the credentials are persisted (same as the
+password flow).
+
+**Response (waiting):**
+```json
+{ "status": "waiting" }
+```
+
+**Response (expired):**
+```json
+{ "status": "expired" }
+```
+
+**Response (success):**
+```json
+{ "status": "ok", "user_id": "1234567890" }
+```
+
 ## List Xiaomi Devices
 
 **Endpoint:** `GET /api/xiaomi/devices`

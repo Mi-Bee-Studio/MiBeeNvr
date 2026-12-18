@@ -122,7 +122,7 @@ cameras:
 
 3. **Xiaomi Discovery**: Expand the "Xiaomi Device Discovery" section
 
-4. **Authenticate**: Enter your Xiaomi account credentials and click "Sign In"
+4. **Authenticate**: Two options — "Sign in with password" (account credentials) or "Scan QR code" (show the QR and confirm in the Mi Home app: Profile → Scan; no password typed)
 
 5. **Select Devices**: Browse the discovered devices and select cameras you want to add
 
@@ -139,7 +139,7 @@ cameras:
 Use the API to get authentication credentials programmatically:
 
 ```bash
-# Authenticate with Xiaomi cloud
+# Authenticate with Xiaomi cloud (password flow)
 curl -X POST http://localhost:9090/api/xiaomi/auth \
   -H "Content-Type: application/json" \
   -d '{"username": "your-email@example.com", "password": "your-password"}'

@@ -120,7 +120,7 @@ cameras:
 
 3. **小米设备发现**：展开"小米设备发现"部分
 
-4. **身份验证**：输入小米账户凭据，点击"登录"
+4. **身份验证**：两种方式任选——「密码登录」输入小米账户凭据；「扫码登录」显示二维码后用米家 App（我的 → 扫一扫）扫码确认，无需输入密码
 
 5. **选择设备**：浏览已发现的设备，选择要添加的摄像头
 
@@ -137,7 +137,7 @@ cameras:
 使用 API 以编程方式获取身份验证凭据：
 
 ```bash
-# 小米云身份验证
+# 小米云身份验证（密码流）
 curl -X POST http://localhost:9090/api/xiaomi/auth \
   -H "Content-Type: application/json" \
   -d '{"username": "your-email@example.com", "password": "your-password"}'

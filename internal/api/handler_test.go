@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/camerasapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -2976,6 +2977,14 @@ func (noopCloudProxy) ListDevices(_ context.Context) ([]CloudDeviceInfo, error) 
 	return nil, fmt.Errorf("not implemented")
 }
 
+func (noopCloudProxy) StartQRLogin(_ context.Context, _ string) (*camerasapi.QRLoginStart, error) {
+	return &camerasapi.QRLoginStart{SessionID: "qr-sess", QR: "https://account.example/qr.png", ExpiresIn: 300}, nil
+}
+
+func (noopCloudProxy) PollQRLogin(_ context.Context, _ string) (*camerasapi.QRLoginPoll, error) {
+	return &camerasapi.QRLoginPoll{Status: camerasapi.QRStatusWaiting}, nil
+}
+
 func (noopCloudProxy) CheckVendor(_ context.Context, _ string) (string, error) {
 	return "", fmt.Errorf("not implemented")
 }
@@ -3005,6 +3014,14 @@ func (stubCloudProxy) SubmitVerify(_ context.Context, _, _ string) (*CloudAuthRe
 
 func (stubCloudProxy) ListDevices(_ context.Context) ([]CloudDeviceInfo, error) {
 	return nil, fmt.Errorf("not implemented")
+}
+
+func (stubCloudProxy) StartQRLogin(_ context.Context, _ string) (*QRLoginStart, error) {
+	return &QRLoginStart{SessionID: "qr-sess", QR: "https://account.example/qr.png", ExpiresIn: 300}, nil
+}
+
+func (stubCloudProxy) PollQRLogin(_ context.Context, _ string) (*QRLoginPoll, error) {
+	return &QRLoginPoll{Status: camerasapi.QRStatusWaiting}, nil
 }
 
 func (s stubCloudProxy) CheckVendor(_ context.Context, _ string) (string, error) {

@@ -7,11 +7,14 @@
     xiaomiDevices,
     xiaomiCaptcha,
     xiaomiVerify,
+    xiaomiQRStart,
+    xiaomiQRPoll,
     createCamera,
     xiaomiSync,
     checkVendor
   } from '$lib/api';
   import type { DiscoveredDevice, XiaomiDevice, XiaomiAuthResponse, Camera } from '$lib/api';
+  import { onDestroy } from 'svelte';
   import { RefreshCw, WifiOff, Clock, AlertTriangle, Search } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
@@ -59,6 +62,62 @@
   let xiaomiVerifyTicket = $state('');
   let xiaomiVerifyTarget = $state('');
   let xiaomiVerifyType = $state<'phone' | 'email' | ''>('');
+  // QR-code login (#82): scan with the Mi Home app — no password typed here.
+  let xiaomiLoginMode = $state<'password' | 'qr'>('password');
+  let xiaomiQRUrl = $state('');
+  let xiaomiQRSessionId = $state('');
+  let xiaomiQRState = $state<'idle' | 'waiting' | 'expired'>('idle');
+
+  onDestroy(() => {
+    // Drop the session id so a still-running poll loop stops on its next check.
+    xiaomiQRSessionId = '';
+  });
+
+  async function handleXiaomiQRStart() {
+    xiaomiError = '';
+    xiaomiLoading = true;
+    try {
+      const res = await xiaomiQRStart();
+      xiaomiQRSessionId = res.session_id;
+      xiaomiQRUrl = res.qr;
+      xiaomiQRState = 'waiting';
+      void pollXiaomiQR(res.session_id);
+    } catch (e: any) {
+      xiaomiError = friendlyError(e, 'xiaomi.authFailed');
+    } finally {
+      xiaomiLoading = false;
+    }
+  }
+
+  async function pollXiaomiQR(sessionId: string) {
+    while (sessionId === xiaomiQRSessionId && xiaomiQRState === 'waiting') {
+      try {
+        const res = await xiaomiQRPoll(sessionId);
+        if (sessionId !== xiaomiQRSessionId) return; // refreshed or dismissed meanwhile
+        if (res.status === 'success') {
+          xiaomiQRState = 'idle';
+          xiaomiLoggedIn = true;
+          const devRes = await xiaomiDevices();
+          xiaomiDeviceList = devRes.devices;
+          return;
+        }
+        if (res.status === 'expired') {
+          xiaomiQRState = 'expired';
+          return;
+        }
+      } catch {
+        // Transient network error — pause briefly and keep waiting while the
+        // session is still the active one.
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  function handleXiaomiQRReset() {
+    xiaomiQRSessionId = '';
+    xiaomiQRUrl = '';
+    xiaomiQRState = 'idle';
+  }
   let syncing = $state(false);
 
   // TUTK vendor check dialog
@@ -247,6 +306,7 @@
 
   // Xiaomi handlers
   async function handleXiaomiLogin() {
+    handleXiaomiQRReset();
     xiaomiLoading = true;
     xiaomiError = '';
     xiaomiCaptchaImage = '';
@@ -646,29 +706,73 @@
       </div>
 
       {#if !xiaomiLoggedIn}
-        <!-- Login form -->
-        <form onsubmit={(e) => { e.preventDefault(); handleXiaomiLogin(); }} class="space-y-3">
-          <p class="text-sm th-text-secondary">{t('xiaomi.signInHint')}</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="input-label text-xs" for="xiaomi-account">{t('xiaomi.account')}</label>
-              <input type="text" class="input py-1 text-sm" bind:value={xiaomiUsername} placeholder={t('xiaomi.accountPlaceholder')} required />
-            </div>
-            <div>
-              <label class="input-label text-xs" for="xiaomi-password">{t('xiaomi.password')}</label>
-              <input type="password" class="input py-1 text-sm" bind:value={xiaomiPassword} placeholder="******" required />
-            </div>
-          </div>
-          {#if xiaomiError}
-            <p class="th-color-danger text-sm">{xiaomiError}</p>
-          {/if}
-          <button type="submit" class="btn btn-primary btn-sm" disabled={xiaomiLoading}>
-            {#if xiaomiLoading}
-              <span class="spinner mr-1"></span>
+        <!-- Login mode: password or Mi Home QR scan (#82) -->
+        <div class="flex gap-2 mb-3">
+          <button
+            type="button"
+            class="btn btn-sm {xiaomiLoginMode === 'password' ? 'btn-primary' : 'btn-ghost'}"
+            onclick={() => { xiaomiLoginMode = 'password'; handleXiaomiQRReset(); }}
+          >{t('xiaomi.loginPassword')}</button>
+          <button
+            type="button"
+            class="btn btn-sm {xiaomiLoginMode === 'qr' ? 'btn-primary' : 'btn-ghost'}"
+            onclick={() => { xiaomiLoginMode = 'qr'; }}
+          >{t('xiaomi.loginQR')}</button>
+        </div>
+
+        {#if xiaomiLoginMode === 'qr'}
+          <!-- QR scan login -->
+          <div class="space-y-3">
+            {#if xiaomiQRState === 'idle'}
+              <p class="text-sm th-text-secondary">{t('xiaomi.qrHint')}</p>
+              {#if xiaomiError}
+                <p class="th-color-danger text-sm">{xiaomiError}</p>
+              {/if}
+              <button type="button" class="btn btn-primary btn-sm" disabled={xiaomiLoading} onclick={handleXiaomiQRStart}>
+                {#if xiaomiLoading}
+                  <span class="spinner mr-1"></span>
+                {/if}
+                {t('xiaomi.qrShow')}
+              </button>
+            {:else if xiaomiQRState === 'waiting'}
+              <div class="flex flex-col items-center gap-3 py-2">
+                <img src={xiaomiQRUrl} alt={t('xiaomi.qrHint')} class="w-44 h-44 rounded-md border th-border bg-white" />
+                <p class="text-sm th-text-secondary flex items-center gap-2">
+                  <span class="spinner"></span>{t('xiaomi.qrWaiting')}
+                </p>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={handleXiaomiQRReset}>{t('xiaomi.qrCancel')}</button>
+              </div>
+            {:else}
+              <!-- expired -->
+              <p class="text-sm th-text-secondary">{t('xiaomi.qrExpired')}</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick={handleXiaomiQRStart}>{t('xiaomi.qrRefresh')}</button>
             {/if}
-            {xiaomiLoading ? t('xiaomi.signingIn') : t('xiaomi.signIn')}
-          </button>
-        </form>
+          </div>
+        {:else}
+          <!-- Login form -->
+          <form onsubmit={(e) => { e.preventDefault(); handleXiaomiLogin(); }} class="space-y-3">
+            <p class="text-sm th-text-secondary">{t('xiaomi.signInHint')}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="input-label text-xs" for="xiaomi-account">{t('xiaomi.account')}</label>
+                <input type="text" class="input py-1 text-sm" bind:value={xiaomiUsername} placeholder={t('xiaomi.accountPlaceholder')} required />
+              </div>
+              <div>
+                <label class="input-label text-xs" for="xiaomi-password">{t('xiaomi.password')}</label>
+                <input type="password" class="input py-1 text-sm" bind:value={xiaomiPassword} placeholder="******" required />
+              </div>
+            </div>
+            {#if xiaomiError}
+              <p class="th-color-danger text-sm">{xiaomiError}</p>
+            {/if}
+            <button type="submit" class="btn btn-primary btn-sm" disabled={xiaomiLoading}>
+              {#if xiaomiLoading}
+                <span class="spinner mr-1"></span>
+              {/if}
+              {xiaomiLoading ? t('xiaomi.signingIn') : t('xiaomi.signIn')}
+            </button>
+          </form>
+        {/if}
 
         <!-- Captcha form -->
         {#if xiaomiCaptchaImage}
