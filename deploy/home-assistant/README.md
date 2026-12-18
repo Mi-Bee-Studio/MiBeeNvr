@@ -25,8 +25,11 @@ configured camera — no YAML required.
 
 ## Installation
 
-Manual copy — the integration lives in a subdirectory of the NVR repository,
-so HACS cannot install it directly from there:
+**HACS (recommended)**: *HACS → ⋮ → Custom repositories* → add
+`Mi-Bee-Studio/MiBeeNvr` (category: *Integration*) → download **MiBee NVR** —
+HACS installs the flat-root `mibee_nvr.zip` asset from the releases.
+
+Manual copy (~1 minute) also works:
 
 ```bash
 git clone https://github.com/Mi-Bee-Studio/MiBeeNvr.git /tmp/mibee-nvr
@@ -35,8 +38,8 @@ cp -r /tmp/mibee-nvr/custom_components/mibee_nvr \
       <HA-config-dir>/custom_components/
 ```
 
-Restart Home Assistant afterwards. To update, `git pull` in the clone and copy
-again.
+Restart Home Assistant afterwards. To update with the manual method, `git pull`
+in the clone and copy again; with HACS, use its update button.
 
 ## Setup
 
