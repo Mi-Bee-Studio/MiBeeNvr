@@ -25,6 +25,11 @@ services:
     volumes:
       # Persist recordings / DB / config / models in fnOS app data dir.
       - "${TRIM_PKGVAR}/data:/data"
+      # Share the host zone with the container: recording folder names /
+      # filenames are bucketed in process-local time (default timezone=Local),
+      # and an UTC container names them 8h off Asia/Shanghai. cmd/main also
+      # injects TZ=<host zone> from /etc/timezone (image ships tzdata).
+      - /etc/localtime:/etc/localtime:ro
     environment:
       NVR_DATA_DIR: /data
       # Port from the install wizard (ui/config opens the iframe on the same
