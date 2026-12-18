@@ -39,6 +39,14 @@ ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认
 `join-groups: ["docker"]` 获得 Docker socket 访问权限；长期对外服务是容器内的
 UID 1000，不以 root 运行。`config/resource` 为 `{}`（无 docker-project）。
 
+## 时区
+
+`cmd/main` 启动容器时自动跟随 fnOS 宿主机系统时区：读取 `/etc/timezone`（或
+`timedatectl`）传给容器 `-e TZ`，并把宿主机 `/etc/localtime` 只读挂载进容器
+（镜像自带 tzdata）。录像目录名/文件名按容器本地时区命名，因此默认配置下
+开箱即为 NAS 本地时间；在应用设置里显式选择时区并重启后，盘上命名同样跟随
+所选时区（历史目录名不会自动改名）。
+
 ## 架构说明（x86）
 
 `cmd/main` 把 `TRIM_SYS_ARCH` 映射到镜像架构：`x86`（fnOS 对 x86_64 的称呼，与
