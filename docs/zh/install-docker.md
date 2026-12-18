@@ -117,6 +117,20 @@ docker compose logs -f mibee-nvr
 curl http://localhost:9090/api/v1/system/status
 ```
 
+## 钉版 ffmpeg 变体镜像（进阶）
+
+默认镜像自带发行版（apk，随 Alpine 浮动）的 ffmpeg/ffprobe。如果你想要一个**固定不变、经我们验证**的 ffmpeg（例如排查硬件转码问题、或锁定行为做对比），选择 `-ffmpeg` 变体标签：
+
+```bash
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:<版本号>-ffmpeg
+# 例如 ghcr.io/mi-bee-studio/mibee-nvr:0.17.0-ffmpeg
+```
+
+- 变体镜像与标准镜像**二进制完全相同**，仅 ffmpeg/ffprobe 被 shadow 到 `/opt/ffmpeg-bin`（checksum 钉死的静态构建，amd64/arm64）；
+- NVR 通过 PATH 优先解析到钉版 ffmpeg，无需额外配置；
+- 容器内验证：`docker exec <容器> ffmpeg -version` 应显示静态构建版本号；
+- 标准镜像与 ACR/DOCKERHUB 镜像不受影响。恢复默认 = 换回标准标签。
+
 ## 更新版本
 
 ```bash

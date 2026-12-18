@@ -1,0 +1,124 @@
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: Build frontend SPA (native, no QEMU) ----
+FROM --platform=$BUILDPLATFORM node:24-slim AS frontend
+
+WORKDIR /build/web
+
+# Optional npm registry mirror (e.g. https://registry.npmmirror.com for mainland
+# China builds). Not set by default — CI uses the public registry.
+ARG NPM_REGISTRY
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi
+
+# Install dependencies first (layer cache)
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+
+# Copy frontend source and build
+COPY web/ ./
+RUN npm run build
+
+# ---- Stage 2: Build Go binary (cross-compile, no QEMU) ----
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
+
+WORKDIR /build
+
+ARG TARGETARCH
+ARG TARGETVARIANT
+# Optional Go module proxy (e.g. https://goproxy.cn,direct for mainland China
+# builds where proxy.golang.org is blocked). Not set by default — CI uses the
+# Go default proxy.
+ARG GOPROXY
+RUN if [ -n "$GOPROXY" ]; then go env -w GOPROXY="$GOPROXY"; fi
+
+# Cache go module downloads
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+# Copy Go source
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+
+# Copy built frontend into the embed directory
+COPY --from=frontend /build/web/dist ./internal/ui/static/
+
+# Cross-compile for the target architecture.
+# BuildKit sets TARGETARCH/TARGETVARIANT; we map them to GOARCH/GOARM.
+# This stage runs ONCE on the native runner — no QEMU emulation for compilation.
+ENV CGO_ENABLED=0
+ARG VERSION=dev
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    set -e && \
+    if [ "$TARGETARCH" = "arm" ]; then \
+      export GOARCH=arm GOARM=${TARGETVARIANT#v}; \
+    else \
+      export GOARCH=$TARGETARCH; \
+    fi && \
+    go build -trimpath -ldflags="-s -w -X main.appVersion=${VERSION}" -o /mibee-nvr ./cmd/mibee-nvr/
+
+# ---- Stage 2b: Pre-download the ONNX AI model ----
+# Docker users get a working AI detection model baked into the image — no
+# runtime `download-model` needed, no dependence on the host's network quality.
+# The build environment (GitHub Actions runner) has a stable connection, and
+# curl's `--retry-all-errors` + `--fail` handle the GitHub release CDN's
+# intermittent mid-transfer truncation (issue #109). A truncated/failed download
+# FAILS THE BUILD here (explicit failure > a silently corrupt model on disk).
+# The model is architecture-independent (a protobuf blob), so a single download
+# serves amd64/arm64/armv7.
+# Build-time only (never ships in the image — only the downloaded model is
+# COPYed out), so its CVE surface doesn't matter to users; still keep the
+# branch supported so the build tooling itself gets fixes.
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS model
+RUN apk add --no-cache curl
+ARG YOLO_MODEL_URL=https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.onnx
+RUN mkdir -p /opt/mibee-nvr/models && \
+    curl --fail --location --show-error \
+         --retry 10 --retry-all-errors --retry-delay 2 \
+         --connect-timeout 30 --max-time 600 \
+         -o /opt/mibee-nvr/models/yolo11n.onnx \
+         "$YOLO_MODEL_URL" && \
+    # Reject a truncated download (matches the Go CLI's minModelSize gate).
+    test "$(stat -c%s /opt/mibee-nvr/models/yolo11n.onnx)" -ge 5242880 || \
+    { echo "ERROR: downloaded model is < 5MB (truncated)"; exit 1; }
+
+# ---- Stage 2c: Checksum-pinned static ffmpeg (the variant's raison d'être) ----
+# Identical NVR binary; only ffmpeg/ffprobe differ from the standard image:
+# the distro (apk, floating) pair is SHADOWED by a checksum-pinned static
+# build at /opt/ffmpeg-bin, which PATH order makes the one the NVR probe picks
+# up. For advanced users who want a known-good, unchanging ffmpeg.
+#
+# Re-pinning: download fresh
+#   https://johnvansickle.com/ffmpeg/builds/ffmpeg-git-{amd64,arm64}-static.tar.xz
+# verify by hand, update the two SHA256 lines, re-release. The build FAILS
+# LOUDLY on checksum mismatch — upstream refreshing the floating URL cannot
+# silently change image contents.
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS pinned-ffmpeg
+
+ARG TARGETARCH
+RUN apk add --no-cache curl xz
+RUN set -e;   case "$TARGETARCH" in     amd64) sha=af2c62a95255b2f97f9092a5e86c6356119dba8d7c7e2ee0fe55672dbd71f68f ;;     arm64) sha=e8641bea818fcbb9ced155a0f194cd2ea3738c08736b4f38abff1591948e348e ;;     *) echo "pinned-ffmpeg variant supports amd64/arm64 only (got $TARGETARCH)" >&2; exit 1 ;;   esac;   curl -fsSL --retry 3 "https://johnvansickle.com/ffmpeg/builds/ffmpeg-git-${TARGETARCH}-static.tar.xz" -o /tmp/f.tar.xz;   echo "$sha  /tmp/f.tar.xz" | sha256sum -c -;   mkdir -p /tmp/f && tar xJf /tmp/f.tar.xz -C /tmp/f --strip-components=1;   mkdir -p /opt/ffmpeg-bin;   install -m 0755 /tmp/f/ffmpeg /opt/ffmpeg-bin/ffmpeg;   install -m 0755 /tmp/f/ffprobe /opt/ffmpeg-bin/ffprobe;   rm -rf /tmp/f /tmp/f.tar.xz
+
+# ---- Stage 3: Runtime image (pinned-ffmpeg variant) ----
+# Same base as the standard image; PATH order shadows distro ffmpeg/ffprobe.
+FROM ghcr.io/mi-bee-studio/mibeenvr-base:v1
+
+ENV NVR_DATA_DIR=/data
+ENV NVR_UID=1000
+ENV NVR_GID=1000
+ENV NVR_DEPLOYMENT=docker
+ENV PATH="/opt/ffmpeg-bin:${PATH}"
+
+VOLUME ["/data"]
+
+COPY --from=backend /mibee-nvr /usr/local/bin/mibee-nvr
+COPY --from=model /opt/mibee-nvr/models/yolo11n.onnx /opt/mibee-nvr/models/yolo11n.onnx
+COPY --from=pinned-ffmpeg /opt/ffmpeg-bin /opt/ffmpeg-bin
+COPY --chmod=0755 deploy/docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+EXPOSE 9090
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["mibee-nvr", "health"]
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["-config", "/data/mibee-nvr.yaml"]

@@ -117,6 +117,20 @@ docker compose logs -f mibee-nvr
 curl http://localhost:9090/api/v1/system/status
 ```
 
+## Pinned-ffmpeg Variant Image (Advanced)
+
+The default image ships the distro (apk, Alpine-floating) ffmpeg/ffprobe. If you want a **fixed, verified** ffmpeg — e.g. to debug hardware transcoding or to lock behavior for comparisons — use the `-ffmpeg` variant tag:
+
+```bash
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:<version>-ffmpeg
+# e.g. ghcr.io/mi-bee-studio/mibee-nvr:0.17.0-ffmpeg
+```
+
+- The variant image's NVR binary is **identical**; only ffmpeg/ffprobe are shadowed to `/opt/ffmpeg-bin` (a checksum-pinned static build, amd64/arm64);
+- The NVR resolves ffmpeg via PATH first, so the pinned build is picked up with zero configuration;
+- Verify inside the container: `docker exec <container> ffmpeg -version` should show the static build version;
+- Standard tags and the ACR/DockerHub mirrors are unaffected. Switch back by pulling the standard tag again.
+
 ## Updating
 
 ```bash

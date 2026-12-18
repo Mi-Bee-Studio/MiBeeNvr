@@ -931,3 +931,26 @@ func TestTranscodingSettingsPut_ExtraArgs(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 	require.Equal(t, []string{"-c:v", "h264_qsv"}, h.config.Transcoding.ExtraArgs, "rejected PUT must leave config unchanged")
 }
+
+// Diagnostics bundle (#85 P3): admin route returns the aggregate report with
+// probe payload + recent tasks; the download header is set.
+func TestTranscodingDiagnostics(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+	mock := &mockTranscodeManager{
+		status: transcoding.ManagerStatus{Enabled: true},
+		queue:  &mockTranscodeQueue{db: db},
+	}
+	h.transcodeMgr = mock
+
+	rr := doTranscodeRequest(t, h, http.MethodGet, "/api/transcoding/diagnostics")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Header().Get("Content-Disposition"), "transcoding-diagnostics.json")
+
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.Contains(t, resp, "probe")
+	require.Contains(t, resp, "recent_tasks")
+	require.Contains(t, resp, "go_version")
+}
