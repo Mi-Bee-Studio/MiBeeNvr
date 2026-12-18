@@ -502,3 +502,24 @@ func (d *DB) ensureCamerasConfigJSONColumn(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ensureTranscodingTaskCommandColumn adds transcoding_tasks.command (issue
+// #1399): the exact FFmpeg command line a task ran, persisted when the queue
+// starts it so failures can be diagnosed from the task record alone (the
+// error column carries the stderr tail; together they replace hand-gathered
+// diagnostics). Idempotent pragma check like the other ensure* helpers.
+func (d *DB) ensureTranscodingTaskCommandColumn(ctx context.Context) error {
+	var colExists int
+	if err := d.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('transcoding_tasks') WHERE name='command'`,
+	).Scan(&colExists); err != nil {
+		return fmt.Errorf("check transcoding_tasks.command column: %w", err)
+	}
+	if colExists == 0 {
+		if _, err := d.db.ExecContext(ctx,
+			`ALTER TABLE transcoding_tasks ADD COLUMN command TEXT DEFAULT ''`); err != nil {
+			return fmt.Errorf("add transcoding_tasks.command column: %w", err)
+		}
+	}
+	return nil
+}

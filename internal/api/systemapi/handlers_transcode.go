@@ -89,6 +89,15 @@ func (s *server) handleTranscodingCheck(w http.ResponseWriter, r *http.Request) 
 		"max_encode_width":  caps.MaxEncodeWidth,
 		"max_encode_height": caps.MaxEncodeHeight,
 		"devices":           caps.Devices,
+		// Probe-validated pipeline detail (#1399): the settings card shows the
+		// selected combination instead of a bare green check, and `notes`
+		// explains any fallback (e.g. "VAAPI listed but both entrypoints
+		// failed a real encode test — falling back").
+		"h264_pipeline":  string(caps.H264Pipeline),
+		"h265_pipeline":  string(caps.H265Pipeline),
+		"h264_low_power": caps.H264LowPower,
+		"h265_low_power": caps.H265LowPower,
+		"notes":          caps.Notes,
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -339,17 +348,14 @@ func (s *server) handleTranscodingTaskCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Disabled-by-config is a user condition: answer it first (400, naming
-	// the setting). A nil manager while config says enabled is the only case
-	// that is a service-side anomaly worth a 503.
-	if s.deps.Config != nil {
-		camConfig := s.deps.Config.ResolveTranscodingConfig(body.CameraID)
-		if !camConfig.Enabled {
-			WriteError(w, http.StatusBadRequest, "transcoding is not enabled for camera "+body.CameraID+
-				" — enable it in Settings → Transcoding, or per-camera in the camera's edit form, then retry")
-			return
-		}
-	}
+	// Manual creation is an explicit user action ("transcode this recording
+	// so I can watch it") and is NOT gated on the camera's auto-transcode
+	// config (#1399 UX decision): the per-camera enabled flag governs which
+	// NEW recordings get transcoded automatically, and a resource-preference
+	// must not veto a one-off playback request. The global switch still gates
+	// — no queue means no tasks at all (503). The bulk backfill endpoint
+	// KEEPS its per-camera gate: retroactively transcoding every recording
+	// IS the auto-transcode policy applied to history.
 	tm := s.transcodeMgr()
 	if tm == nil || tm.Queue() == nil {
 		WriteError(w, http.StatusServiceUnavailable, "transcoding is not enabled")

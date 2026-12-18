@@ -33,6 +33,7 @@ func resetProbe() {
 	cachedEncoderStderr = ""
 	cachedDecoderList = nil
 	cachedDecoderStderr = ""
+	cleanupVaapiSamples()
 }
 
 // ResetProbe clears the cached probe result (for testing).
@@ -83,6 +84,7 @@ func probeHardware(ffmpegPath string) *HardwareCapabilities {
 			caps = probeEncoders(ffmpegPath, caps)
 			caps = probeDecoders(ffmpegPath, caps)
 			setResolutionLimits(caps)
+			cleanupVaapiSamples()
 		}
 	}
 
@@ -185,23 +187,66 @@ func probeEncoders(ffmpegPath string, caps *HardwareCapabilities) *HardwareCapab
 
 	// Probe H.264 — pick first working encoder
 	for _, enc := range h264Candidates {
-		if testEncoder(ffmpegPath, enc.name) {
-			caps.H264Encoder = enc.name
-			caps.H264EncoderType = enc.encType
-			break
+		if !testEncoder(ffmpegPath, enc.name) {
+			continue
 		}
+		var sel vaapiSelection
+		if enc.encType == EncoderVAAPI {
+			// Existence checks passed but the entrypoint/pipeline may still be
+			// unusable (e.g. Jasper Lake regular-enc only) — require a real
+			// encode to pass (#1399: the old existence-only probe reported a
+			// false "hardware check passed" while every task failed).
+			s, ok := probeVaapiEncoder(ffmpegPath, enc.name)
+			if !ok {
+				caps.addNote("%s listed with a DRI node but both entrypoints failed a real encode test — falling back", enc.name)
+				continue
+			}
+			sel = s
+			caps.RenderNode = vaapiRenderNodePath()
+		}
+		caps.H264Encoder = enc.name
+		caps.H264EncoderType = enc.encType
+		if enc.encType == EncoderVAAPI {
+			caps.H264Pipeline = sel.pipeline
+			caps.H264LowPower = sel.lowPower
+			caps.addNote("%s encode probe passed (pipeline=%s low_power=%v)", enc.name, sel.pipeline, sel.lowPower)
+		}
+		break
 	}
 
 	// Probe H.265 — pick first working encoder
 	for _, enc := range h265Candidates {
-		if testEncoder(ffmpegPath, enc.name) {
-			caps.H265Encoder = enc.name
-			caps.H265EncoderType = enc.encType
-			break
+		if !testEncoder(ffmpegPath, enc.name) {
+			continue
 		}
+		var sel vaapiSelection
+		if enc.encType == EncoderVAAPI {
+			s, ok := probeVaapiEncoder(ffmpegPath, enc.name)
+			if !ok {
+				caps.addNote("%s listed with a DRI node but both entrypoints failed a real encode test — falling back", enc.name)
+				continue
+			}
+			sel = s
+			caps.RenderNode = vaapiRenderNodePath()
+		}
+		caps.H265Encoder = enc.name
+		caps.H265EncoderType = enc.encType
+		if enc.encType == EncoderVAAPI {
+			caps.H265Pipeline = sel.pipeline
+			caps.H265LowPower = sel.lowPower
+			caps.addNote("%s encode probe passed (pipeline=%s low_power=%v)", enc.name, sel.pipeline, sel.lowPower)
+		}
+		break
 	}
 
 	return caps
+}
+
+// addNote records a probe decision for surfacing in /api/transcoding/check
+// and the settings hardware card — the probe must explain itself, not just
+// pick silently.
+func (c *HardwareCapabilities) addNote(format string, args ...any) {
+	c.Notes = append(c.Notes, fmt.Sprintf(format, args...))
 }
 
 // parseEncoderListFromOutput parses ffmpeg -encoders output and returns video encoder names.
@@ -292,6 +337,18 @@ func testEncoder(ffmpegPath, encoder string) bool {
 	if strings.Contains(encoder, "vaapi") {
 		if !vaapiDeviceExists() {
 			slog.Debug("VAAPI encoder listed but no DRI render device — falling back", "encoder", encoder)
+			return false
+		}
+	}
+
+	// NVENC encoders accept system-memory frames, so a plain encode smoke
+	// validates driver AND GPU presence in one shot. Without it, machines
+	// without an NVIDIA GPU select nvenc from the -encoders listing and every
+	// task fails at runtime — the same existence-vs-usability false positive
+	// class as VAAPI's (#1399).
+	if strings.Contains(encoder, "nvenc") {
+		if !smokeTestEncoder(ffmpegPath, encoder) {
+			slog.Debug("NVENC encoder listed but encode smoke test failed — no usable GPU?", "encoder", encoder)
 			return false
 		}
 	}

@@ -112,15 +112,30 @@ cameras:
 
 ## Self-Check Explained
 
-The transcoding self-check validates your hardware capabilities and FFmpeg availability:
+The transcoding self-check (the "Hardware Info" card in Settings) does not merely check that an encoder is present — it **runs a real encode test** to validate each hardware path:
 
 ### What it Checks
 
-- **FFmpeg availability**: Looks for FFmpeg binary on system PATH
-- **Encoder support**: Verifies H.264/H.265 encoder support
+- **FFmpeg availability**: Looks for the FFmpeg binary on the configured path or system PATH
+- **Real encoder validation**: Each candidate hardware encoder is tested combination by combination (regular entrypoint → low-power entrypoint); the first one that actually encodes frames is selected, and if none works the probe falls back to software encoding with an explanatory note on the card
+- **Pipeline selection**: After the encode test passes, the full-hardware pipeline (GPU decode + GPU encode) is also tested; if unavailable, tasks use software decode + hardware encode (`format=nv12,hwupload`) instead
 - **Hardware capabilities**: Estimates max concurrent streams and FPS
 - **Memory requirements**: Warns if system has insufficient RAM
 - **CPU performance**: Estimates transcoding speed and quality
+
+### About Intel iGPU (VAAPI) Low-Power Encode Entrypoints
+
+Different generations of Intel iGPUs expose different hardware encode entrypoints:
+
+| Platform | Encode entrypoints | Notes |
+|----------|-------------------|-------|
+| Desktop iGPU / N100 etc. | Regular + low-power | The probe picks the regular entrypoint (quality first) |
+| **Jasper Lake / Elkhart Lake (N5105/N5095 etc.)** | **Low-power only (VDENC)** | FFmpeg needs `-low_power 1`; the probe adds it automatically and tags the card with "Low-power encode entrypoint" |
+| No iGPU / iGPU not passed into the container | No VAAPI | Check `ls -l /dev/dri/` and container device mapping; otherwise falls back to NVIDIA (NVENC) or software encoding |
+
+The low-power entrypoint is a fixed-function encode block: near-zero CPU cost and negligible quality difference on surveillance content, but concurrent sessions are limited (~2-3 simultaneous 1080p encodes on N5105) — keep `max_workers` at 2 or below.
+
+The self-check runs once at startup; the Hardware Info card shows the selected pipeline and probe notes, so fallbacks are visible at a glance.
 
 ### Failure Scenarios
 
@@ -140,6 +155,10 @@ The transcoding self-check validates your hardware capabilities and FFmpeg avail
 - Error: FFmpeg compiled without H.264/H.265 support
 - Solution: Rebuild FFmpeg with encoder support
 
+**Hardware encode probe failed (a fallback note appears on the card)**:
+- Likely causes: the GPU is not visible in the container (`/dev/dri` not mapped), the Intel driver is missing (`vainfo` cannot run), or the platform only exposes an encode entrypoint FFmpeg does not use by default
+- Diagnosis: run `vainfo` inside the container — it should list entries with encode capability (EncSlice/EncSliceLP); expand a failed task in the transcode history to see the exact command line and FFmpeg error output
+
 ## Hardware Requirements
 
 | Platform | Max Workers | Recommended FPS | Memory Usage | Notes |
@@ -147,8 +166,9 @@ The transcoding self-check validates your hardware capabilities and FFmpeg avail
 | Raspberry Pi 3B | 1 | 1-2 FPS | 512MB+ | Start with 1 worker only |
 | Raspberry Pi 4 | 2 | 2-4 FPS | 1GB+ | Suitable for light transcoding |
 | Raspberry Pi 5 | 2-3 | 3-6 FPS | 1GB+ | Better performance |
+| Intel N5105/N100 class | 2 | Hardware real-time | 2GB+ | Full-hardware transcoding (VAAPI), near-zero CPU |
 | x86 Server | 4 | 5+ FPS | 2GB+ | Full performance potential |
-| Docker | 1-2 | 2-4 FPS | 1GB+ | Depends on host resources |
+| Docker | 1-2 | 2-4 FPS | 1GB+ | Depends on host resources; GPU must be mapped into the container |
 
 ## Performance Expectations
 
@@ -174,7 +194,7 @@ The transcoding self-check validates your hardware capabilities and FFmpeg avail
 
 ### Manual Trigger via API
 
-Transcode existing recordings manually:
+Transcode existing recordings manually (**not affected by the camera's automatic-transcoding switch** — a manual trigger is an explicit action and always goes through; only the global transcoding service switch gates it):
 
 ```bash
 # Queue a transcoding job for a specific recording
@@ -221,6 +241,10 @@ curl -u admin:password http://localhost:9090/api/transcoding/tasks
 # View FFmpeg download progress
 curl -u admin:password http://localhost:9090/api/transcoding/ffmpeg/status
 ```
+
+### Failure Diagnostics
+
+Expanding a failed task in the transcode history shows the **exact FFmpeg command line** and the **tail of the FFmpeg error output** (recorded with the task — no manual log gathering needed). The task API (`GET /api/transcoding/tasks`) returns the same via its `command` field and the `error` field with the stderr tail attached.
 
 ## Replace Mode
 
