@@ -15,6 +15,7 @@
   import { t } from '$lib/i18n';
   import { AlertTriangle, Download } from 'lucide-svelte';
   import MjpegSequencePlayer from '$lib/components/MjpegSequencePlayer.svelte';
+  import H265FallbackPlayer from '$lib/components/recordings/H265FallbackPlayer.svelte';
 
   let {
     merge,
@@ -28,6 +29,8 @@
 
   let videoEl = $state<HTMLVideoElement | null>(null);
   let videoError = $state<string | null>(null);
+  // 回放兼容线: native <video> can't decode this — canvas fallback first
+  let useDecodeFallback = $state(false);
   let videoErrorMsg = $state('');
   let seqPlaying = $state(false);
 
@@ -41,6 +44,7 @@
     videoError = null;
     videoErrorMsg = '';
     seqPlaying = false;
+    useDecodeFallback = false;
   });
 
   export function pause() {
@@ -70,7 +74,9 @@
     if (!mediaError) return;
     if (mediaError.code === MediaError.MEDIA_ERR_ABORTED) return;
     if (mediaError.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
-      // Most likely: H.265 on a browser without a platform HEVC decoder.
+      // Most likely: H.265 on a browser without a platform HEVC decoder —
+      // try the canvas decode fallback before surfacing the download card.
+      useDecodeFallback = true;
       videoError = 'src_not_supported';
       const codec = merge.codec?.toUpperCase() ?? 'H.265';
       videoErrorMsg = t('timelapseMerge.playbackUnsupported', { codec });
@@ -96,6 +102,16 @@
       fps={merge.fps > 0 ? merge.fps : 30}
       fetchBatch={(offset, limit, signal) => fetchTimelapseMergeFrameBatch(merge.id, offset, limit, signal)}
       bind:playing={seqPlaying}
+    />
+  {:else if videoError === 'src_not_supported' && !useDecodeFallback && videoUrl}
+    <H265FallbackPlayer
+      url={videoUrl}
+      onended={() => { /* merges play to end; nothing follows */ }}
+      onerror={(m) => {
+        // Fallback could not decode either — download affordance (below).
+        console.warn('merge decode fallback failed', m);
+        useDecodeFallback = false;
+      }}
     />
   {:else if videoError === 'src_not_supported'}
     <div class="p-8 text-center">
