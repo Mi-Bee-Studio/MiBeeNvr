@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { getTranscodingCheck, getTranscodingStatus, getFFmpegStatus, downloadFFmpeg, retryDownload, getTranscodingSettings, updateTranscodingSettings, reprobeTranscoding } from '$lib/api/transcoding';
+  import { getTranscodingCheck, getTranscodingStatus, getFFmpegStatus, downloadFFmpeg, retryDownload, getTranscodingSettings, updateTranscodingSettings, reprobeTranscoding, getTranscodingDiagnostics } from '$lib/api/transcoding';
   import type { SelfCheckResult, DownloadStatus, HardwareCapabilities, ManagerStatus, TranscodeTask, TranscodingSettings } from '$lib/api/transcoding';
   import { t } from '$lib/i18n';
   import { AlertCircle, AlertTriangle, Download, RotateCw, Cpu, ChevronDown, ChevronUp, XCircle, Info, Wrench } from 'lucide-svelte';
@@ -28,6 +28,7 @@
   let advancedDirty = $state(false);
   let savingAdvanced = $state(false);
   let reprobing = $state(false);
+  let exportingDiagnostics = $state(false);
 
   // Transcoding queue status state
   let managerStatus = $state<ManagerStatus | null>(null);
@@ -123,6 +124,25 @@
       showToast(msg || t('common.error'), 'error');
     } finally {
       savingAdvanced = false;
+    }
+  }
+
+  async function exportDiagnostics() {
+    exportingDiagnostics = true;
+    try {
+      const report = await getTranscodingDiagnostics();
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'transcoding-diagnostics.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast(t('transcoding.diagnostics_saved'), 'success');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      showToast(msg || t('common.error'), 'error');
+    } finally {
+      exportingDiagnostics = false;
     }
   }
 
@@ -443,6 +463,14 @@
       >
         <RotateCw size={14} class={reprobing ? 'animate-spin' : ''} />
         <span>{reprobing ? t('transcoding.reprobing') : t('transcoding.reprobe')}</span>
+      </button>
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-sm font-medium th-text-secondary hover:th-text-primary transition-colors disabled:opacity-50"
+        disabled={exportingDiagnostics}
+        onclick={exportDiagnostics}
+      >
+        <span>{exportingDiagnostics ? t('transcoding.diagnostics_exporting') : t('transcoding.diagnostics_export')}</span>
       </button>
       <button
         type="button"

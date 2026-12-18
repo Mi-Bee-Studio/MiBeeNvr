@@ -97,6 +97,13 @@ export async function reprobeTranscoding(): Promise<SelfCheckResult> {
   return apiRequest<SelfCheckResult>('/transcoding/reprobe', { method: 'POST' });
 }
 
+// One-click diagnostics bundle (#85 P3): build info, ffmpeg build, probe
+// result, DRI devices, best-effort vainfo, recent tasks — as a JSON object
+// the caller turns into a download.
+export async function getTranscodingDiagnostics(): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/transcoding/diagnostics');
+}
+
 // --- FFmpeg management ---
 
 export async function getFFmpegStatus(): Promise<DownloadStatus> {
