@@ -20,7 +20,30 @@ func BuildFFmpegCommand(opts TranscodeOptions, caps HardwareCapabilities) ([]str
 		inputCodec = "mjpeg"
 	}
 
+	encoder := resolveEncoder(opts, caps)
+
 	var args []string
+
+	// Input-side flags must PRECEDE -i: FFmpeg applies options to the next
+	// file that follows them, so anything placed after the input is silently
+	// dropped from the decode path (#1399 — the exact bug that made every
+	// VAAPI task fail: hwaccel flags rode after the input, decode fell back
+	// to software, and the hardware encoder then rejected the system-memory
+	// frames at init).
+	if strings.Contains(encoder, "vaapi") {
+		if vaapiPipelineFor(opts.OutputCodec, caps) == PipelineHWAccel {
+			// Full-hardware pipeline: vaapi hwaccel decode, frames stay in VRAM.
+			args = append(args, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi")
+		}
+		if caps.RenderNode != "" {
+			// Pin the VAAPI device for the encoder/hwupload filter. Global
+			// option — safe before the input.
+			args = append(args, "-init_hw_device", "vaapi=va:"+caps.RenderNode)
+			if vaapiPipelineFor(opts.OutputCodec, caps) == PipelineHWUpload {
+				args = append(args, "-filter_hw_device", "va")
+			}
+		}
+	}
 
 	// Input flags — MJPEG uses directory glob pattern with framerate
 	if inputCodec == "mjpeg" {
@@ -31,7 +54,7 @@ func BuildFFmpegCommand(opts TranscodeOptions, caps HardwareCapabilities) ([]str
 	}
 
 	// Video encoder selection
-	videoArgs, err := buildVideoEncoderArgs(opts, caps)
+	videoArgs, err := buildVideoEncoderArgs(opts, caps, encoder)
 	if err != nil {
 		return nil, err
 	}
@@ -116,11 +139,10 @@ func resolveEffectiveCRF(opts TranscodeOptions, caps HardwareCapabilities) int {
 	}
 }
 
-// buildVideoEncoderArgs selects the encoder and returns its FFmpeg flags.
-func buildVideoEncoderArgs(opts TranscodeOptions, caps HardwareCapabilities) ([]string, error) {
+// buildVideoEncoderArgs returns the FFmpeg flags for the pre-resolved encoder.
+func buildVideoEncoderArgs(opts TranscodeOptions, caps HardwareCapabilities, encoder string) ([]string, error) {
 	var args []string
 
-	encoder := resolveEncoder(opts, caps)
 	forceSoftware := opts.ForceSoftware
 
 	// MJPEG input forces software encoder — v4l2m2m hangs on MJPEG input.
@@ -151,8 +173,7 @@ func buildVideoEncoderArgs(opts TranscodeOptions, caps HardwareCapabilities) ([]
 			args = append(args, "-vf", "format=yuv420p")
 		}
 	case strings.Contains(encoder, "vaapi"):
-		// VAAPI needs hwaccel init flags
-		args = append(args, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi")
+		args = append(args, vaapiEncoderArgs(opts, caps, encoder)...)
 	case encoder == "libx264":
 		preset := opts.Preset
 		if preset == "" {
@@ -182,12 +203,83 @@ func buildVideoEncoderArgs(opts TranscodeOptions, caps HardwareCapabilities) ([]
 		args = append(args, "-b:v", opts.Bitrate)
 	}
 
-	// Resolution override
-	if opts.Width > 0 && opts.Height > 0 {
+	// Resolution override — VAAPI pipelines merge it into their single -vf
+	// filter chain (see vaapiEncoderArgs); other encoders keep the plain scale.
+	if opts.Width > 0 && opts.Height > 0 && !strings.Contains(encoder, "vaapi") {
 		args = append(args, "-vf", fmt.Sprintf("scale=%d:%d", opts.Width, opts.Height))
 	}
 
 	return args, nil
+}
+
+// vaapiPipelineFor returns the probe-validated frame pipeline for the output
+// codec's VAAPI encoder. Zero-value caps (hand-built in tests) default to the
+// hwupload pipeline — the tolerant one (software decode + explicit upload).
+func vaapiPipelineFor(outputCodec string, caps HardwareCapabilities) PipelineType {
+	if outputCodec == "h265" {
+		if caps.H265Pipeline != "" {
+			return caps.H265Pipeline
+		}
+		return PipelineHWUpload
+	}
+	if caps.H264Pipeline != "" {
+		return caps.H264Pipeline
+	}
+	return PipelineHWUpload
+}
+
+// vaapiEncoderArgs returns the VAAPI encoder flags plus the output-side filter
+// chain. FFmpeg accepts only ONE -vf per output stream, so the resolution
+// override and the frame-plumbing filters are composed into a single chain.
+//
+// Entrypoint: the probe records which entrypoint (regular vs low-power/VDENC)
+// actually encoded on this machine — passing -low_power 1 on hardware that
+// only has the regular entrypoint fails, and vice versa (Jasper/Elkhart Lake
+// boxes have ONLY the low-power entrypoint).
+//
+// Bit depth: H.264 VAAPI encoders accept 8-bit (NV12) only, and cameras
+// frequently emit H.265 Main10. The hwupload pipeline converts in software
+// before upload (format=nv12 covers it). The full-hardware pipeline must
+// convert on the GPU for H.264 output (scale_vaapi=format=nv12); H.265 output
+// needs no conversion — hevc_vaapi encodes Main and Main10 as-is.
+func vaapiEncoderArgs(opts TranscodeOptions, caps HardwareCapabilities, encoder string) []string {
+	args := []string{}
+
+	lowPower := caps.H264LowPower
+	if opts.OutputCodec == "h265" {
+		lowPower = caps.H265LowPower
+	}
+	if lowPower {
+		args = append(args, "-low_power", "1")
+	}
+
+	pipeline := vaapiPipelineFor(opts.OutputCodec, caps)
+	var filters []string
+	scale := ""
+	if opts.Width > 0 && opts.Height > 0 {
+		scale = fmt.Sprintf("%d:%d", opts.Width, opts.Height)
+	}
+	if pipeline == PipelineHWAccel {
+		if opts.OutputCodec == "h264" {
+			if scale != "" {
+				filters = append(filters, fmt.Sprintf("scale_vaapi=w=%d:h=%d:format=nv12", opts.Width, opts.Height))
+			} else {
+				filters = append(filters, "scale_vaapi=format=nv12")
+			}
+		} else if scale != "" {
+			filters = append(filters, fmt.Sprintf("scale_vaapi=w=%d:h=%d", opts.Width, opts.Height))
+		}
+	} else {
+		if scale != "" {
+			filters = append(filters, "scale="+scale)
+		}
+		filters = append(filters, "format=nv12,hwupload")
+	}
+	if len(filters) > 0 {
+		args = append(args, "-vf", strings.Join(filters, ","))
+	}
+
+	return args
 }
 
 // isARMArch returns true if the architecture is ARM (32-bit or 64-bit).
