@@ -8,7 +8,7 @@ MiBee NVR ships an optional Home Assistant custom integration (Option 0: discove
 
 | Purpose | Path | Dependencies |
 |---------|------|--------------|
-| All-in-one (discovery + entities + switch) | Bundled custom integration (Option 0) | Manual copy install |
+| All-in-one (discovery + entities + switch) | Bundled custom integration (Option 0) | HACS install (or manual copy) |
 | View (H.264/H.265 cameras) | RTSP output + Generic Camera | None (HA native) |
 | View (MJPEG/JPEG cameras) | `stream.mjpeg` + MJPEG Camera | None (HA native) |
 | Trigger (HA → NVR) | MQTT trigger | MQTT broker |
@@ -31,7 +31,9 @@ The repository ships a Home Assistant custom integration ([source and entity lis
 - **Binary sensors ×2** — *Connected* (connectivity) and *Recording* (segment writer active).
 - **Switch** — toggles the camera's `recording_enabled` flag.
 
-Install (manual copy, ~1 minute; the integration lives in a subdirectory of the main repository, so HACS cannot install it from there):
+Install via **HACS** (recommended): *HACS → ⋮ → Custom repositories* → add `Mi-Bee-Studio/MiBeeNvr` (category: *Integration*) → download **MiBee NVR** — HACS fetches the flat-root `mibee_nvr.zip` asset from the releases. Restart Home Assistant afterwards.
+
+Manual copy (~1 minute) also works:
 
 ```bash
 git clone https://github.com/Mi-Bee-Studio/MiBeeNvr.git /tmp/mibee-nvr

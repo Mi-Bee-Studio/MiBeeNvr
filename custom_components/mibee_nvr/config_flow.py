@@ -9,6 +9,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import NVRAuthError, NVRClient, NVRConnectionError, NVRError
 from .const import (
@@ -52,12 +53,10 @@ class MiBeeNVRConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ),
         )
 
-    async def async_step_zeroconf(self, discovery_info: dict[str, Any]) -> FlowResult:
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> FlowResult:
         """mDNS _mibee-nvr._tcp advertisement — prefill host/port."""
-        self._discovered_host = discovery_info.get("host") or discovery_info.get(
-            "hostname", ""
-        ).rstrip(".")
-        self._discovered_port = int(discovery_info.get("port") or DEFAULT_PORT)
+        self._discovered_host = discovery_info.host
+        self._discovered_port = int(discovery_info.port or DEFAULT_PORT)
         if not self._discovered_host:
             return self.async_abort(reason="no_devices_found")
         await self.async_set_unique_id(f"{self._discovered_host}:{self._discovered_port}")

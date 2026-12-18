@@ -31,7 +31,9 @@ MiBee NVR 自带一个可选的 Home Assistant 自定义集成（方案 0：自�
 - **二进制传感器 ×2** — *Connected*（连接状态）与 *Recording*（正在写录像段）。
 - **开关** — 切换相机的 `recording_enabled` 录制开关。
 
-安装（手动复制，约 1 分钟；集成位于主仓子目录，HACS 无法从主仓直接安装）：
+安装（推荐走 **HACS**）：*HACS → ⋮ → 自定义仓库* → 添加 `Mi-Bee-Studio/MiBeeNvr`（类别：*集成*）→ 下载 **MiBee NVR**——HACS 会拉取 release 里的扁平根 `mibee_nvr.zip` 资产，完成后重启 Home Assistant。
+
+手动复制（约 1 分钟）同样可用：
 
 ```bash
 git clone https://github.com/Mi-Bee-Studio/MiBeeNvr.git /tmp/mibee-nvr
