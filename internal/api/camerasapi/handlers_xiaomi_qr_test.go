@@ -30,9 +30,11 @@ func (p *stubQRProxy) SetCloudConfig(context.Context, string, string, string) er
 func (p *stubQRProxy) SignIn(context.Context, string, string, string) (*CloudAuthResult, *CloudVerificationRequired, error) {
 	return nil, nil, nil
 }
+
 func (p *stubQRProxy) SubmitCaptcha(context.Context, string, string) (*CloudAuthResult, *CloudVerificationRequired, error) {
 	return nil, nil, nil
 }
+
 func (p *stubQRProxy) SubmitVerify(context.Context, string, string) (*CloudAuthResult, *CloudVerificationRequired, error) {
 	return nil, nil, nil
 }

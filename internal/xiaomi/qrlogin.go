@@ -165,39 +165,47 @@ func PollQRLogin(sessionID string) (*QRLoginPoll, error) {
 	client := *s.client
 	client.Timeout = qrPollTimeout
 	res, err := client.Do(req)
-	if err != nil {
-		// The lp endpoint holds the connection while nobody scans; a client
-		// timeout there just means "still waiting" (mirrors the reference flow).
-		return &QRLoginPoll{Status: QRStatusWaiting}, nil
+	if err == nil {
+		var v struct {
+			PassToken string `json:"passToken"`
+			UserID    any    `json:"userId"`
+			Nonce     string `json:"nonce"`
+			Security  string `json:"ssecurity"`
+			Location  string `json:"location"`
+			LP        string `json:"lp"`
+		}
+		body, perr := readLoginResponse(res.Body, &v)
+		if perr == nil {
+			// The lp URL can rotate mid-wait; follow it.
+			if v.LP != "" && v.LP != s.lp {
+				qrSessionsMu.Lock()
+				s.lp = v.LP
+				qrSessionsMu.Unlock()
+			}
+			if v.PassToken != "" {
+				// Scan confirmed: exchange for a xiaomiio service token like
+				// the password flow. A malformed confirmation is a real error.
+				return confirmQRLogin(sessionID, s, v, body)
+			}
+		}
 	}
+	// Everything else — the endpoint holding the connection while nobody
+	// scans (client timeout), transient transport errors, garbage payloads —
+	// means "not confirmed yet, poll again".
+	return &QRLoginPoll{Status: QRStatusWaiting}, nil
+}
 
-	var v struct {
-		PassToken string `json:"passToken"`
-		UserID    any    `json:"userId"`
-		Nonce     string `json:"nonce"`
-		Security  string `json:"ssecurity"`
-		Location  string `json:"location"`
-		LP        string `json:"lp"`
-	}
-	body, err := readLoginResponse(res.Body, &v)
-	if err != nil {
-		// Garbage while waiting — keep polling rather than killing the session.
-		return &QRLoginPoll{Status: QRStatusWaiting}, nil
-	}
-
-	// The lp URL can rotate mid-wait; follow it.
-	if v.LP != "" && v.LP != s.lp {
-		qrSessionsMu.Lock()
-		s.lp = v.LP
-		qrSessionsMu.Unlock()
-	}
-
-	if v.PassToken == "" {
-		return &QRLoginPoll{Status: QRStatusWaiting}, nil
-	}
-
-	// Scan confirmed: exchange for a xiaomiio service token like the password
-	// flow, but the location URL needs a clientSign over nonce+ssecurity.
+// confirmQRLogin completes a confirmed scan: clientSign location exchange,
+// session teardown and the authenticated session for the caller.
+func confirmQRLogin(sessionID string, s *qrSession, v struct {
+	PassToken string `json:"passToken"`
+	UserID    any    `json:"userId"`
+	Nonce     string `json:"nonce"`
+	Security  string `json:"ssecurity"`
+	Location  string `json:"location"`
+	LP        string `json:"lp"`
+}, body []byte,
+) (*QRLoginPoll, error) {
 	userID := strings.TrimSpace(fmt.Sprintf("%v", v.UserID))
 	if userID == "" || v.Location == "" || v.Security == "" {
 		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete: %s", body)

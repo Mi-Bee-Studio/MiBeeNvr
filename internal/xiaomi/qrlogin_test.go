@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -44,14 +45,15 @@ func newQRStub(t *testing.T) *httptest.Server {
 			accountBaseURL, accountBaseURL))
 	})
 
-	var lpState int
+	// Atomic: a long-poll round that outlives its client timeout still wakes
+	// up and counts, concurrently with the next round's handler.
+	var lpState atomic.Int64
 	mux.HandleFunc("/lp", func(w http.ResponseWriter, r *http.Request) {
-		lpState++
-		switch {
-		case lpState == 1:
+		switch n := lpState.Add(1); {
+		case n == 1:
 			// Waiting, and the endpoint rotates the lp URL (real behavior).
 			stubJSON(w, fmt.Sprintf(`{"lp":"%s/lp"}`, accountBaseURL))
-		case lpState == 2:
+		case n == 2:
 			// Holding the connection past the client timeout = nobody scanned.
 			time.Sleep(300 * time.Millisecond)
 			stubJSON(w, `{"code":0}`)
