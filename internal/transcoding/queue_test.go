@@ -1780,10 +1780,10 @@ exit 0
 	require.Equal(t, "completed", task1.Status, "body: %+v", task1)
 	require.Contains(t, task1.Error.String, "software fallback")
 	require.NotContains(t, task1.Command, "vaapi", "persisted command must be the software attempt")
-	require.True(t, q.hwFallbackActive("cam-hw"), "camera should be marked for direct-software")
+	require.True(t, q.hwFallbackActive("test-cam"), "camera should be marked for direct-software")
 
 	// Second task for the same camera: skips hardware entirely (single run).
-	taskID2 := helperInsertTask2(t, db, inputPath, filepath.Join(tmpDir, "out2.mp4"), "cam-hw")
+	taskID2 := helperInsertTask(t, db, inputPath, filepath.Join(tmpDir, "out2.mp4"))
 	require.Eventually(t, func() bool {
 		task, err := db.GetTaskByID(context.Background(), taskID2)
 		require.NoError(t, err)
@@ -1798,23 +1798,6 @@ exit 0
 
 	// Re-probe clears the markers (RefreshCaps).
 	q.RefreshCaps(caps)
-	require.False(t, q.hwFallbackActive("cam-hw"))
+	require.False(t, q.hwFallbackActive("test-cam"))
 }
 
-// helperInsertTask2 inserts a task with an explicit camera ID (the base
-// helper pins cam-1).
-func helperInsertTask2(t *testing.T, db *storage.DB, inputPath, outputPath, cameraID string) int64 {
-	t.Helper()
-	ctx := context.Background()
-	task := &storage.TranscodeTask{
-		CameraID:     cameraID,
-		RecordingID:  "rec-x",
-		InputPath:    inputPath,
-		InputFormat:  "h265",
-		OutputPath:   outputPath,
-		OutputFormat: "h264",
-		CreatedAt:    time.Now().UTC().Format("2006-01-02 15:04:05.999999999"),
-	}
-	require.NoError(t, db.EnqueueTask(ctx, task))
-	return task.ID
-}
