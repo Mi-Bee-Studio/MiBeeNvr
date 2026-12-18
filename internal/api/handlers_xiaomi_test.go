@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/camerasapi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,6 +90,14 @@ func (failingCloudProxy) ListDevices(ctx context.Context) ([]CloudDeviceInfo, er
 
 func (failingCloudProxy) CheckVendor(ctx context.Context, did string) (string, error) {
 	return "", errors.New("unknown")
+}
+
+func (failingCloudProxy) StartQRLogin(ctx context.Context, region string) (*camerasapi.QRLoginStart, error) {
+	return nil, errors.New("qr start failed")
+}
+
+func (failingCloudProxy) PollQRLogin(ctx context.Context, sessionID string) (*camerasapi.QRLoginPoll, error) {
+	return nil, errors.New("qr poll failed")
 }
 
 func TestXiaomi_Auth_UpstreamFailureIs502Not401(t *testing.T) {

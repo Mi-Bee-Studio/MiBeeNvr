@@ -128,6 +128,28 @@ func (a *LocalXiaomiAuth) CheckVendor(_ context.Context, did string) (string, er
 	return vendor, nil
 }
 
+// StartQRLogin opens a Mi-Home-app QR login session (#82).
+func (a *LocalXiaomiAuth) StartQRLogin(_ context.Context, region string) (*QRLoginStart, error) {
+	s, err := xiaomi.StartQRLogin(region)
+	if err != nil {
+		return nil, err
+	}
+	return &QRLoginStart{SessionID: s.SessionID, QR: s.QR, ExpiresIn: s.ExpiresIn}, nil
+}
+
+// PollQRLogin reports one poll round; success carries the cloud session.
+func (a *LocalXiaomiAuth) PollQRLogin(_ context.Context, sessionID string) (*QRLoginPoll, error) {
+	r, err := xiaomi.PollQRLogin(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := &QRLoginPoll{Status: r.Status}
+	if r.Session != nil {
+		out.Result = sessionToResult(r.Session)
+	}
+	return out, nil
+}
+
 // --- helpers ---
 
 func sessionToResult(s *xiaomi.CloudSession) *CloudAuthResult {

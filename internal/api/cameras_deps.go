@@ -81,6 +81,8 @@ type (
 	CloudVerificationRequired = camerasapi.CloudVerificationRequired
 	CloudDeviceInfo           = camerasapi.CloudDeviceInfo
 	CloudAuthProxy            = camerasapi.CloudAuthProxy
+	QRLoginStart              = camerasapi.QRLoginStart
+	QRLoginPoll               = camerasapi.QRLoginPoll
 	OnboardingService         = camerasapi.OnboardingService
 	TimeSyncOps               = camerasapi.TimeSyncOps
 )
