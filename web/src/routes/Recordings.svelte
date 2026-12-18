@@ -658,11 +658,8 @@ function handlePresetGenerated() {
       // Restart the 3s progress poll now that a task is active (loadTranscodingStatus
       // self-stops when there's nothing running, so we must re-arm it here).
       startTranscodingPoll();
-    } catch (e) {
-      // Surface the API reason (#1399): a global-off 503 should tell the user
-      // where to enable transcoding, not a bare "failed to queue".
-      const msg = e instanceof Error ? e.message : '';
-      showToast(/not enabled/i.test(msg) ? t('detail.transcodeDisabledHint') : (msg || t('transcoding.recordings.transcodeFailed')), 'error');
+    } catch {
+      showToast(t('transcoding.recordings.transcodeFailed'), 'error');
     }
   }
 

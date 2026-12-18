@@ -85,11 +85,8 @@
       });
       showToast(t('transcoding.recordings.transcodeSuccess', { camera: recording.camera_id }), 'success');
       loadTranscodingStatus();
-    } catch (e) {
-      // Surface the API reason (#1399): map a disabled-transcoding refusal to
-      // the settings hint instead of a bare "failed to queue".
-      const msg = e instanceof Error ? e.message : '';
-      showToast(/not enabled/i.test(msg) ? t('detail.transcodeDisabledHint') : (msg || t('transcoding.recordings.transcodeFailed')), 'error');
+    } catch {
+      showToast(t('transcoding.recordings.transcodeFailed'), 'error');
     }
   }
 

@@ -341,6 +341,18 @@ func testEncoder(ffmpegPath, encoder string) bool {
 		}
 	}
 
+	// NVENC encoders accept system-memory frames, so a plain encode smoke
+	// validates driver AND GPU presence in one shot. Without it, machines
+	// without an NVIDIA GPU select nvenc from the -encoders listing and every
+	// task fails at runtime — the same existence-vs-usability false positive
+	// class as VAAPI's (#1399).
+	if strings.Contains(encoder, "nvenc") {
+		if !smokeTestEncoder(ffmpegPath, encoder) {
+			slog.Debug("NVENC encoder listed but encode smoke test failed — no usable GPU?", "encoder", encoder)
+			return false
+		}
+	}
+
 	return true
 }
 

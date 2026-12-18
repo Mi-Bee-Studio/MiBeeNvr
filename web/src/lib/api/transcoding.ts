@@ -13,11 +13,6 @@ export interface HardwareCapabilities {
   h265_encoder: string;
   h264_encoder_type: string;
   h265_encoder_type: string;
-  h264_pipeline?: string; // '' | 'hwupload' | 'hwaccel' (VAAPI only)
-  h265_pipeline?: string;
-  h264_low_power?: boolean;
-  h265_low_power?: boolean;
-  notes?: string[]; // probe decisions (smoke results, fallbacks)
   devices: string[];
   max_concurrent_streams: number;
   estimated_fps: number;
@@ -38,11 +33,6 @@ export interface SelfCheckResult {
   estimated_fps: number;
   total_cores: number;
   total_memory_mb: number;
-  h264_pipeline: string; // '' | 'hwupload' (software decode + HW encode) | 'hwaccel' (full HW)
-  h265_pipeline: string;
-  h264_low_power: boolean; // VAAPI low-power entrypoint (VDENC) selected by probe
-  h265_low_power: boolean;
-  notes: string[]; // probe decisions worth surfacing (smoke results, fallbacks)
   h264_encoder_type: string;
   h265_encoder_type: string;
   devices: string[];
@@ -68,7 +58,6 @@ export interface TranscodeTask {
   status: string;
   progress: number;
   error: string;
-  command?: string; // exact FFmpeg command line, persisted when the task starts (#1399)
   created_at: string;
   started_at: string | null;
   completed_at: string | null;

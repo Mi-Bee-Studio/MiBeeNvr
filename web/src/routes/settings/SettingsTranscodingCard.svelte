@@ -3,7 +3,7 @@
   import { getTranscodingCheck, getTranscodingStatus, getFFmpegStatus, downloadFFmpeg, retryDownload, getTranscodingSettings, updateTranscodingSettings } from '$lib/api/transcoding';
   import type { SelfCheckResult, DownloadStatus, HardwareCapabilities, ManagerStatus, TranscodeTask } from '$lib/api/transcoding';
   import { t } from '$lib/i18n';
-  import { AlertCircle, AlertTriangle, Download, RotateCw, Cpu, ChevronDown, ChevronUp, XCircle, Info } from 'lucide-svelte';
+  import { AlertCircle, AlertTriangle, Download, RotateCw, Cpu, ChevronDown, ChevronUp, XCircle } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
   const FFMPEG_DOWNLOAD_TIMEOUT = 5 * 60 * 1000; // 5 minutes in ms
 
@@ -81,11 +81,6 @@
             max_concurrent_streams: checkResult.max_concurrent,
             h264_encoder_type: checkResult.h264_encoder_type,
             h265_encoder_type: checkResult.h265_encoder_type,
-            h264_pipeline: checkResult.h264_pipeline || '',
-            h265_pipeline: checkResult.h265_pipeline || '',
-            h264_low_power: checkResult.h264_low_power || false,
-            h265_low_power: checkResult.h265_low_power || false,
-            notes: checkResult.notes || [],
             devices: checkResult.devices,
             arch: '',
             ffmpeg_available: checkResult.supported,
@@ -116,11 +111,6 @@
         max_concurrent_streams: result.max_concurrent,
         h264_encoder_type: result.h264_encoder_type,
         h265_encoder_type: result.h265_encoder_type,
-        h264_pipeline: result.h264_pipeline || '',
-        h265_pipeline: result.h265_pipeline || '',
-        h264_low_power: result.h264_low_power || false,
-        h265_low_power: result.h265_low_power || false,
-        notes: result.notes || [],
         devices: result.devices,
         arch: '',
         ffmpeg_available: result.supported,
@@ -362,22 +352,6 @@
             <div class="text-sm font-medium th-text-primary">{hardwareInfo.max_concurrent_streams}</div>
           </div>
         </div>
-        {#if hardwareInfo.h264_pipeline}
-          <div class="mt-2 flex items-center gap-1.5 text-xs th-text-secondary">
-            <Cpu size={12} />
-            <span>{t('transcoding.pipeline')}: {hardwareInfo.h264_pipeline === 'hwaccel' ? t('transcoding.pipeline.hwaccel') : t('transcoding.pipeline.hwupload')}{hardwareInfo.h264_low_power ? ' · ' + t('transcoding.low_power') : ''}</span>
-          </div>
-        {/if}
-        {#if hardwareInfo.notes?.length}
-          <div class="mt-2 space-y-1">
-            {#each hardwareInfo.notes as note}
-              <div class="flex items-start gap-1.5 text-xs text-[var(--color-warning-light)]">
-                <Info size={12} class="mt-0.5 shrink-0" />
-                <span class="break-all">{note}</span>
-              </div>
-            {/each}
-          </div>
-        {/if}
         {#if hardwareInfo.estimated_fps < 15}
           <div class="mt-2 p-2 rounded-md bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/30">
             <div class="flex items-center gap-1.5 text-xs text-[var(--color-warning-light)]">
@@ -498,22 +472,6 @@
           <div class="text-sm font-medium th-text-primary">{hardwareInfo.max_concurrent_streams}</div>
         </div>
       </div>
-      {#if hardwareInfo.h264_pipeline}
-        <div class="mt-2 flex items-center gap-1.5 text-xs th-text-secondary">
-          <Cpu size={12} />
-          <span>{t('transcoding.pipeline')}: {hardwareInfo.h264_pipeline === 'hwaccel' ? t('transcoding.pipeline.hwaccel') : t('transcoding.pipeline.hwupload')}{hardwareInfo.h264_low_power ? ' · ' + t('transcoding.low_power') : ''}</span>
-        </div>
-      {/if}
-      {#if hardwareInfo.notes?.length}
-        <div class="mt-2 space-y-1">
-          {#each hardwareInfo.notes as note}
-            <div class="flex items-start gap-1.5 text-xs text-[var(--color-warning-light)]">
-              <Info size={12} class="mt-0.5 shrink-0" />
-              <span class="break-all">{note}</span>
-            </div>
-          {/each}
-        </div>
-      {/if}
       {#if hardwareInfo.estimated_fps < 15}
         <div class="mt-2 p-2 rounded-md bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/30">
           <div class="flex items-center gap-1.5 text-xs text-[var(--color-warning-light)]">
@@ -716,22 +674,6 @@
             <div class="text-sm font-medium th-text-primary">{hardwareInfo.max_concurrent_streams}</div>
           </div>
         </div>
-        {#if hardwareInfo.h264_pipeline}
-          <div class="mt-2 flex items-center gap-1.5 text-xs th-text-secondary">
-            <Cpu size={12} />
-            <span>{t('transcoding.pipeline')}: {hardwareInfo.h264_pipeline === 'hwaccel' ? t('transcoding.pipeline.hwaccel') : t('transcoding.pipeline.hwupload')}{hardwareInfo.h264_low_power ? ' · ' + t('transcoding.low_power') : ''}</span>
-          </div>
-        {/if}
-        {#if hardwareInfo.notes?.length}
-          <div class="mt-2 space-y-1">
-            {#each hardwareInfo.notes as note}
-              <div class="flex items-start gap-1.5 text-xs text-[var(--color-warning-light)]">
-                <Info size={12} class="mt-0.5 shrink-0" />
-                <span class="break-all">{note}</span>
-              </div>
-            {/each}
-          </div>
-        {/if}
         {#if hardwareInfo.estimated_fps < 15}
           <div class="mt-2 p-2 rounded-md bg-[var(--color-warning)]/10 border border-[var(--color-warning)]/30">
             <div class="flex items-center gap-1.5 text-xs text-[var(--color-warning-light)]">

@@ -8,7 +8,7 @@
  import { t } from '$lib/i18n';
  import { showToast } from '$lib/toast.svelte';
  import { formatDate, formatDuration } from '$lib/format';
- import { AlertCircle, Video, RefreshCw, Terminal } from 'lucide-svelte';
+ import { AlertCircle, Video, RefreshCw } from 'lucide-svelte';
 
  // Filter state
  let statusFilter = $state('');
@@ -262,8 +262,8 @@
  						{#each tasks as task (task.id)}
  							<tr
  								class="transition-all duration-200 hover:th-bg-hover cursor-pointer"
- 								onclick={() => task.status === 'failed' && (task.error || task.command) && toggleExpand(task.id)}
- 								role={task.status === 'failed' && (task.error || task.command) ? 'button' : undefined}
+ 								onclick={() => task.status === 'failed' && task.error && toggleExpand(task.id)}
+ 								role={task.status === 'failed' && task.error ? 'button' : undefined}
  							>
  								<td class="font-mono text-sm th-text-secondary">{task.id}</td>
  								<td>
@@ -319,21 +319,13 @@
  									{/if}
  								</td>
  							</tr>
- 							{#if task.status === 'failed' && (task.error || task.command) && expandedTaskId === task.id}
+ 							{#if task.status === 'failed' && task.error && expandedTaskId === task.id}
  								<tr class="th-bg-hover/50">
  									<td colspan="8" class="py-1 px-4">
- 										{#if task.command}
- 											<div class="flex items-start gap-2 mb-1">
- 												<Terminal size={14} class="th-text-tertiary mt-0.5 shrink-0" />
- 												<pre class="text-[11px] th-text-tertiary whitespace-pre-wrap break-all max-h-24 overflow-y-auto flex-1">{task.command}</pre>
- 											</div>
- 										{/if}
- 										{#if task.error}
- 											<div class="flex items-start gap-2">
- 												<AlertCircle size={14} class="th-color-danger mt-0.5 shrink-0" />
- 												<pre class="text-[11px] th-text-secondary whitespace-pre-wrap break-all max-h-32 overflow-y-auto flex-1">{task.error}</pre>
- 											</div>
- 										{/if}
+ 										<div class="flex items-start gap-2">
+ 											<AlertCircle size={14} class="th-color-danger mt-0.5 shrink-0" />
+ 											<pre class="text-[11px] th-text-secondary whitespace-pre-wrap break-all max-h-32 overflow-y-auto flex-1">{task.error}</pre>
+ 										</div>
  									</td>
  								</tr>
  							{/if}
