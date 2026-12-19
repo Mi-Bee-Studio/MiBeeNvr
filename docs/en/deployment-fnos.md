@@ -44,6 +44,16 @@ the **package** user with `join-groups: ["docker"]` for Docker socket access;
 the long-running service is the container's UID 1000, not root. `config/resource`
 is `{}` (no docker-project).
 
+## Timezone
+
+`cmd/main` follows the fnOS host system timezone automatically when starting
+the container: it reads `/etc/timezone` (or `timedatectl`) and passes `-e TZ`,
+plus a read-only `/etc/localtime` mount (the image ships tzdata). Recording
+folder/file names are bucketed in the container's local time, so with default
+settings installs get NAS-local naming out of the box; picking an explicit
+timezone in the app settings and restarting makes disk naming follow it too
+(existing folder names are not renamed retroactively).
+
 ## Architecture note (x86)
 
 `cmd/main` maps `TRIM_SYS_ARCH` to the image arch: `x86` (fnOS's label for

@@ -17,7 +17,17 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Spelled out rather than ${{ github.repository }}: the repository name
+  # lower-cases to "mibeenvr", out of line with the aligned name "mibee-nvr".
+  # The release job pushes every tag under both names on every registry
+  # (ghcr, Docker Hub, ACR) — the alias stays as an alias for existing
+  # installs, while everything of ours refers to the aligned name.
+  IMAGE_NAME: mi-bee-studio/mibee-nvr
+  # Legacy alias (the name the repository lowercased to). Same tags under
+  # both names on every registry.
+  IMAGE_NAME_ALIAS: mi-bee-studio/mibeenvr
+  # Pinned to the exact patch: Docker Hub carries no 0.77 minor tag.
+  TRIVY_VERSION: 0.77.0
 
 permissions:
   contents: write
@@ -234,7 +244,10 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Two images, same tags: the aligned name plus the legacy alias.
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_ALIAS }}
           # Prerelease tags (v0.13.0-preview.1 was the first): the exact
           # {{version}} pattern still fires, but the stable aliases (X.Y / X /
           # latest) must keep pointing at the latest STABLE image — gate them
@@ -276,14 +289,60 @@ jobs:
           provenance: false
           sbom: false
 
+  # ---- Vulnerability scan of the published image --------------------------------
+  # The base image is gated before it is published (base-image.yml); this is
+  # the second line of defence for the release image itself — the OS packages
+  # as shipped plus the Go modules compiled into the binary. It fails on any
+  # HIGH/CRITICAL finding that already has a fix. Nothing depends on this job:
+  # the mirrors and the .fpk are not held hostage by a finding. The red run is
+  # the signal to bump the offending module or rebuild the base.
+  scan-image:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # One scan per platform, addressed by that platform's manifest digest:
+      # pulling the tag would only scan the runner's own architecture.
+      - name: Scan every platform
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${GITHUB_REF_NAME#v}"
+          mapfile -t pairs < <(docker buildx imagetools inspect --format '{{json .Manifest}}' "${IMAGE}" \
+            | jq -r '.manifests[] | select(.platform.os == "linux")
+                     | "\(.platform.architecture)\(if .platform.variant then "/" + .platform.variant else "" end) \(.digest)"')
+          status=0
+          for pair in "${pairs[@]}"; do
+            arch="${pair%% *}"; digest="${pair##* }"
+            echo "::group::Trivy linux/${arch} (${digest})"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              "aquasec/trivy:${TRIVY_VERSION}" image \
+              --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 1 --timeout 10m \
+              "${REGISTRY}/${IMAGE_NAME}@${digest}" || status=1
+            echo "::endgroup::"
+          done
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::${IMAGE} has HIGH/CRITICAL findings with a fix available (OS packages or Go modules)"
+            exit 1
+          fi
+
   # ---- Pinned-ffmpeg docker variant ----------------------------------------------
-  # Same NVR binary on a Debian 13 runtime: FFmpeg held on the 7.1 LTS line plus
-  # the VAAPI userspace drivers (Intel iHD/i965, AMD mesa) and vainfo. Separate
-  # tag family (<version>-ffmpeg, ffmpeg-latest on stable releases) so advanced
-  # users opt in without touching the default image. amd64/arm64. Fully
+  # Same NVR binary on the Alpine base image as the standard image, plus a fixed
+  # FFmpeg line and the VAAPI userspace drivers (Intel iHD / i965, AMD/ARM mesa)
+  # and vainfo. The standard image ships ffmpeg's VAAPI encoders but no driver.
+  # Separate tag family (<version>-ffmpeg, ffmpeg-latest on stable releases) so
+  # advanced users opt in without touching the default image. amd64/arm64 only
+  # (the Intel drivers are x86_64; armv7 stays on the standard image). Fully
   # additive: the standard image is unaffected by this job's success or failure.
-  # The runtime stage unpacks apt packages on the target platform, so arm64
-  # needs QEMU (setup-qemu below) — prebuilt packages only, nothing is compiled.
+  # The runtime stage runs apk on the target platform, so arm64 needs QEMU
+  # (setup-qemu below) — prebuilt packages only, nothing is compiled.
   docker-ffmpeg:
     needs: release
     runs-on: ubuntu-latest
@@ -301,7 +360,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_ALIAS }}
           tags: |
             type=semver,pattern={{version}}-ffmpeg
             type=raw,value=ffmpeg-latest,enable=${{ !contains(github.ref_name, '-') }}
@@ -541,7 +602,8 @@ jobs:
   # China NAS users can `docker pull` anonymously, sidestepping ghcr's slow /
   # unreliable cross-border pull (the single biggest source of slow CN installs;
   # see deploy/fnos/build.sh). OPT-IN: set repo Variable ENABLE_ACR=true AND
-  # Secrets ACR_USERNAME/ACR_PASSWORD. Disabled by default — a missing/incorrect
+  # Secrets ACR_ACCESSKEY_ID/ACR_ACCESSKEY_SECRET (either ACCESSKEY_ID or
+  # ACCESS_KEY_ID spelling works). Disabled by default — a missing/incorrect
   # ACR secret must NEVER block a release, so this job is simply skipped and the
   # ghcr image (already pushed by the `release` job) remains the source of truth.
   # ACR personal tier accepts externally-built multi-arch manifests; skopeo
@@ -564,9 +626,10 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
-          ACR_REPO: mickeybeehome/mibee-nvr
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          ACR_REPO: ${{ vars.ACR_REPO || 'mibeestudio/mibee-nvr' }}
+          ACR_REPO_ALIAS: ${{ vars.ACR_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
+          ACR_ACCESSKEY_ID: ${{ secrets.ACR_ACCESSKEY_ID || secrets.ACR_ACCESS_KEY_ID }}
+          ACR_ACCESSKEY_SECRET: ${{ secrets.ACR_ACCESS_KEY_SECRET || secrets.ACR_ACCESSKEY_SECRET }}
         run: |
           set -euo pipefail
           VER="${GITHUB_REF_NAME#v}"          # v0.11.0 → 0.11.0
@@ -584,11 +647,19 @@ jobs:
           fi
           for tag in "${tags[@]}"; do
             echo "::group::Mirror tag ${tag}"
+            # Primary (aligned) name.
             skopeo copy --all --retry-times 3 \
-              "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+              "docker://${REGISTRY}/${IMAGE_NAME}:${tag}" \
               "docker://${ACR_REGISTRY}/${ACR_REPO}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
-              --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"
+              --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"
+            # Legacy alias on ACR — same tags, so users who pull by the old
+            # name never hit "manifest unknown".
+            skopeo copy --all --retry-times 3 \
+              "docker://${REGISTRY}/${IMAGE_NAME_ALIAS}:${tag}" \
+              "docker://${ACR_REGISTRY}/${ACR_REPO_ALIAS}:${tag}" \
+              --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+              --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"
             echo "::endgroup::"
           done
 
@@ -614,6 +685,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO || 'mibeestudio/mibee-nvr' }}
+          DOCKERHUB_REPO_ALIAS: ${{ vars.DOCKERHUB_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -632,9 +704,17 @@ jobs:
           fi
           for tag in "${tags[@]}"; do
             echo "::group::Mirror tag ${tag}"
+            # Primary (aligned) name.
             skopeo copy --all --retry-times 3 \
-              "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+              "docker://${REGISTRY}/${IMAGE_NAME}:${tag}" \
               "docker://docker.io/${DOCKERHUB_REPO}:${tag}" \
+              --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+              --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"
+            # Legacy alias on Docker Hub — same tags, so users who pull by the
+            # old name never hit "manifest unknown".
+            skopeo copy --all --retry-times 3 \
+              "docker://${REGISTRY}/${IMAGE_NAME_ALIAS}:${tag}" \
+              "docker://docker.io/${DOCKERHUB_REPO_ALIAS}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
               --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"
             echo "::endgroup::"

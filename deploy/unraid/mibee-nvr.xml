@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>mibee-nvr</Name>
-  <Repository>ghcr.io/mi-bee-studio/mibeenvr:latest</Repository>
-  <Registry>https://github.com/Mi-Bee-Studio/MiBeeNvr/pkgs/container/mibeenvr</Registry>
+  <Repository>ghcr.io/mi-bee-studio/mibee-nvr:latest</Repository>
+  <Registry>https://github.com/Mi-Bee-Studio/MiBeeNvr/pkgs/container/mibee-nvr</Registry>
 
   <Branches>
     <Branch tag="latest" description="Latest stable release (multi-arch amd64/arm64/armv7)" />

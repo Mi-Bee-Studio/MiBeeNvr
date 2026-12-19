@@ -21,7 +21,7 @@ No manual compose typing — download `docker-compose.yml`, upload, done.
 - **Port conflict** (`9090` taken): uncomment `NVR_LISTEN_PORT=8080` —
   or change it later in the Web UI (Settings → General, #270).
 - **China mirror**: swap the `image:` line to
-  `registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest`.
+  `registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest`.
 
 ## Why host networking
 

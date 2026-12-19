@@ -50,7 +50,7 @@ docker run -d \
   --restart unless-stopped \
   -p 9090:9090 \
   -v ./data:/data \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 方式 B：带初始密码
 docker run -d \
@@ -59,7 +59,7 @@ docker run -d \
   -p 9090:9090 \
   -e NVR_PASSWORD=你的密码 \
   -v ./data:/data \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 方式 C：使用 docker-compose.yml
 mkdir -p data
@@ -89,7 +89,7 @@ docker pull mibeestudio/mibee-nvr:latest
 services:
   mibee-nvr:
     # 容器镜像：官方预构建镜像
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
 
     # 容器名称（便于管理和查看日志）
     container_name: mibee-nvr
@@ -126,7 +126,7 @@ services:
 
 **选项 A：使用预构建镜像（推荐）**
 
-- 镜像地址：`ghcr.io/mi-bee-studio/mibeenvr:latest`
+- 镜像地址：`ghcr.io/mi-bee-studio/mibee-nvr:latest`
 - 架构标签：`latest`（多架构：amd64 + arm64）
 
 直接使用 `docker-compose.yml` 中的默认镜像地址即可，无需额外操作。
@@ -207,7 +207,7 @@ docker inspect --format='{{.State.Health.Status}}' mibee-nvr
 echo YOUR_GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
 
 # 2. 拉取镜像
-docker pull ghcr.io/mi-bee-studio/mibeenvr:latest
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 3. 运行容器
 docker run -d \
@@ -219,7 +219,7 @@ docker run -d \
   -v ./data:/data \
   -e NVR_DATA_DIR=/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 4. 查看状态
 docker ps
@@ -230,8 +230,8 @@ docker inspect --format='{{.State.Health.Status}}' mibee-nvr
 **运行指定版本：**
 
 ```bash
-docker pull ghcr.io/mi-bee-studio/mibeenvr:0.16.0
-docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibeenvr:0.16.0
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
+docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
 ```
 
 **停止和删除：**
@@ -246,8 +246,8 @@ docker rm mibee-nvr
 ```bash
 docker stop mibee-nvr
 docker rm mibee-nvr
-docker pull ghcr.io/mi-bee-studio/mibeenvr:latest
-docker run -d ... ghcr.io/mi-bee-studio/mibeenvr:latest
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:latest
+docker run -d ... ghcr.io/mi-bee-studio/mibee-nvr:latest
 ```
 #### 数据备份与恢复
 
@@ -285,7 +285,7 @@ docker compose up -d
 # docker-compose.yml — 树莓派配置
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     deploy:
       resources:
         limits:

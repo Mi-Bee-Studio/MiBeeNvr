@@ -24,7 +24,7 @@
 
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
 

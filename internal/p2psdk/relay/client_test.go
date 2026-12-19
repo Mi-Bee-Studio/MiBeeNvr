@@ -597,3 +597,17 @@ func TestSendToRejectsZeroDst(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "zero destination")
 }
+
+func TestClientConnectRejectsLowOrderServerKey(t *testing.T) {
+	mock := newMockRelayServer(t)
+	// All-zero X25519 point: box.Seal panics on it since x/crypto v0.61.
+	zeroKey := hex.EncodeToString(make([]byte, 32))
+
+	client := NewClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err := client.Connect(ctx, mock.url, zeroKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid server pub key")
+}

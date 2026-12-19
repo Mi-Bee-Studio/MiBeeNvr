@@ -9,9 +9,9 @@
 # alongside host mode.
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     # China / slow ghcr? Swap to the Aliyun mirror (same manifest, anonymous pull):
-    # image: registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest
+    # image: registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     network_mode: host

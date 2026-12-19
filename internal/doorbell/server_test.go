@@ -59,8 +59,11 @@ func (c *udpSIPClient) newDialog() {
 	c.cseq = 1
 }
 
+// send puts one message on the wire. SIP is CRLF on the wire; the templates
+// may be checked out with either ending, so normalise before converting.
 func (c *udpSIPClient) send(raw string) error {
-	_, err := c.conn.Write([]byte(strings.ReplaceAll(raw, "\n", "\r\n")))
+	lf := strings.ReplaceAll(raw, "\r\n", "\n")
+	_, err := c.conn.Write([]byte(strings.ReplaceAll(lf, "\n", "\r\n")))
 	return err
 }
 

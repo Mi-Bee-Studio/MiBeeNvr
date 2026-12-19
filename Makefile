@@ -6,7 +6,7 @@ RPi_BIN  := /mnt/data/nvr/bin/mibee-nvr
 RPi_SRV  := mibee-nvr
 
 # Docker image registry
-DOCKER_REGISTRY ?= ghcr.io/mi-bee-studio/mibeenvr
+DOCKER_REGISTRY ?= ghcr.io/mi-bee-studio/mibee-nvr
 # Binary version: tag if on tag, else <tag>-<n>-g<hash>[-dirty]; 'dev' outside git.
 VERSION := $(shell git describe --tags --always --dirty --match "v[0-9]*" 2>/dev/null || echo "dev")
 # Linker flags shared by all build targets. Release workflow overrides appVersion via github.ref_name.

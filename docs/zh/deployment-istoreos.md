@@ -26,8 +26,8 @@ iStoreOS 的 Docker 默认用 `network_mode: host`。路由器本身就是网络
 
 | Registry | 地址 | 适用 |
 |---|---|---|
-| GitHub ghcr | `ghcr.io/mi-bee-studio/mibeenvr` | 海外（默认） |
-| 阿里云 ACR | `registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr` | **中国大陆推荐**（匿名直拉、免登录、免 PAT） |
+| GitHub ghcr | `ghcr.io/mi-bee-studio/mibee-nvr` | 海外（默认） |
+| 阿里云 ACR | `registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr` | **中国大陆推荐**（匿名直拉、免登录、免 PAT） |
 
 **SSH 一键安装（自动判断最优源）**——脚本并发探测两个 registry 的延迟，自动选最快的，完成拉取 + 启动（iStoreOS 若无 bash，先 `opkg install bash`，或用下面的 compose 路径）：
 
@@ -35,7 +35,7 @@ iStoreOS 的 Docker 默认用 `network_mode: host`。路由器本身就是网络
 curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/install-online.sh | bash
 ```
 
-> 国内用户把 compose 里的 `image:` 换成阿里云地址也能加速：`registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest`
+> 国内用户把 compose 里的 `image:` 换成阿里云地址也能加速：`registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest`
 
 ## 安装
 
@@ -75,7 +75,7 @@ ftp:
 ## 升级与回滚
 
 - **手动（推荐）：** `cd /mnt/sata1/mibee-nvr && docker compose pull && docker compose up -d`。
-- **固定 tag / 回滚：** 镜像 tag 锁到某个发布版本（`mibeenvr:0.16.0`），重建，并保留旧 tag 以便回滚。
+- **固定 tag / 回滚：** 镜像 tag 锁到某个发布版本（`mibee-nvr:0.16.0`），重建，并保留旧 tag 以便回滚。
 - **自动升级：** 可选的 Watchtower profile——见[自动升级指南](deployment-autoupdate.md)。
 
 `/data` 下的数据（录像、数据库、配置、模型）不受容器重建影响。
