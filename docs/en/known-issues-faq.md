@@ -52,16 +52,16 @@ Currently covering: **v0.16 (v0.16.0 – v0.16.2, latest) · v0.15 (v0.15.0) · 
 - **If you don't want to touch the camera**: watching live in a browser needs no switch — the web UI ships an H.265 software decoder and picks playback protocols automatically; to feed H.264-only downstream devices, edit the camera → push targets → set the transcode policy to "Auto" (transcodes to H.264 in real time on push); to play existing recordings on legacy devices, use Settings → Transcoding to convert them in the background.
 
 
-### Daily timelapse spans 08:00 → next-day 08:00 instead of a full day
+### Timezone off by 8 hours: timelapse windows start 08:00 / recording folder names don't match the clock
 
-- **Affected**: all versions. Merge windows align to midnight **in the selected timezone**; the following two situations make that effectively UTC midnight, which reads as 08:00 → next-day 08:00 in UTC+8:
+- **Affected**: all versions. Merge windows align to midnight **in the selected timezone**, and recording folder/file names are bucketed in the **server / container** system timezone; the following two situations make both effectively UTC, which reads as an 8-hour offset in UTC+8 (folder names 8 hours behind / daily timelapse windows 08:00 → next-day 08:00):
   1. The timezone is set to "Server timezone" (follow the system) — that follows the **server / container** system timezone, and Docker containers default to UTC;
   2. The timezone was changed but the service was not restarted — the automatic merge resolves its timezone **at startup**; saving the setting does not re-align running windows.
 - **Workaround**:
   1. Settings → General: change the timezone to an explicit `Asia/Shanghai` (do not use "Server timezone"), and save;
-  2. Restart the NVR service / container — automatic merges align correctly from the next local midnight;
-  3. Previously merged artifacts are not re-cut automatically: trigger a manual merge per date (the manual merge interprets dates in the currently saved timezone — effective immediately, no restart needed), e.g. `curl -u admin:PASSWORD -X POST "http://NVR_IP:9090/api/timelapse/{CAMERA_ID}/merge?date=2026-12-05"`; delete and re-merge old wrong-boundary artifacts as needed.
-- **Fix**: in progress — from the next release, saving the timezone applies immediately (automatic schedules hot-swap, no restart needed); the settings page also spells out what "Server timezone" means under Docker.
+  2. Restart the NVR service / container — automatic merges align correctly from the next local midnight, and new recording folders are named in the selected timezone;
+  3. Previously merged artifacts are not re-cut automatically: trigger a manual merge per date (the manual merge interprets dates in the currently saved timezone — effective immediately, no restart needed), e.g. `curl -u admin:PASSWORD -X POST "http://NVR_IP:9090/api/timelapse/{CAMERA_ID}/merge?date=2026-12-05"`; delete and re-merge old wrong-boundary artifacts as needed. Existing folder names are not renamed retroactively.
+- **Fix**: landed — an explicitly selected timezone now also drives recording folder/file naming from startup (takes effect on restart after saving); automatic schedules hot-swap on save; the fnOS app package follows the host system timezone automatically, so default installs name folders correctly out of the box; the settings page spells out these semantics.
 
 ## v0.15 line (v0.15.0)
 

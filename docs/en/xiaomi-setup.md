@@ -32,6 +32,8 @@ MiBee NVR provides comprehensive support for Xiaomi cloud cameras through the CS
 | **Mijia** | `chuangmi.camera.v2` | TUTK | ✅ Full | Basic indoor camera (legacy) |
 
 **Important**: Both CS2 and TUTK protocol cameras are now supported. TUTK models use the legacy protocol via `internal/tutk/`. Two-way audio is available for TUTK models only (CS2 models are blocked because two-way audio requires the TUTK transport).
+
+**Newer models (not yet supported)**: Xiaomi Smart Camera C500 / C500 Pro, Xiaomi Camera 4 series (incl. zoom editions) and other recent models use the next-generation MTP P2P protocol, which the current version does not support yet — after Mi Home sign-in these devices cannot be fetched or connected; that is expected, not a malfunction, and support is planned. As a stopgap, bridge them to RTSP with the community go2rtc solution, then add them as a manual RTSP camera in the NVR.
 ## Configuration
 
 ### Basic Configuration
