@@ -39,7 +39,7 @@ v4l2-ctl -d /dev/video10 --list-formats-ext
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -112,7 +112,7 @@ vainfo
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -183,7 +183,7 @@ sudo systemctl restart docker
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -256,7 +256,7 @@ docker exec mibee-nvr ffmpeg -encoders | grep nvenc
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -349,7 +349,7 @@ docker run -v $(pwd)/my-ffmpeg:/data/tools/ffmpeg ...
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     network_mode: host          # NAS 必须：ONVIF 多播发现直达 LAN

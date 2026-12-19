@@ -44,8 +44,8 @@ log() { echo "[mibee-nvr main] $*" >> "${TRIM_PKGVAR:-/tmp}/mibee-nvr-main.log" 
 # and pull the multi-arch image from whichever registry answers faster (ACR wins
 # ties — mainland-China NASes are the reason the online package exists). The
 # pulled image is re-tagged to the local name the container run expects.
-GHCR_PREFIX="ghcr.io/mi-bee-studio/mibeenvr"
-ACR_PREFIX="registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr"
+GHCR_PREFIX="ghcr.io/mi-bee-studio/mibee-nvr"
+ACR_PREFIX="registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr"
 
 probe_registry() {  # probe_registry <url> → prints latency ms or "fail"
   local url="$1"

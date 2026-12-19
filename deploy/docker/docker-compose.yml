@@ -24,7 +24,7 @@
 #   and remove the "ports" section below.
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
 
@@ -80,7 +80,7 @@ services:
   # Enable with:
   #   docker compose --profile auto-update up -d
   #
-  # Watchtower pulls a new mibeenvr image on a schedule and recreates ONLY the
+  # Watchtower pulls a new mibee-nvr image on a schedule and recreates ONLY the
   # mibee-nvr container (the label above + WATCHTOWER_LABEL_ENABLE scope it).
   # Recordings/DB/config live in ./data, so recreation never touches your data.
   #

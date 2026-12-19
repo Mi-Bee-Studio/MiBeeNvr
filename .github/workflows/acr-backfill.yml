@@ -1,0 +1,79 @@
+# One-off backfill: copy already-released ghcr images to the Alibaba Cloud ACR
+# mirror without waiting for the next release. Dispatch-only; needs the same
+# opt-in as the release mirror (Variable ENABLE_ACR, Secrets
+# ACR_ACCESSKEY_ID/ACR_ACCESSKEY_SECRET — either ACCESSKEY_ID or
+# ACCESS_KEY_ID spelling works). ghcr stays the source of truth.
+#
+# Both names are mirrored — the aligned `mibee-nvr` repo and the legacy
+# `mibeenvr` alias — so users who pull by either name find history on ACR,
+# not just on ghcr.
+#
+# Ordering: pre-rename tags lived on ghcr only under the legacy name until
+# ghcr-alias-backfill ran. Dispatch that first so the mibee-nvr source exists
+# (a missing source tag warns and continues — it does not abort the run).
+#
+# Inventory note: ghcr holds exact-version images from v0.11.0 (2026-08-31)
+# onward only — earlier releases predate the registry push step in the
+# release workflow, so tags like 0.10.1 do not exist on any registry and
+# cannot be mirrored.
+name: acr-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Space-separated exact ghcr tags to mirror (default: all stable releases since image push began)'
+        required: false
+        default: '0.11.0 0.12.0 0.13.0 0.13.1 0.14.0 0.14.1 0.15.0 0.16.0 0.16.1 0.16.2 0.16.3'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  backfill:
+    if: vars.ENABLE_ACR == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror tags ghcr → ACR (skopeo)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
+          ACR_REPO: ${{ vars.ACR_REPO || 'mibeestudio/mibee-nvr' }}
+          ACR_REPO_ALIAS: ${{ vars.ACR_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
+          ACR_ACCESSKEY_ID: ${{ secrets.ACR_ACCESSKEY_ID || secrets.ACR_ACCESS_KEY_ID }}
+          ACR_ACCESSKEY_SECRET: ${{ secrets.ACR_ACCESS_KEY_SECRET || secrets.ACR_ACCESSKEY_SECRET }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq skopeo
+          failed=""
+          for tag in ${TAGS}; do
+            echo "::group::Mirror tag ${tag}"
+            # Per-tag continue: one bogus/missing source tag must not abort
+            # the rest of the backfill; failures are reported at the end.
+            # Two copies per tag: the aligned mibee-nvr and the legacy
+            # mibeenvr alias (same tags on ACR).
+            if skopeo copy --all --retry-times 3 \
+                 "docker://ghcr.io/mi-bee-studio/mibee-nvr:${tag}" \
+                 "docker://${ACR_REGISTRY}/${ACR_REPO}:${tag}" \
+                 --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+                 --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}" \
+              && skopeo copy --all --retry-times 3 \
+                 "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+                 "docker://${ACR_REGISTRY}/${ACR_REPO_ALIAS}:${tag}" \
+                 --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+                 --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"; then
+              echo "ok: ${tag}"
+            else
+              echo "::warning::mirror failed for ${tag}"
+              failed="${failed} ${tag}"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "${failed}" ]; then
+            echo "Failed tags:${failed}"
+            exit 1
+          fi
+          echo "All requested tags mirrored."

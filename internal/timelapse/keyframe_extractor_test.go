@@ -470,8 +470,13 @@ func TestKeyframeExtractor_SegmentRotation(t *testing.T) {
 		time.Sleep(60 * time.Millisecond)
 	}
 
-	// Wait for last segment to close.
-	time.Sleep(100 * time.Millisecond)
+	// Wait for the rotation close — the finalize path does a real fsync, so
+	// a fixed sleep flakes on a slow CI disk. Poll the observable state
+	// instead (same pattern as the snapshot capturer rotation test).
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && store.closedCount() < 1 {
+		time.Sleep(20 * time.Millisecond)
+	}
 
 	// Should have multiple segments with at least one closed.
 	if store.closedCount() < 1 {
@@ -715,8 +720,12 @@ func TestKeyframeExtractor_MultipleSegmentsOverTime(t *testing.T) {
 		time.Sleep(40 * time.Millisecond)
 	}
 
-	// Wait for final segment to close.
-	time.Sleep(200 * time.Millisecond)
+	// Wait for final segment to close (poll — the finalize path fsyncs and
+	// a fixed sleep flakes on a slow CI disk).
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && (store.closedCount() < 1 || db.recordingCount() < 1) {
+		time.Sleep(20 * time.Millisecond)
+	}
 
 	// Should have multiple segments and recordings.
 	if store.segmentCount() < 2 {

@@ -7,9 +7,9 @@
 # 必要条件。host 模式下不要再写 ports: 端口映射。
 services:
   mibee-nvr:
-    image: registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest
+    image: registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest
     # 海外用户可换回 ghcr（内容完全一致）：
-    # image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    # image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     network_mode: host

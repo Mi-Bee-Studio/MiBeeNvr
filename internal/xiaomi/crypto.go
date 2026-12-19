@@ -9,9 +9,12 @@ package xiaomi
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 
 	"golang.org/x/crypto/chacha20"
+	"golang.org/x/crypto/curve25519"
 	"golang.org/x/crypto/nacl/box"
+	"golang.org/x/crypto/salsa20/salsa"
 )
 
 func GenerateKey() ([]byte, []byte, error) {
@@ -23,14 +26,32 @@ func GenerateKey() ([]byte, []byte, error) {
 }
 
 func CalcSharedKey(devicePublicB64, clientPrivateB64 string) ([]byte, error) {
-	var sharedKey, publicKey, privateKey [32]byte
-	if _, err := hex.Decode(publicKey[:], []byte(devicePublicB64)); err != nil {
+	// Both args are hex-encoded 32-byte X25519 keys. Reject missing or
+	// malformed keys before touching the curve: hex.Decode would otherwise
+	// leave a partially-filled array, including the all-zero key.
+	devicePub, err := hex.DecodeString(devicePublicB64)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := hex.Decode(privateKey[:], []byte(clientPrivateB64)); err != nil {
+	clientPriv, err := hex.DecodeString(clientPrivateB64)
+	if err != nil {
 		return nil, err
 	}
-	box.Precompute(&sharedKey, &publicKey, &privateKey)
+	if len(devicePub) != 32 || len(clientPriv) != 32 {
+		return nil, fmt.Errorf("invalid key length: device public %d bytes, client private %d bytes (want 32 each)", len(devicePub), len(clientPriv))
+	}
+
+	// Same derivation as box.Precompute (X25519 + HSalsa20 with a zero nonce),
+	// but box.Precompute panics on a low-order peer point since x/crypto
+	// v0.61 — a malformed device key must surface as an error here, not take
+	// the process down.
+	shared, err := curve25519.X25519(clientPriv, devicePub)
+	if err != nil {
+		return nil, fmt.Errorf("compute shared key: %w", err)
+	}
+	var sharedKey [32]byte
+	copy(sharedKey[:], shared)
+	salsa.HSalsa20(&sharedKey, &[16]byte{}, &sharedKey, &salsa.Sigma)
 	return sharedKey[:], nil
 }
 

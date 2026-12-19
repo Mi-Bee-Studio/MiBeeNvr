@@ -25,12 +25,12 @@ docker compose up -d         # 用新镜像重建容器
 
 ### 回滚
 
-把镜像 tag 固定到某个发布版本，回滚就很轻松。`mibeenvr` 镜像每次发布都推送 `{version}`、`{major}.{minor}`、`{major}`、`latest`。在 compose 里设固定 tag，如：
+把镜像 tag 固定到某个发布版本，回滚就很轻松。`mibee-nvr` 镜像每次发布都推送 `{version}`、`{major}.{minor}`、`{major}`、`latest`。在 compose 里设固定 tag，如：
 
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:0.16.0   # 固定，可复现
+    image: ghcr.io/mi-bee-studio/mibee-nvr:0.16.0   # 固定，可复现
 ```
 
 回滚时把 tag 改回上一个版本，`docker compose up -d` 即可。若想保留回滚镜像，**不要**把 `:latest` 和自动清理一起用。

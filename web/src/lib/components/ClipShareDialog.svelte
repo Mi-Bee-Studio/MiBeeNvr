@@ -4,6 +4,7 @@
   import { showToast } from '$lib/toast.svelte';
   import { createClip, createClipRange, getClip, shareClip, type ClipInfo } from '$lib/api';
   import { enforceMinLength, percentOf, rangeFromDrag, timeAtRatio } from '$lib/clip-range';
+  import QrCode from '$lib/components/QrCode.svelte';
 
   let { recordingId, durationSec, open, onclose, wallRange = null }: {
     recordingId: string;
@@ -20,6 +21,7 @@
   let link = $state('');
   let busy = $state(false);
   let copied = $state(false);
+  let showQR = $state(false);
   let barEl = $state<HTMLDivElement | null>(null);
   let dragAnchor: number | null = $state(null);
 
@@ -75,6 +77,7 @@
     busy = true;
     link = '';
     copied = false;
+    showQR = false;
     try {
       const res = wallRange
         ? await createClipRange(wallRange.cameraId, wallRange.startISO, wallRange.endISO)
@@ -167,7 +170,16 @@
         <div class="flex items-center gap-2">
           <input class="input flex-1 text-xs" readonly value={link} />
           <button class="btn btn-sm" onclick={copy}>{#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}</button>
+          <!-- Face-to-face share: scan the same short link on a phone. -->
+          <button class="btn btn-ghost btn-sm" onclick={() => (showQR = !showQR)} aria-label={t('clip.showQR')}>
+            {t('clip.showQR')}
+          </button>
         </div>
+        {#if showQR}
+          <div class="flex justify-center py-1">
+            <QrCode value={link} size={160} label={t('clip.qrLabel')} />
+          </div>
+        {/if}
         <p class="text-xs th-text-muted">{t('clip.expiry')}</p>
       {/if}
     </div>
