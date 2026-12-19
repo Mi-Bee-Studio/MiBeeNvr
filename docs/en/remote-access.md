@@ -58,7 +58,7 @@ Add a tailscale sidecar next to the NVR in your `docker-compose.yml`:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     volumes:
       - ./data:/data
     network_mode: "service:tailscale"   # Key: share the tailscale network stack
@@ -98,7 +98,7 @@ After starting, the `mibee-nvr` device appears in the Tailscale admin console. R
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     volumes:
       - ./data:/data
     ports:

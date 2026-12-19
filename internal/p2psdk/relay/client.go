@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/curve25519"
 	"golang.org/x/crypto/nacl/box"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2psdk/e2ee"
@@ -535,6 +536,13 @@ func (c *Client) Connect(ctx context.Context, serverURL string, serverPubKeyHex 
 	}
 	if len(keyBytes) != KeyLen {
 		return fmt.Errorf("invalid server pub key length: %d", len(keyBytes))
+	}
+	// box.Seal panics on a low-order peer key since x/crypto v0.61, and the
+	// relay public key arrives from the network (welcome / repoint override):
+	// reject it up front instead of letting a malicious or broken server
+	// crash the process on the first auth frame.
+	if _, err := curve25519.X25519(c.privKey[:], keyBytes); err != nil {
+		return fmt.Errorf("invalid server pub key: %w", err)
 	}
 	copy(c.serverPubKey[:], keyBytes)
 

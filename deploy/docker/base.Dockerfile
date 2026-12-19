@@ -1,6 +1,6 @@
 # MiBee NVR base runtime image — Alpine + FFmpeg + toolchain
 #
-# This image is built PERIODICALLY (monthly cron or manual trigger) via
+# This image is built DAILY (cron or manual trigger) via
 # .github/workflows/base-image.yml, NOT on every release.
 # It eliminates the need for QEMU in the release Docker build.
 #
@@ -18,4 +18,9 @@
 # picked up while pinned to it. Major ffmpeg version may differ on this
 # branch — smoke-test H.265↔H.264 transcoding after the base rebuild.
 FROM alpine:3.24
-RUN apk add --no-cache su-exec tzdata ffmpeg xz
+# `apk upgrade` first: `apk add` alone never touches the packages the alpine
+# image already ships (busybox, openssl, zlib — exactly the ones that collect
+# CVEs), and that image lags the apk repo by however long since its own build.
+# The workflow builds this layer with caching disabled for the same reason: a
+# reused layer would silently freeze the package set.
+RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata ffmpeg xz

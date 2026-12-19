@@ -12,8 +12,8 @@ ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认
 
 | Registry | 地址 | 适用 |
 |---|---|---|
-| GitHub ghcr | `ghcr.io/mi-bee-studio/mibeenvr` | 海外（默认） |
-| 阿里云 ACR | `registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr` | **中国大陆推荐**（匿名直拉、免登录、免 PAT） |
+| GitHub ghcr | `ghcr.io/mi-bee-studio/mibee-nvr` | 海外（默认） |
+| 阿里云 ACR | `registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr` | **中国大陆推荐**（匿名直拉、免登录、免 PAT） |
 
 **SSH 一键安装（自动判断最优源）**——脚本并发探测两个 registry 的延迟，自动选最快的，完成拉取 + 启动：
 
@@ -21,7 +21,7 @@ ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认
 curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/install-online.sh | bash
 ```
 
-> 不会 SSH？走下面的 Docker → Compose 路径即可。国内用户把 compose 里的 `image:` 换成阿里云地址也能加速：`registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest`
+> 不会 SSH？走下面的 Docker → Compose 路径即可。国内用户把 compose 里的 `image:` 换成阿里云地址也能加速：`registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest`
 
 ## 通过 Docker → Compose 安装
 
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/
    ```yaml
    services:
      mibee-nvr:
-       image: ghcr.io/mi-bee-studio/mibeenvr:latest
+       image: ghcr.io/mi-bee-studio/mibee-nvr:latest
        container_name: mibee-nvr
        restart: unless-stopped
        network_mode: host          # ONVIF 自动发现所需
@@ -83,7 +83,7 @@ ftp:
 
 ## 升级与回滚
 
-见[自动升级指南](deployment-autoupdate.md)。在项目里 `docker compose pull && up -d`，或固定 tag（`mibeenvr:0.16.0`）以便回滚。映射路径下的数据在重建中保持不变。
+见[自动升级指南](deployment-autoupdate.md)。在项目里 `docker compose pull && up -d`，或固定 tag（`mibee-nvr:0.16.0`）以便回滚。映射路径下的数据在重建中保持不变。
 
 ## 进入官方应用商店（可选）
 

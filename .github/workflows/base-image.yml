@@ -1,15 +1,23 @@
 name: Base Image
 
 # Builds the pre-built runtime base image (Alpine + FFmpeg + toolchain).
-# This runs PERIODICALLY, not on every release — it eliminates QEMU from
-# the release Docker build by pre-baking ffmpeg/ffprobe/xz per architecture.
+# This runs DAILY, not on every release: it eliminates QEMU from the release
+# Docker build by pre-baking ffmpeg/ffprobe/xz per architecture, and it is how
+# Alpine security fixes reach the release images (those are rebuilt only at
+# release time and have no package step of their own).
 #
-# Trigger: manual, monthly cron (security patches), or base.Dockerfile change.
+# Trigger: manual, daily cron (security patches), or base.Dockerfile change.
+#
+# Publishing is gated. The build lands on a staging tag, Trivy scans every
+# platform of the manifest list, and only a clean image (no HIGH/CRITICAL
+# OS-package CVE that Alpine already ships a fix for) is promoted to :v1 and
+# :latest. A failing scan leaves the previous base in place instead of
+# publishing a known-vulnerable one.
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 3 1 * *'  # 1st of month, 03:00 UTC
+    - cron: '0 3 * * *'  # daily, 03:00 UTC
   push:
     branches: [main]
     paths:
@@ -22,6 +30,10 @@ permissions:
 concurrency:
   group: base-image
   cancel-in-progress: true
+
+env:
+  BASE_IMAGE: ghcr.io/mi-bee-studio/mibeenvr-base
+  TRIVY_VERSION: 0.77.0
 
 jobs:
   build:
@@ -42,15 +54,51 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push base image
+      # no-cache is the point of this job: a cached apk layer would republish
+      # yesterday's package set. The image is tiny, the build takes about a
+      # minute, and there is nothing here worth caching.
+      - name: Build and push staging image
         uses: docker/build-push-action@v6
         with:
           context: deploy/docker
           file: deploy/docker/base.Dockerfile
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
-          tags: |
-            ghcr.io/mi-bee-studio/mibeenvr-base:v1
-            ghcr.io/mi-bee-studio/mibeenvr-base:latest
-          cache-from: type=gha,scope=base-image
-          cache-to: type=gha,scope=base-image,mode=max
+          no-cache: true
+          tags: ${{ env.BASE_IMAGE }}:next
+          provenance: false
+          sbom: false
+
+      # One scan per platform, addressed by that platform's manifest digest:
+      # pulling the tag would only scan the runner's own architecture.
+      # --ignore-unfixed keeps the gate to CVEs Alpine has a fix for — exactly
+      # the ones this rebuild exists to pick up.
+      - name: Scan every platform (gate)
+        run: |
+          set -euo pipefail
+          mapfile -t pairs < <(docker buildx imagetools inspect --format '{{json .Manifest}}' "${BASE_IMAGE}:next" \
+            | jq -r '.manifests[] | select(.platform.os == "linux")
+                     | "\(.platform.architecture)\(if .platform.variant then "/" + .platform.variant else "" end) \(.digest)"')
+          status=0
+          for pair in "${pairs[@]}"; do
+            arch="${pair%% *}"; digest="${pair##* }"
+            echo "::group::Trivy linux/${arch} (${digest})"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              "aquasec/trivy:${TRIVY_VERSION}" image \
+              --scanners vuln --pkg-types os --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 1 --timeout 10m \
+              "${BASE_IMAGE}@${digest}" || status=1
+            echo "::endgroup::"
+          done
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::staging base has HIGH/CRITICAL OS-package CVEs with a fix available; :v1 and :latest were left untouched"
+            exit 1
+          fi
+
+      # Registry-side copy of the whole manifest list (all arches, no pull).
+      - name: Promote to :v1 and :latest
+        run: |
+          docker buildx imagetools create \
+            --tag "${BASE_IMAGE}:v1" \
+            --tag "${BASE_IMAGE}:latest" \
+            "${BASE_IMAGE}:next"

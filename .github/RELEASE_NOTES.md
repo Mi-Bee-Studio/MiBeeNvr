@@ -27,7 +27,7 @@
 > <emoji> **<版本号> 发布。** <2-3 句话说明这个版本的性质(正式版/补丁版/预览版)、
 > 相对上一版本的核心价值、是否推荐升级。>
 
-> Docker 镜像:`ghcr.io/mi-bee-studio/mibeenvr:<版本号>`(或 `:latest`),多架构 amd64/arm64/armv7。
+> Docker 镜像:`ghcr.io/mi-bee-studio/mibee-nvr:<版本号>`(或 `:latest`),多架构 amd64/arm64/armv7。
 > <可选:飞牛 fnOS 包 / 其它平台特殊说明>
 
 ---
@@ -61,7 +61,7 @@ docker run -d --network host \
   -v /mnt/data/mibee-nvr:/data \
   -e NVR_DATA_DIR=/data \
   --name mibee-nvr --restart unless-stopped \
-  ghcr.io/mi-bee-studio/mibeenvr:<版本号>
+  ghcr.io/mi-bee-studio/mibee-nvr:<版本号>
 
 # 一键安装(systemd 二进制)
 curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/install.sh | sudo bash
@@ -79,7 +79,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/install
 - **<要点>** (<PR 号>): <英文说明>。
 - ...
 
-**Images:** `ghcr.io/mi-bee-studio/mibeenvr:<版本号>` / `:latest` — multi-arch amd64/arm64/armv7.
+**Images:** `ghcr.io/mi-bee-studio/mibee-nvr:<版本号>` / `:latest` — multi-arch amd64/arm64/armv7.
 ```
 
 ---
