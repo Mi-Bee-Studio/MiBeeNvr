@@ -74,7 +74,7 @@ export async function xiaomiSync(signal?: AbortSignal): Promise<{ synced: number
   return apiRequest('/xiaomi/sync', { method: 'POST', signal });
 }
 
-// --- QR-code login (#82) — scan with the Mi Home app; the long-poll target
+// --- QR-code login — scan with the Mi Home app; the polling target
 // lives server-side, the frontend only sees the QR image URL + session id ---
 
 export interface XiaomiQRStartResponse {
@@ -84,7 +84,7 @@ export interface XiaomiQRStartResponse {
 }
 
 export interface XiaomiQRPollResponse {
-  status: 'waiting' | 'expired' | 'success';
+  status: 'waiting' | 'scanned' | 'expired' | 'success';
   user_id?: string;
 }
 
@@ -96,8 +96,9 @@ export async function xiaomiQRStart(region?: string, signal?: AbortSignal): Prom
   });
 }
 
-// One long-poll round (the server holds the request up to ~12s while the
-// scan is pending). status 'waiting' → poll again.
+// Reads the session status; answers at once — the server keeps the hold on
+// Xiaomi, so callers poll on a short interval. 'waiting' / 'scanned' → poll
+// again.
 export async function xiaomiQRPoll(sessionId: string, signal?: AbortSignal): Promise<XiaomiQRPollResponse> {
   return apiRequest(`/xiaomi/qr/poll?session_id=${encodeURIComponent(sessionId)}`, { signal });
 }

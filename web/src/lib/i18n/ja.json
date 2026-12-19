@@ -1792,6 +1792,7 @@
   "xiaomi.qrHint": "Mi Home アプリ（マイページ → スキャン）で QR コードをスキャンしてログイン。パスワードの入力は不要です。",
   "xiaomi.qrShow": "QRコードを表示",
   "xiaomi.qrWaiting": "スキャン待ち…",
+  "xiaomi.qrScanned": "スキャン済み — スマホでログインを確認してください",
   "xiaomi.qrExpired": "QRコードの有効期限が切れました。",
   "xiaomi.qrRefresh": "新しいQRコードを表示",
   "xiaomi.qrCancel": "キャンセル",

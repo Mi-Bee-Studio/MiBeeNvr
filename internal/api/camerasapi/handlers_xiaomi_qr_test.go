@@ -1,6 +1,6 @@
 package camerasapi
 
-// Handler tests for the QR login endpoints (#82). A stub CloudProxy drives
+// Handler tests for the QR login endpoints. A stub CloudProxy drives
 // the status machine; persistence is exercised through the real config
 // save path with a throwaway file.
 
@@ -124,6 +124,15 @@ func TestXiaomiQRPollHandler(t *testing.T) {
 	require.NoError(t, err)
 	defer res2.Body.Close()
 	require.Equal(t, http.StatusBadRequest, res2.StatusCode)
+
+	// scanned passes through unchanged so the frontend can label it.
+	proxyS := &stubQRProxy{poll: &QRLoginPoll{Status: QRStatusScanned}}
+	resS, err := http.Get(qrTestServer(t, proxyS).URL + "/api/xiaomi/qr/poll?session_id=sess-1")
+	require.NoError(t, err)
+	defer resS.Body.Close()
+	var scanned map[string]string
+	require.NoError(t, json.NewDecoder(resS.Body).Decode(&scanned))
+	require.Equal(t, QRStatusScanned, scanned["status"])
 
 	// Success persists the token via the real config save path.
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")

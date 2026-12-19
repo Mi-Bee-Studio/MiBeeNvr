@@ -1776,6 +1776,7 @@
   "xiaomi.qrHint": "Отсканируйте код в приложении Mi Home (Профиль → Сканер) — пароль не нужен.",
   "xiaomi.qrShow": "Показать QR-код",
   "xiaomi.qrWaiting": "Ожидание сканирования…",
+  "xiaomi.qrScanned": "Отсканировано — подтвердите вход на телефоне",
   "xiaomi.qrExpired": "QR-код истёк.",
   "xiaomi.qrRefresh": "Новый QR-код",
   "xiaomi.qrCancel": "Отмена",

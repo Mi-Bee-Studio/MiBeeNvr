@@ -26,9 +26,12 @@
     // Refreshes the parent's camera list. Awaited after an add, so the
     // device's button stays disabled until the list shows the new camera.
     oncameraadded?: () => void | Promise<void>;
+    // QR login status-read interval (ms). A seam for tests; the default
+    // matches the server-side session lifetime.
+    qrPollIntervalMs?: number;
   }
 
-  let { protocol, cameras, oncameraadded }: Props = $props();
+  let { protocol, cameras, oncameraadded, qrPollIntervalMs = 2000 }: Props = $props();
 
   // ONVIF state
   let scanning = $state(false);
@@ -62,11 +65,12 @@
   let xiaomiVerifyTicket = $state('');
   let xiaomiVerifyTarget = $state('');
   let xiaomiVerifyType = $state<'phone' | 'email' | ''>('');
-  // QR-code login (#82): scan with the Mi Home app — no password typed here.
+  // QR-code login: scan with the Mi Home app — no password typed here.
   let xiaomiLoginMode = $state<'password' | 'qr'>('password');
   let xiaomiQRUrl = $state('');
   let xiaomiQRSessionId = $state('');
-  let xiaomiQRState = $state<'idle' | 'waiting' | 'expired'>('idle');
+  let xiaomiQRState = $state<'idle' | 'waiting' | 'scanned' | 'expired'>('idle');
+  let xiaomiQRDeadline = 0;
 
   onDestroy(() => {
     // Drop the session id so a still-running poll loop stops on its next check.
@@ -81,6 +85,7 @@
       xiaomiQRSessionId = res.session_id;
       xiaomiQRUrl = res.qr;
       xiaomiQRState = 'waiting';
+      xiaomiQRDeadline = Date.now() + res.expires_in * 1000;
       void pollXiaomiQR(res.session_id);
     } catch (e: any) {
       xiaomiError = friendlyError(e, 'xiaomi.authFailed');
@@ -89,11 +94,19 @@
     }
   }
 
+  // The server keeps the hold on Xiaomi for the whole session; this only
+  // reads its outcome, so a short interval of short requests is enough.
   async function pollXiaomiQR(sessionId: string) {
-    while (sessionId === xiaomiQRSessionId && xiaomiQRState === 'waiting') {
+    while (sessionId === xiaomiQRSessionId && (xiaomiQRState === 'waiting' || xiaomiQRState === 'scanned')) {
+      await new Promise((r) => setTimeout(r, qrPollIntervalMs));
+      if (sessionId !== xiaomiQRSessionId) return; // refreshed or dismissed meanwhile
+      if (Date.now() > xiaomiQRDeadline) {
+        xiaomiQRState = 'expired';
+        return;
+      }
       try {
         const res = await xiaomiQRPoll(sessionId);
-        if (sessionId !== xiaomiQRSessionId) return; // refreshed or dismissed meanwhile
+        if (sessionId !== xiaomiQRSessionId) return;
         if (res.status === 'success') {
           xiaomiQRState = 'idle';
           xiaomiLoggedIn = true;
@@ -105,10 +118,9 @@
           xiaomiQRState = 'expired';
           return;
         }
+        if (res.status === 'scanned') xiaomiQRState = 'scanned';
       } catch {
-        // Transient network error — pause briefly and keep waiting while the
-        // session is still the active one.
-        await new Promise((r) => setTimeout(r, 2000));
+        // Transient error — the next round asks again.
       }
     }
   }
@@ -706,7 +718,7 @@
       </div>
 
       {#if !xiaomiLoggedIn}
-        <!-- Login mode: password or Mi Home QR scan (#82) -->
+        <!-- Login mode: password or Mi Home QR scan -->
         <div class="flex gap-2 mb-3">
           <button
             type="button"
@@ -734,11 +746,12 @@
                 {/if}
                 {t('xiaomi.qrShow')}
               </button>
-            {:else if xiaomiQRState === 'waiting'}
-              <div class="flex flex-col items-center gap-3 py-2">
+            {:else if xiaomiQRState === 'waiting' || xiaomiQRState === 'scanned'}
+              <div class="flex flex-col items-center gap-3 py-2" data-qr-state={xiaomiQRState}>
                 <img src={xiaomiQRUrl} alt={t('xiaomi.qrHint')} class="w-44 h-44 rounded-md border th-border bg-white" />
                 <p class="text-sm th-text-secondary flex items-center gap-2">
-                  <span class="spinner"></span>{t('xiaomi.qrWaiting')}
+                  {#if xiaomiQRState === 'waiting'}<span class="spinner"></span>{/if}
+                  {xiaomiQRState === 'scanned' ? t('xiaomi.qrScanned') : t('xiaomi.qrWaiting')}
                 </p>
                 <button type="button" class="btn btn-ghost btn-sm" onclick={handleXiaomiQRReset}>{t('xiaomi.qrCancel')}</button>
               </div>
