@@ -1387,6 +1387,7 @@
   "about.diagnosticsDownloaded": "诊断包已开始下载",
   "about.diagnosticsFailed": "诊断包生成失败",
   "about.brandTagline": "网络视频录像机",
+  "about.scanToOpen": "手机扫码打开 NVR",
   "about.currentVersion": "当前版本",
   "about.latestVersion": "最新版本",
   "about.lastChecked": "上次检查",
@@ -2500,6 +2501,8 @@
   "clip.working": "生成中…",
   "clip.result": "{dur}s · {size} MB",
   "clip.expiry": "链接 24 小时有效，可直接发给别人（无需登录）。",
+  "clip.showQR": "二维码",
+  "clip.qrLabel": "片段分享链接二维码",
   "clip.ready": "片段已生成，链接已复制可用",
   "clip.failed": "片段生成失败",
   "clip.badRange": "结束时间必须大于开始时间"
