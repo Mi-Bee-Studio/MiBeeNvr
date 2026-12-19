@@ -52,7 +52,7 @@ type TranscodeQueue struct {
 	stopped      bool
 	completionFn CompletionFunc // optional post-completion callback
 
-	capsMu     sync.RWMutex // guards caps hot-swap (Reprobe, #85 Phase 2)
+	capsMu     sync.RWMutex // guards caps hot-swap (Reprobe)
 	hwFallback sync.Map     // camera ID → struct{}: hardware failed once, run software until re-probe/restart
 }
 
@@ -70,7 +70,7 @@ type QueueConfig struct {
 	// unlimited.
 	MaxPendingTasks int
 
-	// ForceSoftware (advanced escape hatch, #85 Phase 2): run every task with
+	// ForceSoftware (advanced escape hatch): run every task with
 	// software encoders regardless of the probe result.
 	ForceSoftware bool
 	// ExtraArgsFor resolves the advanced extra_args list for a camera at task
@@ -408,8 +408,7 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 	}
 
 	// Convert storage task to transcoding options with default preset, then
-	// apply the advanced escape hatches and the runtime fallback marker
-	// (#85 Phase 2).
+	// apply the advanced escape hatches and the runtime fallback marker.
 	opts := q.taskToOptions(task, "")
 	if q.config.ForceSoftware || q.hwFallbackActive(task.CameraID) {
 		opts.ForceSoftware = true
@@ -523,7 +522,7 @@ func (q *TranscodeQueue) runWorker(ctx context.Context, task *storage.TranscodeT
 		return
 	}
 
-	// Runtime hw→sw fallback (#85 Phase 2): one hardware failure retries
+	// Runtime hw→sw fallback: one hardware failure retries
 	// immediately with software encoders and marks the camera so subsequent
 	// tasks skip the broken path until re-probe or restart. The task record
 	// carries the trajectory (final command = software attempt).
@@ -600,7 +599,7 @@ func (q *TranscodeQueue) capsSnapshot() *HardwareCapabilities {
 	return q.caps
 }
 
-// RefreshCaps hot-swaps the probe result after a re-probe (#85 Phase 2):
+// RefreshCaps hot-swaps the probe result after a re-probe:
 // subsequent tasks build commands from the fresh capabilities without a
 // restart. Also clears the runtime hw→sw fallback markers — the operator
 // re-probing just changed something on purpose.

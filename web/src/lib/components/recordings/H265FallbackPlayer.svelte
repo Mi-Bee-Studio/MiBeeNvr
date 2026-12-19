@@ -1,6 +1,6 @@
 <script lang="ts">
   // Decode-fallback player for H.265 recordings on browsers without MSE-HEVC
-  // (#1399 回放兼容线): fetches the MP4, demuxes it, and decodes through the
+  // (#1399): fetches the MP4, demuxes it, and decodes through the
   // shared webcodecs-player Decoder (WebCodecs first, WASM libde265 fallback)
   // into a canvas. Audio (when the file has a track) plays through a hidden
   // <audio> element with the same URL and doubles as the playback clock.

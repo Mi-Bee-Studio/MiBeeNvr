@@ -1,6 +1,6 @@
 /**
  * Minimal MP4 demuxer for the playback-page H.265/H.264 decode fallback
- * (#1399 follow-up — "回放兼容线").
+ * (#1399 follow-up).
  *
  * The live paths stream a custom WS protocol that already carries raw NAL
  * units; recorded files are progressive MP4, which the browsers without

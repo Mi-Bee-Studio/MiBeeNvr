@@ -85,7 +85,7 @@ type TranscodeOptions struct {
 	CRF int `json:"crf"`
 	// ExtraArgs are appended verbatim after every built flag, before the
 	// output path — FFmpeg last-wins, so they can override the encoder
-	// choice (advanced escape hatch, #85 Phase 2). Exec-array only, no shell.
+	// choice (advanced escape hatch). Exec-array only, no shell.
 	ExtraArgs []string `json:"extra_args,omitempty"`
 }
 

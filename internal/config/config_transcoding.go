@@ -20,7 +20,7 @@ type TranscodingConfig struct {
 	// content keeps the original codec.
 	MinSegmentDurationS int `yaml:"min_segment_duration_s,omitempty" json:"min_segment_duration_s,omitempty"`
 
-	// --- Advanced escape hatches (#85 Phase 2) ---
+	// --- Advanced escape hatches ---
 	// ForceSoftware disables the hardware probe result entirely: every task
 	// runs with software encoders regardless of what the probe found. For
 	// machines whose GPU stack misbehaves in ways the probe cannot see.

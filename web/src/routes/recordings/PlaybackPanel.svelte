@@ -132,7 +132,7 @@
   // When true, the merged MP4 failed to load (network / missing / unsupported
   // codec) and we fall back to the JPEG frame viewer for timelapse/MJPEG.
   let useFrameFallback = $state(false);
-  // Decode fallback (回放兼容线): H.265 native playback failed → canvas decode path
+  // Decode fallback: H.265 native playback failed → canvas decode path
   let useDecodeFallback = $state(false);
 
   // --- Seamless next-segment chain (video double buffer) ---
@@ -837,7 +837,7 @@
     }
 
     if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
-      // 回放兼容线: try the WebCodecs/WASM decode fallback for H.265 before
+      // Decode fallback: try the WebCodecs/WASM decode fallback for H.265 before
       // surfacing the error overlay (the transcode button stays as the last
       // resort if the fallback itself cannot decode).
       if (recording?.format === 'h265') {

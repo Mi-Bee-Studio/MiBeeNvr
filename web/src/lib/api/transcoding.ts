@@ -27,7 +27,7 @@ export interface HardwareCapabilities {
 export interface TranscodingSettings {
   enabled?: boolean;
   max_workers?: number;
-  force_software?: boolean; // advanced: ignore the probe, always software encoders (#85 P2)
+  force_software?: boolean; // advanced: ignore the probe, always software encoders
   extra_args?: string[]; // advanced: appended verbatim to every transcode command (one per entry)
 }
 
@@ -92,12 +92,12 @@ export async function getTranscodingCheck(): Promise<SelfCheckResult> {
 }
 
 // Re-run the hardware capability probe and hot-swap the fresh result into
-// the running queue (#85 Phase 2 — no restart needed).
+// the running queue (no restart needed).
 export async function reprobeTranscoding(): Promise<SelfCheckResult> {
   return apiRequest<SelfCheckResult>('/transcoding/reprobe', { method: 'POST' });
 }
 
-// One-click diagnostics bundle (#85 P3): build info, ffmpeg build, probe
+// One-click diagnostics bundle: build info, ffmpeg build, probe
 // result, DRI devices, best-effort vainfo, recent tasks — as a JSON object
 // the caller turns into a download.
 export async function getTranscodingDiagnostics(): Promise<Record<string, unknown>> {

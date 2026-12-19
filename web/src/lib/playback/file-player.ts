@@ -1,6 +1,6 @@
 /**
  * File playback backend for the playback-page decode fallback (#1399
- * follow-up / 回放兼容线): plays a recorded MP4 through the shared
+ * follow-up): plays a recorded MP4 through the shared
  * `lib/webcodecs-player/Decoder` (WebCodecs first, WASM libde265 fallback)
  * when the browser cannot decode it natively.
  *

@@ -986,11 +986,11 @@ func validateConfigDetails(cfg *Config) error {
 	return nil
 }
 
-// validateTranscodeExtraArgs bounds the advanced extra_args lists (#85
-// Phase 2): enough headroom for real encoder overrides, tight enough that a
-// fat-fingered paste cannot produce an unbounded command. Args travel in an
-// exec array (no shell), so metacharacters are inert — only control
-// characters and unbounded length are rejected.
+// validateTranscodeExtraArgs bounds the advanced extra_args lists: enough
+// headroom for real encoder overrides, tight enough that a fat-fingered
+// paste cannot produce an unbounded command. Args travel in an exec array
+// (no shell), so metacharacters are inert — only control characters and
+// unbounded length are rejected.
 func validateTranscodeExtraArgs(where string, args []string) error {
 	if len(args) > 32 {
 		return fmt.Errorf("%s: at most 32 arguments, got %d", where, len(args))

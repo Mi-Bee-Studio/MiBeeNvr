@@ -745,7 +745,7 @@ func TestARMMJPEGForcesSoftwareEvenWithHardware(t *testing.T) {
 }
 
 func TestBuildCommand_ExtraArgsAppendLastWins(t *testing.T) {
-	// Advanced escape hatch (#85 Phase 2): user args land AFTER the built
+	// Advanced escape hatch: user args land AFTER the built
 	// flags and BEFORE the output path — FFmpeg's last-wins parsing lets them
 	// override the encoder choice (e.g. swap vaapi for qsv).
 	opts := h264ToH265Opts()

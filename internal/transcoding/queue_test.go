@@ -1702,7 +1702,7 @@ func TestParseProgressFeedsTail(t *testing.T) {
 	require.Contains(t, tail.Tail(), "Impossible to convert between the formats")
 }
 
-// TestRunWorker_HWFallbackToSoftware (#85 Phase 2): a failed hardware attempt
+// TestRunWorker_HWFallbackToSoftware: a failed hardware attempt
 // retries immediately with software encoders, marks the camera so the NEXT
 // task skips hardware directly, and completed-via-fallback tasks carry the
 // trajectory note.

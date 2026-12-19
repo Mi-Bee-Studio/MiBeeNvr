@@ -29,7 +29,7 @@
 
   let videoEl = $state<HTMLVideoElement | null>(null);
   let videoError = $state<string | null>(null);
-  // 回放兼容线: native <video> can't decode this — canvas fallback first
+  // Decode fallback: native <video> can't decode this — canvas fallback first
   let useDecodeFallback = $state(false);
   let videoErrorMsg = $state('');
   let seqPlaying = $state(false);

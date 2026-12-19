@@ -276,13 +276,14 @@ jobs:
           provenance: false
           sbom: false
 
-  # ---- Pinned-ffmpeg docker variant (#85 P3) -----------------------------------
-  # Same NVR binary; the distro (floating) ffmpeg/ffprobe are shadowed by a
-  # checksum-pinned static build at /opt/ffmpeg-bin. Separate tag family
-  # (<version>-ffmpeg, ffmpeg-latest on stable releases) so advanced users opt
-  # in without touching the default image. amd64/arm64 only — the pinned
-  # static builds ship no armv7. Fully additive: the standard image is
-  # unaffected by this job's success or failure.
+  # ---- Pinned-ffmpeg docker variant ----------------------------------------------
+  # Same NVR binary on a Debian 13 runtime: FFmpeg held on the 7.1 LTS line plus
+  # the VAAPI userspace drivers (Intel iHD/i965, AMD mesa) and vainfo. Separate
+  # tag family (<version>-ffmpeg, ffmpeg-latest on stable releases) so advanced
+  # users opt in without touching the default image. amd64/arm64. Fully
+  # additive: the standard image is unaffected by this job's success or failure.
+  # The runtime stage unpacks apt packages on the target platform, so arm64
+  # needs QEMU (setup-qemu below) — prebuilt packages only, nothing is compiled.
   docker-ffmpeg:
     needs: release
     runs-on: ubuntu-latest

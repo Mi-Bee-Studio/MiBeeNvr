@@ -279,7 +279,7 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		s.deps.Config.Transcoding.Enabled = *body.Enabled
 	}
 
-	// Advanced escape hatches (#85 Phase 2) — same bounds as config
+	// Advanced escape hatches — same bounds as config
 	// validation; args travel in an exec array (never a shell).
 	advancedChanged := false
 	if body.ForceSoftware != nil {

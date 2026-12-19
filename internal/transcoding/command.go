@@ -72,7 +72,7 @@ func BuildFFmpegCommand(opts TranscodeOptions, caps HardwareCapabilities) ([]str
 		args = append(args, "-c:a", "aac", "-b:a", "64k")
 	}
 
-	// Advanced escape hatch (#85 Phase 2): user args go LAST so FFmpeg's
+	// Advanced escape hatch: user args go LAST so FFmpeg's
 	// last-wins parsing lets them override anything built above (e.g. swap
 	// the encoder with `-c:v h264_qsv`). Exec array, never a shell.
 	if len(opts.ExtraArgs) > 0 {

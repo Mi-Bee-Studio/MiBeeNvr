@@ -880,7 +880,7 @@ func TestTranscodingBackfill_NoCameraID(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 }
 
-// Reprobe endpoint (#85 Phase 2): 503 without a manager; 200 + hot-swap call
+// Reprobe endpoint: 503 without a manager; 200 + hot-swap call
 // with one wired.
 func TestTranscodingReprobe_NoManager(t *testing.T) {
 	t.Parallel()
@@ -912,7 +912,7 @@ func TestTranscodingReprobe_WithManager(t *testing.T) {
 	require.Contains(t, resp, "notes")
 }
 
-// Settings PUT accepts the advanced escape hatches (#85 Phase 2) and rejects
+// Settings PUT accepts the advanced escape hatches and rejects
 // out-of-bounds extra_args with the validation reason.
 func TestTranscodingSettingsPut_ExtraArgs(t *testing.T) {
 	t.Parallel()
@@ -932,7 +932,7 @@ func TestTranscodingSettingsPut_ExtraArgs(t *testing.T) {
 	require.Equal(t, []string{"-c:v", "h264_qsv"}, h.config.Transcoding.ExtraArgs, "rejected PUT must leave config unchanged")
 }
 
-// Diagnostics bundle (#85 P3): admin route returns the aggregate report with
+// Diagnostics bundle: admin route returns the aggregate report with
 // probe payload + recent tasks; the download header is set.
 func TestTranscodingDiagnostics(t *testing.T) {
 	t.Parallel()

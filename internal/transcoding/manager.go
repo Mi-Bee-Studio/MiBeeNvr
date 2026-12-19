@@ -138,7 +138,7 @@ func NewTranscodeManager(store *storage.DB, cfg ManagerConfig, m *metrics.Metric
 }
 
 // Reprobe re-runs the hardware capability probe and hot-swaps the fresh
-// result into the manager and its queue (#85 Phase 2) — subsequent tasks
+// result into the manager and its queue — subsequent tasks
 // build commands from the new capabilities without a restart. Also clears
 // the queue's runtime hw→sw fallback markers: the operator re-probing just
 // changed something on purpose. Returns the fresh capabilities.

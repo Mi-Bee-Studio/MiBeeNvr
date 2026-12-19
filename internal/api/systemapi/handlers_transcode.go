@@ -37,7 +37,7 @@ type TranscodeManagerAPI interface {
 	// (settings PUT hook). Nil-safe at the call site.
 	ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration)
 	// Reprobe re-runs the hardware probe and hot-swaps the fresh result into
-	// the running queue (#85 Phase 2 — the settings "re-probe" button).
+	// the running queue (the settings "re-probe" button).
 	Reprobe() *transcoding.HardwareCapabilities
 }
 
@@ -119,7 +119,7 @@ func (s *server) transcodeCheckPayload(caps *transcoding.HardwareCapabilities, f
 
 // handleTranscodingReprobe handles POST /api/transcoding/reprobe.
 // Re-runs the hardware capability probe and hot-swaps the fresh result into
-// the running manager/queue (#85 Phase 2) — subsequent tasks build commands
+// the running manager/queue — subsequent tasks build commands
 // from the new capabilities without a restart; the queue's runtime hw→sw
 // fallback markers are cleared (the operator re-probing changed something on
 // purpose). Returns the same payload shape as GET /api/transcoding/check.
@@ -717,7 +717,7 @@ func (s *server) handleTranscodingRecordingsWithoutTranscode(w http.ResponseWrit
 }
 
 // handleTranscodingDiagnostics handles GET /api/transcoding/diagnostics.
-// One-click support bundle (#85 P3): everything needed to diagnose hardware
+// One-click support bundle: everything needed to diagnose hardware
 // transcoding problems in a single JSON download — build info, ffmpeg build,
 // the probe result (pipeline/entrypoint/notes), the DRI device list, a
 // best-effort vainfo, and recent task history with exact commands and error

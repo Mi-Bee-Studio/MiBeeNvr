@@ -1,5 +1,17 @@
 # syntax=docker/dockerfile:1
 
+# MiBeeNvr — pinned-ffmpeg variant image (tags: <version>-ffmpeg, ffmpeg-latest).
+#
+# Same NVR binary as the standard image. What differs is the codec stack:
+#   - FFmpeg stays on the 7.1 LTS line (the Debian 13 package set keeps that
+#     major/minor for the release lifetime), while the standard image carries
+#     whatever ffmpeg the Alpine base rebuild picked up.
+#   - The GPU userspace drivers are included: Intel iHD (Gen11+) and i965
+#     (older), AMD/ARM mesa VA-API, plus vainfo. The standard image ships
+#     ffmpeg's VAAPI encoder but no driver for it.
+# For advanced users who want a fixed, hardware-capable ffmpeg to compare
+# against, or to stay on an LTS ffmpeg across NVR releases.
+
 # ---- Stage 1: Build frontend SPA (native, no QEMU) ----
 FROM --platform=$BUILDPLATFORM node:24-slim AS frontend
 
@@ -82,38 +94,58 @@ RUN mkdir -p /opt/mibee-nvr/models && \
     test "$(stat -c%s /opt/mibee-nvr/models/yolo11n.onnx)" -ge 5242880 || \
     { echo "ERROR: downloaded model is < 5MB (truncated)"; exit 1; }
 
-# ---- Stage 2c: Checksum-pinned static ffmpeg (the variant's raison d'être) ----
-# Identical NVR binary; only ffmpeg/ffprobe differ from the standard image:
-# the distro (apk, floating) pair is SHADOWED by a checksum-pinned static
-# build at /opt/ffmpeg-bin, which PATH order makes the one the NVR probe picks
-# up. For advanced users who want a known-good, unchanging ffmpeg.
-#
-# Re-pinning: download fresh
-#   https://johnvansickle.com/ffmpeg/builds/ffmpeg-git-{amd64,arm64}-static.tar.xz
-# verify by hand, update the two SHA256 lines, re-release. The build FAILS
-# LOUDLY on checksum mismatch — upstream refreshing the floating URL cannot
-# silently change image contents.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS pinned-ffmpeg
-
-ARG TARGETARCH
-RUN apk add --no-cache curl xz
-RUN set -e;   case "$TARGETARCH" in     amd64) sha=af2c62a95255b2f97f9092a5e86c6356119dba8d7c7e2ee0fe55672dbd71f68f ;;     arm64) sha=e8641bea818fcbb9ced155a0f194cd2ea3738c08736b4f38abff1591948e348e ;;     *) echo "pinned-ffmpeg variant supports amd64/arm64 only (got $TARGETARCH)" >&2; exit 1 ;;   esac;   curl -fsSL --retry 3 "https://johnvansickle.com/ffmpeg/builds/ffmpeg-git-${TARGETARCH}-static.tar.xz" -o /tmp/f.tar.xz;   echo "$sha  /tmp/f.tar.xz" | sha256sum -c -;   mkdir -p /tmp/f && tar xJf /tmp/f.tar.xz -C /tmp/f --strip-components=1;   mkdir -p /opt/ffmpeg-bin;   install -m 0755 /tmp/f/ffmpeg /opt/ffmpeg-bin/ffmpeg;   install -m 0755 /tmp/f/ffprobe /opt/ffmpeg-bin/ffprobe;   rm -rf /tmp/f /tmp/f.tar.xz
-
 # ---- Stage 3: Runtime image (pinned-ffmpeg variant) ----
-# Same base as the standard image; PATH order shadows distro ffmpeg/ffprobe.
-FROM ghcr.io/mi-bee-studio/mibeenvr-base:v1
+# Debian 13 instead of the Alpine base, for two reasons:
+#   1. Debian stable freezes FFmpeg on one major/minor (7.1 LTS here) for the
+#      release lifetime; an Alpine branch carries exactly one ffmpeg version
+#      and moves majors between branches, so nothing can be pinned there.
+#   2. It ships the complete VAAPI userspace stack as packages (iHD, i965,
+#      mesa VA-API, vainfo) — Alpine has no i965 driver at all.
+# The base is pinned by digest; moving it is a deliberate maintainers' action.
+# Unlike the stages above, this stage's RUN executes on the target platform
+# (arm64 goes through QEMU) — it only unpacks prebuilt packages.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+# Optional Debian mirror root (e.g. http://mirrors.example.com/debian) that
+# replaces http://deb.debian.org/debian; its security repo is expected next to
+# it (<mirror>-security). https mirrors work too: the CA bundle is installed
+# from the stock http sources before the switch.
+ARG DEBIAN_MIRROR
+# The ffmpeg line this variant promises. The build FAILS when the package set
+# ever moves off it, so a major bump is always a conscious edit here + docs.
+ARG FFMPEG_MAJOR_MINOR=7.1
+ENV DEBIAN_FRONTEND=noninteractive
+
+# ca-certificates / tzdata / xz: what the Alpine base provided. ffmpeg: the
+# pinned codec stack. intel-media-va-driver-non-free is Intel's iHD driver
+# (Gen11 and newer — e.g. Jasper Lake, Alder Lake, Core Ultra); i965-va-driver
+# covers older Intel GPUs; mesa-va-drivers covers AMD and ARM SoCs with a mesa
+# VAAPI driver.
+RUN set -e; \
+    if [ -n "$DEBIAN_MIRROR" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends ca-certificates; \
+      sed -i "s|http://deb.debian.org/debian-security|${DEBIAN_MIRROR%/}-security|g; s|http://deb.debian.org/debian|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      ca-certificates tzdata xz-utils \
+      ffmpeg intel-media-va-driver-non-free i965-va-driver mesa-va-drivers vainfo; \
+    ffmpeg -version | head -1; \
+    ffmpeg -hide_banner -hwaccels; \
+    ffmpeg -version | grep -q "ffmpeg version ${FFMPEG_MAJOR_MINOR}."; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
 ENV NVR_DATA_DIR=/data
 ENV NVR_UID=1000
 ENV NVR_GID=1000
 ENV NVR_DEPLOYMENT=docker
-ENV PATH="/opt/ffmpeg-bin:${PATH}"
 
 VOLUME ["/data"]
 
 COPY --from=backend /mibee-nvr /usr/local/bin/mibee-nvr
 COPY --from=model /opt/mibee-nvr/models/yolo11n.onnx /opt/mibee-nvr/models/yolo11n.onnx
-COPY --from=pinned-ffmpeg /opt/ffmpeg-bin /opt/ffmpeg-bin
 COPY --chmod=0755 deploy/docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 9090

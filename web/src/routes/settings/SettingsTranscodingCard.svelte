@@ -21,7 +21,7 @@
   let downloadStartTime = $state<number | null>(null);
   let downloadPollStartTime = $state<number | null>(null);
 
-  // Advanced escape hatches (#85 Phase 2)
+  // Advanced escape hatches
   let advancedOpen = $state(false);
   let forceSoftware = $state(false);
   let extraArgsText = $state('');
@@ -453,7 +453,7 @@
       </div>
     {/if}
 
-    <!-- Re-probe + advanced escape hatches (#85 Phase 2) -->
+    <!-- Re-probe + advanced escape hatches -->
     <div class="mt-3 flex items-center gap-4">
       <button
         type="button"
