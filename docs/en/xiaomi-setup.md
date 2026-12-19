@@ -32,6 +32,8 @@ MiBee NVR provides comprehensive support for Xiaomi cloud cameras through the CS
 | **Mijia** | `chuangmi.camera.v2` | TUTK | ✅ Full | Basic indoor camera (legacy) |
 
 **Important**: Both CS2 and TUTK protocol cameras are now supported. TUTK models use the legacy protocol via `internal/tutk/`. Two-way audio is available for TUTK models only (CS2 models are blocked because two-way audio requires the TUTK transport).
+
+**Newer models (not yet supported)**: Xiaomi Smart Camera C500 / C500 Pro, Xiaomi Camera 4 series (incl. zoom editions) and other recent models use the next-generation MTP P2P protocol, which the current version does not support yet — after Mi Home sign-in these devices cannot be fetched or connected; that is expected, not a malfunction, and support is planned. As a stopgap, bridge them to RTSP with the community go2rtc solution, then add them as a manual RTSP camera in the NVR.
 ## Configuration
 
 ### Basic Configuration
@@ -122,7 +124,7 @@ cameras:
 
 3. **Xiaomi Discovery**: Expand the "Xiaomi Device Discovery" section
 
-4. **Authenticate**: Enter your Xiaomi account credentials and click "Sign In"
+4. **Authenticate**: Two options — "Sign in with password" (account credentials) or "Scan QR code" (show the QR and confirm in the Mi Home app: Profile → Scan; no password typed)
 
 5. **Select Devices**: Browse the discovered devices and select cameras you want to add
 
@@ -139,7 +141,7 @@ cameras:
 Use the API to get authentication credentials programmatically:
 
 ```bash
-# Authenticate with Xiaomi cloud
+# Authenticate with Xiaomi cloud (password flow)
 curl -X POST http://localhost:9090/api/xiaomi/auth \
   -H "Content-Type: application/json" \
   -d '{"username": "your-email@example.com", "password": "your-password"}'

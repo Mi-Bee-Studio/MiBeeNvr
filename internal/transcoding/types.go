@@ -16,6 +16,18 @@ const (
 	EncoderNVENC    EncoderType = "nvenc"
 )
 
+// PipelineType describes how frames reach a hardware encoder in the FFmpeg
+// command. Only populated for VAAPI (the only backend where frame placement
+// changes the command shape); NVENC/v4l2m2m ingest system-memory frames
+// directly and stay PipelineNone.
+type PipelineType string
+
+const (
+	PipelineNone     PipelineType = ""         // no special frame plumbing
+	PipelineHWUpload PipelineType = "hwupload" // software decode → format=nv12,hwupload → encoder
+	PipelineHWAccel  PipelineType = "hwaccel"  // -hwaccel decode → hw frames → encoder (GPU decode too)
+)
+
 // TranscodeStatus represents the status of a transcoding task.
 type TranscodeStatus string
 
@@ -29,24 +41,30 @@ const (
 
 // HardwareCapabilities holds the results of a hardware probe.
 type HardwareCapabilities struct {
-	Arch                 string      `json:"arch"`
-	TotalCores           int         `json:"total_cores"`
-	TotalMemoryMB        uint64      `json:"total_memory_mb"`
-	H264Encoder          string      `json:"h264_encoder"`           // encoder name (e.g. "libx264", "h264_v4l2m2m")
-	H265Encoder          string      `json:"h265_encoder"`           // encoder name (e.g. "libx265", "h265_v4l2m2m")
-	H264EncoderType      EncoderType `json:"h264_encoder_type"`      // backend type
-	H265EncoderType      EncoderType `json:"h265_encoder_type"`      // backend type
-	H264Decoder          string      `json:"h264_decoder"`           // decoder name (e.g. "h264_v4l2m2m", "" means software-only)
-	H265Decoder          string      `json:"h265_decoder"`           // decoder name (e.g. "hevc_v4l2m2m", "" means software-only)
-	H264DecoderType      EncoderType `json:"h264_decoder_type"`      // reuse EncoderType enum for decoders
-	H265DecoderType      EncoderType `json:"h265_decoder_type"`      // reuse EncoderType enum for decoders
-	MaxEncodeWidth       int         `json:"max_encode_width"`       // max output width supported by encoder (0 = unlimited)
-	MaxEncodeHeight      int         `json:"max_encode_height"`      // max output height supported by encoder (0 = unlimited)
-	Devices              []string    `json:"devices"`                // /dev/video* paths
-	MaxConcurrentStreams int         `json:"max_concurrent_streams"` // estimated safe concurrency
-	EstimatedFPS         float64     `json:"estimated_fps"`          // estimated encoding FPS
-	FFmpegAvailable      bool        `json:"ffmpeg_available"`       // whether FFmpeg is installed
-	FFmpegPath           string      `json:"ffmpeg_path"`            // path to FFmpeg binary
+	Arch                 string       `json:"arch"`
+	TotalCores           int          `json:"total_cores"`
+	TotalMemoryMB        uint64       `json:"total_memory_mb"`
+	H264Encoder          string       `json:"h264_encoder"`           // encoder name (e.g. "libx264", "h264_v4l2m2m")
+	H265Encoder          string       `json:"h265_encoder"`           // encoder name (e.g. "libx265", "h265_v4l2m2m")
+	H264EncoderType      EncoderType  `json:"h264_encoder_type"`      // backend type
+	H265EncoderType      EncoderType  `json:"h265_encoder_type"`      // backend type
+	H264Decoder          string       `json:"h264_decoder"`           // decoder name (e.g. "h264_v4l2m2m", "" means software-only)
+	H265Decoder          string       `json:"h265_decoder"`           // decoder name (e.g. "hevc_v4l2m2m", "" means software-only)
+	H264DecoderType      EncoderType  `json:"h264_decoder_type"`      // reuse EncoderType enum for decoders
+	H265DecoderType      EncoderType  `json:"h265_decoder_type"`      // reuse EncoderType enum for decoders
+	H264Pipeline         PipelineType `json:"h264_pipeline"`          // frame path to the hardware encoder (VAAPI only)
+	H265Pipeline         PipelineType `json:"h265_pipeline"`          // frame path to the hardware encoder (VAAPI only)
+	H264LowPower         bool         `json:"h264_low_power"`         // VAAPI low-power entrypoint (VDENC) selected by probe
+	H265LowPower         bool         `json:"h265_low_power"`         // VAAPI low-power entrypoint (VDENC) selected by probe
+	RenderNode           string       `json:"render_node"`            // /dev/dri/renderD128 (VAAPI device for -init_hw_device)
+	MaxEncodeWidth       int          `json:"max_encode_width"`       // max output width supported by encoder (0 = unlimited)
+	MaxEncodeHeight      int          `json:"max_encode_height"`      // max output height supported by encoder (0 = unlimited)
+	Devices              []string     `json:"devices"`                // /dev/video* paths
+	MaxConcurrentStreams int          `json:"max_concurrent_streams"` // estimated safe concurrency
+	EstimatedFPS         float64      `json:"estimated_fps"`          // estimated encoding FPS
+	FFmpegAvailable      bool         `json:"ffmpeg_available"`       // whether FFmpeg is installed
+	FFmpegPath           string       `json:"ffmpeg_path"`            // path to FFmpeg binary
+	Notes                []string     `json:"notes,omitempty"`        // probe decisions worth surfacing (smoke results, fallbacks)
 }
 
 // TranscodeOptions holds parameters for building an FFmpeg command.

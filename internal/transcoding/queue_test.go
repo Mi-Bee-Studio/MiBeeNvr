@@ -548,7 +548,7 @@ func TestQueueProgressParsing(t *testing.T) {
 		OutputPath: "/output.mp4",
 	}
 
-	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, opts)
+	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, opts, newStderrRing(16, 240))
 
 	// With mock ffprobe returning duration=10.0, elapsed=5.0/10.0=0.5
 	got, err := db.GetTaskByID(ctx, task.ID)
@@ -1099,7 +1099,7 @@ func TestProgressThrottle(t *testing.T) {
 		InputPath:  "/nonexistent.mp4",
 		OutputPath: "/output.mp4",
 	}
-	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, opts)
+	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, opts, newStderrRing(16, 240))
 
 	got, err := db.GetTaskByID(ctx, task.ID)
 	require.NoError(t, err)
@@ -1660,4 +1660,44 @@ func TestRunWorker_InputVanishedCancelsQuietly(t *testing.T) {
 	require.Equal(t, "cancelled", row.Status, "vanished input must cancel, not fail")
 	require.Contains(t, row.Error.String, "vanished", "cancel reason should say why")
 	require.NoFileExists(t, outputPath, "ffmpeg must not run at all")
+}
+
+// TestStderrRing verifies the tail ring used to persist real FFmpeg errors
+// on failed tasks (#1399): keeps the last N non-empty lines, drops blanks,
+// truncates long lines.
+func TestStderrRing(t *testing.T) {
+	r := newStderrRing(3, 20)
+	require.Equal(t, "", r.Tail())
+	r.Add("")
+	r.Add("first")
+	r.Add("   ")
+	long := strings.Repeat("x", 40)
+	r.Add(long)
+	r.Add("l2")
+	r.Add("l3")
+	r.Add("l4") // evicts "first" and the truncated long line
+	got := r.Tail()
+	require.Equal(t, "l2\nl3\nl4", got)
+	require.NotContains(t, got, "first")
+	require.NotContains(t, got, long) // truncated away
+}
+
+// TestParseProgressFeedsTail verifies parseProgress feeds the ring so the
+// worker's failure path can persist the ffmpeg stderr tail.
+func TestParseProgressFeedsTail(t *testing.T) {
+	db := newTestQueueDB(t)
+	q := newTestQueue(t, db, 1)
+	ctx := context.Background()
+	task := &storage.TranscodeTask{
+		CameraID: "cam-1", RecordingID: "rec-1",
+		InputPath: "/nonexistent.mp4", OutputPath: "/output.mp4",
+		InputFormat: "h265", OutputFormat: "h264",
+		CreatedAt: time.Now().UTC().Format("2006-01-02 15:04:05.999999999"),
+	}
+	require.NoError(t, db.EnqueueTask(ctx, task))
+
+	stderrData := "Impossible to convert between the formats\nframe= 1 fps=25 time=00:00:01.00 speed=1x\n"
+	tail := newStderrRing(16, 240)
+	q.parseProgress(ctx, task.ID, &readerStub{data: stderrData}, TranscodeOptions{}, tail)
+	require.Contains(t, tail.Tail(), "Impossible to convert between the formats")
 }

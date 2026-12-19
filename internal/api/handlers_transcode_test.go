@@ -473,7 +473,7 @@ func TestTranscodingTaskCreate_Success(t *testing.T) {
 	require.Equal(t, "h264", resp["output_format"])
 }
 
-func TestTranscodingTaskCreate_DisabledCamera(t *testing.T) {
+func TestTranscodingTaskCreate_IgnoresDisabledConfig(t *testing.T) {
 	t.Parallel()
 	db, store := setupTestDB(t)
 	h := TestHandler(db, store)
@@ -489,6 +489,10 @@ func TestTranscodingTaskCreate_DisabledCamera(t *testing.T) {
 		FileSize:  1024000,
 	})
 
+	// Manual creation is an explicit user action (#1399): transcoding config
+	// (global or per-camera) governs which NEW recordings auto-transcode and
+	// must not veto a one-off request. The service being up (the manager) is
+	// the only gate — so this 201s even with every config switch off.
 	q := &mockTranscodeQueue{db: db}
 	h.transcodeMgr = &mockTranscodeManager{
 		status: transcoding.ManagerStatus{Enabled: true},
@@ -504,7 +508,34 @@ func TestTranscodingTaskCreate_DisabledCamera(t *testing.T) {
 		"target_codec": "h264",
 	}
 	rr := doTranscodeBodyRequest(t, h, http.MethodPost, "/api/transcoding/tasks", body)
-	require.Equal(t, http.StatusBadRequest, rr.Code)
+	require.Equal(t, http.StatusCreated, rr.Code, "body: %s", rr.Body.String())
+}
+
+func TestTranscodingTaskCreate_NoManagerServiceUnavailable(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+
+	seedRecording(t, db, &model.Recording{
+		ID:        "rec-003",
+		CameraID:  "cam-003",
+		FilePath:  "/data/cam-003/segment.mp4",
+		Format:    model.Format("h265"),
+		StartedAt: time.Now().Add(-5 * time.Minute),
+		EndedAt:   time.Now(),
+		Duration:  300,
+		FileSize:  1024000,
+	})
+	// transcodeMgr stays nil — the global service is off, nothing can run the
+	// task. This is the single remaining refusal path for manual creation.
+	h.config = &config.Config{
+		Transcoding: config.TranscodingConfig{Enabled: false},
+	}
+
+	rr := doTranscodeBodyRequest(t, h, http.MethodPost, "/api/transcoding/tasks",
+		map[string]any{"camera_id": "cam-003", "recording_id": "rec-003", "target_codec": "h264"})
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "transcoding is not enabled")
 }
 
 func TestTranscodingTaskCancel_Success(t *testing.T) {

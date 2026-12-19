@@ -490,7 +490,8 @@ func (d *DB) Init(ctx context.Context) error {
 		original_deleted BOOLEAN NOT NULL DEFAULT 0,
 		framerate INTEGER DEFAULT 0,
 		bitrate TEXT DEFAULT '',
-		crf INTEGER DEFAULT 0
+		crf INTEGER DEFAULT 0,
+		command TEXT DEFAULT ''
 	);`
 	aiEventsSQL := `CREATE TABLE IF NOT EXISTS ai_events (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -756,6 +757,11 @@ func (d *DB) Init(ctx context.Context) error {
 
 	// ── Column backfill for pre-v48 databases: cameras.config_json (#1349) ──
 	if err := d.ensureCamerasConfigJSONColumn(ctx); err != nil {
+		return err
+	}
+
+	// ── Column backfill for pre-v49 databases: transcoding_tasks.command (#1399) ──
+	if err := d.ensureTranscodingTaskCommandColumn(ctx); err != nil {
 		return err
 	}
 
