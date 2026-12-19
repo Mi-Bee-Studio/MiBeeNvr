@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -302,6 +303,7 @@ func TestFFmpegDownloadRetry_Returns200IfAvailable(t *testing.T) {
 type mockTranscodeManager struct {
 	appliedMaxWorkers int
 	appliedJobTimeout time.Duration
+	reprobeCount      int
 	status            transcoding.ManagerStatus
 	queue             transcoding.QueueAPI
 }
@@ -320,6 +322,11 @@ func (m *mockTranscodeManager) GetStatus() transcoding.ManagerStatus {
 func (m *mockTranscodeManager) ApplyRuntimeConfig(maxWorkers int, jobTimeout time.Duration) {
 	m.appliedMaxWorkers = maxWorkers
 	m.appliedJobTimeout = jobTimeout
+}
+
+func (m *mockTranscodeManager) Reprobe() *transcoding.HardwareCapabilities {
+	m.reprobeCount++
+	return &transcoding.HardwareCapabilities{FFmpegAvailable: true, H264Encoder: "libx264", H265Encoder: "libx265"}
 }
 
 func (m *mockTranscodeManager) Queue() transcoding.QueueAPI {
@@ -871,4 +878,79 @@ func TestTranscodingBackfill_NoCameraID(t *testing.T) {
 
 	rr := doTranscodeRequest(t, h, http.MethodPost, "/api/transcoding/backfill")
 	require.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+// Reprobe endpoint: 503 without a manager; 200 + hot-swap call
+// with one wired.
+func TestTranscodingReprobe_NoManager(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+
+	rr := doTranscodeRequest(t, h, http.MethodPost, "/api/transcoding/reprobe")
+	require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Contains(t, rr.Body.String(), "transcoding is not enabled")
+}
+
+func TestTranscodingReprobe_WithManager(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+	mock := &mockTranscodeManager{
+		status: transcoding.ManagerStatus{Enabled: true},
+		queue:  &mockTranscodeQueue{db: db},
+	}
+	h.transcodeMgr = mock
+
+	rr := doTranscodeRequest(t, h, http.MethodPost, "/api/transcoding/reprobe")
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	require.Equal(t, 1, mock.reprobeCount)
+
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.Contains(t, resp, "h264_pipeline")
+	require.Contains(t, resp, "notes")
+}
+
+// Settings PUT accepts the advanced escape hatches and rejects
+// out-of-bounds extra_args with the validation reason.
+func TestTranscodingSettingsPut_ExtraArgs(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+	h.config = &config.Config{Transcoding: config.TranscodingConfig{Enabled: true}}
+
+	rr := doTranscodeBodyRequest(t, h, http.MethodPut, "/api/settings/transcoding",
+		map[string]any{"force_software": true, "extra_args": []string{"-c:v", "h264_qsv"}})
+	require.Equal(t, http.StatusOK, rr.Code, "body: %s", rr.Body.String())
+	require.True(t, h.config.Transcoding.ForceSoftware)
+	require.Equal(t, []string{"-c:v", "h264_qsv"}, h.config.Transcoding.ExtraArgs)
+
+	rr = doTranscodeBodyRequest(t, h, http.MethodPut, "/api/settings/transcoding",
+		map[string]any{"extra_args": []string{strings.Repeat("x", 300)}})
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	require.Equal(t, []string{"-c:v", "h264_qsv"}, h.config.Transcoding.ExtraArgs, "rejected PUT must leave config unchanged")
+}
+
+// Diagnostics bundle: admin route returns the aggregate report with
+// probe payload + recent tasks; the download header is set.
+func TestTranscodingDiagnostics(t *testing.T) {
+	t.Parallel()
+	db, store := setupTestDB(t)
+	h := TestHandler(db, store)
+	mock := &mockTranscodeManager{
+		status: transcoding.ManagerStatus{Enabled: true},
+		queue:  &mockTranscodeQueue{db: db},
+	}
+	h.transcodeMgr = mock
+
+	rr := doTranscodeRequest(t, h, http.MethodGet, "/api/transcoding/diagnostics")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Header().Get("Content-Disposition"), "transcoding-diagnostics.json")
+
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.Contains(t, resp, "probe")
+	require.Contains(t, resp, "recent_tasks")
+	require.Contains(t, resp, "go_version")
 }

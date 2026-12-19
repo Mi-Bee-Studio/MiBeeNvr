@@ -246,6 +246,18 @@ curl -u admin:password http://localhost:9090/api/transcoding/ffmpeg/status
 
 转码历史页展开失败任务即可看到**实际执行的 FFmpeg 命令行**与 **FFmpeg 错误输出末尾**（任务记录自带，无需手工收集日志）。任务 API（`GET /api/transcoding/tasks`）同样返回 `command` 与含 stderr 尾部的 `error` 字段。
 
+## 高级配置与运行时回退
+
+设置 → 转码卡片底部的「高级」折叠区提供两个兜底开关（yaml 同名键 `transcoding.force_software` / `transcoding.extra_args`；后者支持 `cameras[].transcoding.extra_args` 按相机覆盖全局列表）：
+
+- **强制软件编码**（`force_software`）：忽略硬件探测结果，所有任务使用软件编码。适合 GPU 栈异常的机器。
+- **附加参数**（`extra_args`，每行一个）：原样追加在自动生成参数**之后**——FFmpeg 后写生效，可借此更换编码器（如 `-c:v h264_qsv`）。参数以执行数组传递（不经 shell，无注入面）；**不得包含输出路径**；上限 32 个、单个 ≤200 字符。
+
+此外转码子系统内置两层自动化兜底：
+
+- **运行时降级**：硬件任务失败时，队列自动以软件编码**立即重试一次**，并将该相机记入内存标记——后续任务直接走软件，避免每段反复白试硬件。降级成功的任务记录会标注 `hardware attempt failed; completed via software fallback`。重新探测或重启 NVR 可清除标记。
+- **重新探测**：设置页「重新探测」按钮热重跑硬件探测并**即时生效**（无需重启），同时清除降级标记。修好驱动/容器映射后点一下即可。
+
 ## 替换模式
 
 ### 工作原理

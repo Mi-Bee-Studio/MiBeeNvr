@@ -1,14 +1,15 @@
 <script lang="ts">
-  // Cloud-archive section (remote offload, issue #874 batch 2): evicted-
-  // locally / remote-only items for the selected day, played through the NVR
-  // range proxy. Extracted from Recordings.svelte — state + fetch + list live
-  // here; the host just feeds the selected day.
+  // Cloud-archive section (remote offload): evicted-locally / remote-only
+  // items for the selected day, played through the NVR range proxy. H.264
+  // plays natively; H.265 falls back to the in-browser H265FallbackPlayer
+  // (WebCodecs/WASM) when the browser cannot decode the native <video>.
   import { Cloud, Download } from 'lucide-svelte';
   import { t } from '$lib/i18n';
   import { formatDate, formatFileSize } from '$lib/format';
   import { remoteDayBounds } from '$lib/recordings-windows';
   import { listOffloadRecordings, offloadObjectURL } from '$lib/api/offload';
   import type { OffloadRemoteItem } from '$lib/api/offload';
+  import H265FallbackPlayer from '$lib/components/recordings/H265FallbackPlayer.svelte';
 
   interface Props {
     selectedDate: string | null;
@@ -22,6 +23,9 @@
   let remoteError = $state('');
   let remoteAbort: AbortController | undefined;
   let playingRemoteId = $state<number | null>(null);
+  // Decode-fallback state for the item currently playing.
+  let fallbackItemId = $state<number | null>(null);
+  let fallbackError = $state('');
 
   async function loadRemoteArchive(date: string) {
     if (remoteAbort) remoteAbort.abort();
@@ -45,9 +49,42 @@
     if (showRemote && selectedDate) void loadRemoteArchive(selectedDate);
   }
 
+  function togglePlay(item: OffloadRemoteItem) {
+    if (playingRemoteId === item.id) {
+      playingRemoteId = null;
+      fallbackItemId = null;
+      fallbackError = '';
+      return;
+    }
+    playingRemoteId = item.id;
+    fallbackItemId = null;
+    fallbackError = '';
+  }
+
+  function handleNativeError(item: OffloadRemoteItem, e: Event) {
+    const video = e.target as HTMLVideoElement;
+    const code = video.error?.code;
+    // H.265 with no native HEVC decoder → hand off to the decode fallback.
+    if (item.format === 'h265' && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      fallbackItemId = item.id;
+      fallbackError = '';
+    }
+  }
+
+  function handleFallbackError(msg: string) {
+    // The fallback could not decode either — show the hint and keep the
+    // item playing=false (download affordance remains).
+    fallbackError = msg;
+    fallbackItemId = null;
+  }
+
   // Every day switch while the section is visible refreshes the list.
   $effect(() => {
     if (showRemote && selectedDate) void loadRemoteArchive(selectedDate);
+    // A date change closes any playing item (the row may disappear).
+    playingRemoteId = null;
+    fallbackItemId = null;
+    fallbackError = '';
   });
 </script>
 
@@ -88,7 +125,7 @@
                 {#if playable}
                   <button
                     class="btn btn-ghost btn-sm"
-                    onclick={() => (playingRemoteId = playingRemoteId === item.id ? null : item.id)}
+                    onclick={() => togglePlay(item)}
                   >
                     {t('recordings.remotePlay')}
                   </button>
@@ -98,7 +135,7 @@
                 <a
                   class="btn btn-ghost btn-sm"
                   href={offloadObjectURL(item)}
-                  download="{item.camera_id}-{item.recording_id}.{item.format === 'mjpeg' || item.format === 'mjpa' ? 'mp4' : 'mp4'}"
+                  download="{item.camera_id}-{item.recording_id}.mp4"
                 >
                   <Download size={14} class="mr-1" />
                   {t('recordings.remoteDownload')}
@@ -108,15 +145,32 @@
             {#if playingRemoteId === item.id}
               <!-- Remote playback rides the range proxy
                    (/api/offload/objects/{id}, authenticated via the
-                   ?token= query appended by offloadObjectURL); H.264
-                   plays natively, H.265 depends on the browser's HEVC
-                   support. -->
-              <video
-                class="w-full max-h-[480px] mt-2 rounded-lg bg-black"
-                controls
-                preload="metadata"
-                src={offloadObjectURL(item)}
-              ></video>
+                   ?token= query appended by offloadObjectURL); H.264 plays
+                   natively, H.265 falls back to the in-browser decoder when
+                   the browser has no HEVC support. -->
+              {#if fallbackItemId === item.id}
+                <div class="w-full mt-2 rounded-lg bg-black">
+                  <H265FallbackPlayer
+                    url={offloadObjectURL(item)}
+                    onended={() => {
+                      playingRemoteId = null;
+                      fallbackItemId = null;
+                    }}
+                    onerror={handleFallbackError}
+                  />
+                </div>
+              {:else}
+                <video
+                  class="w-full max-h-[480px] mt-2 rounded-lg bg-black"
+                  controls
+                  preload="metadata"
+                  src={offloadObjectURL(item)}
+                  onerror={(e) => handleNativeError(item, e)}
+                ></video>
+              {/if}
+              {#if fallbackError && playingRemoteId === item.id}
+                <p class="text-xs th-color-danger mt-1">{t('recordings.remoteDecodeUnsupported')}</p>
+              {/if}
             {/if}
           </div>
         {/each}

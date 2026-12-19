@@ -237,8 +237,10 @@ func (s *server) handleGetTranscodingSettings(w http.ResponseWriter, r *http.Req
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":     s.deps.Config.Transcoding.Enabled,
-		"max_workers": s.deps.Config.Transcoding.MaxWorkers,
+		"enabled":        s.deps.Config.Transcoding.Enabled,
+		"max_workers":    s.deps.Config.Transcoding.MaxWorkers,
+		"force_software": s.deps.Config.Transcoding.ForceSoftware,
+		"extra_args":     s.deps.Config.Transcoding.ExtraArgs,
 	})
 }
 
@@ -249,8 +251,10 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 	}
 
 	var body struct {
-		Enabled    *bool `json:"enabled"`
-		MaxWorkers *int  `json:"max_workers"`
+		Enabled       *bool     `json:"enabled"`
+		MaxWorkers    *int      `json:"max_workers"`
+		ForceSoftware *bool     `json:"force_software"`
+		ExtraArgs     *[]string `json:"extra_args"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -260,6 +264,8 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 
 	prevEnabled := s.deps.Config.Transcoding.Enabled
 	prevMaxWorkers := s.deps.Config.Transcoding.MaxWorkers
+	prevForceSoftware := s.deps.Config.Transcoding.ForceSoftware
+	prevExtraArgs := s.deps.Config.Transcoding.ExtraArgs
 
 	if body.MaxWorkers != nil {
 		if *body.MaxWorkers < 1 || *body.MaxWorkers > 4 {
@@ -273,6 +279,24 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		s.deps.Config.Transcoding.Enabled = *body.Enabled
 	}
 
+	// Advanced escape hatches — same bounds as config
+	// validation; args travel in an exec array (never a shell).
+	advancedChanged := false
+	if body.ForceSoftware != nil {
+		s.deps.Config.Transcoding.ForceSoftware = *body.ForceSoftware
+		advancedChanged = true
+	}
+	if body.ExtraArgs != nil {
+		if err := config.ValidateTranscodeExtraArgs("extra_args", *body.ExtraArgs); err != nil {
+			s.deps.Config.Transcoding.ForceSoftware = prevForceSoftware
+			s.deps.Config.Transcoding.ExtraArgs = prevExtraArgs
+			WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.deps.Config.Transcoding.ExtraArgs = *body.ExtraArgs
+		advancedChanged = true
+	}
+
 	// Hot-start/stop/update the transcoding manager when wired; roll back on
 	// failure (e.g. FFmpeg unavailable or hardware check failed) so config and
 	// runtime state stay aligned.
@@ -281,6 +305,8 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 		if err := s.deps.OnTranscodingChanged(); err != nil {
 			s.deps.Config.Transcoding.Enabled = prevEnabled
 			s.deps.Config.Transcoding.MaxWorkers = prevMaxWorkers
+			s.deps.Config.Transcoding.ForceSoftware = prevForceSoftware
+			s.deps.Config.Transcoding.ExtraArgs = prevExtraArgs
 			WriteError(w, http.StatusInternalServerError, "transcoding apply failed: "+err.Error())
 			return
 		}
@@ -290,7 +316,9 @@ func (s *server) handleUpdateTranscodingSettings(w http.ResponseWriter, r *http.
 			jt, _ := time.ParseDuration(s.deps.Config.Transcoding.JobTimeout)
 			tm.ApplyRuntimeConfig(*body.MaxWorkers, jt)
 		}
-		bootGated = body.Enabled != nil && *body.Enabled && tm == nil
+		// Without the hot-apply hook the advanced escape hatches only reach
+		// the queue via a manager re-creation — flag it like a boot gate.
+		bootGated = (body.Enabled != nil && *body.Enabled && tm == nil) || advancedChanged
 	}
 
 	// Persist config to disk

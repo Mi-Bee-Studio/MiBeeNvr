@@ -333,6 +333,55 @@ jobs:
             exit 1
           fi
 
+  # ---- Pinned-ffmpeg docker variant ----------------------------------------------
+  # Same NVR binary on the Alpine base image as the standard image, plus a fixed
+  # FFmpeg line and the VAAPI userspace drivers (Intel iHD / i965, AMD/ARM mesa)
+  # and vainfo. The standard image ships ffmpeg's VAAPI encoders but no driver.
+  # Separate tag family (<version>-ffmpeg, ffmpeg-latest on stable releases) so
+  # advanced users opt in without touching the default image. amd64/arm64 only
+  # (the Intel drivers are x86_64; armv7 stays on the standard image). Fully
+  # additive: the standard image is unaffected by this job's success or failure.
+  # The runtime stage runs apk on the target platform, so arm64 needs QEMU
+  # (setup-qemu below) — prebuilt packages only, nothing is compiled.
+  docker-ffmpeg:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_ALIAS }}
+          tags: |
+            type=semver,pattern={{version}}-ffmpeg
+            type=raw,value=ffmpeg-latest,enable=${{ !contains(github.ref_name, '-') }}
+      - name: Build and push (pinned-ffmpeg variant)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.ffmpeg
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
   # ---- Offline fnOS .fpk -------------------------------------------------------
   # Produces the self-contained fnOS installer (both arch images docker-saved
   # into the .fpk) and attaches it to the Release, so fnOS users install with no

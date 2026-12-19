@@ -66,6 +66,18 @@ if [ "$(id -u)" = "0" ]; then
         chown "${NVR_UID}:${NVR_GID}" "$MODEL_DST" 2>/dev/null || true
     fi
 
+    # GPU render nodes mapped with --device are private device nodes inside the
+    # container: hand them to the NVR group so the unprivileged process can open
+    # them for hardware transcoding. A bind-mounted /dev/dri (from
+    # -v /dev/dri:/dev/dri) is the host's own node — never touched.
+    if [ -d /dev/dri ] && ! grep -qE ' /dev/dri(/| )' /proc/self/mountinfo 2>/dev/null; then
+        for node in /dev/dri/renderD*; do
+            if [ -e "$node" ]; then
+                chown "root:${NVR_GID}" "$node" 2>/dev/null && chmod 660 "$node" 2>/dev/null || true
+            fi
+        done
+    fi
+
     # Drop privileges and exec the binary
     exec su-exec "${NVR_UID}:${NVR_GID}" /usr/local/bin/mibee-nvr "$@"
 fi

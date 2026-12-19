@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -241,5 +242,40 @@ func TestTranscodingConfig_ValidPresets(t *testing.T) {
 		cfg.ApplyDefaults()
 		err := Validate(cfg)
 		require.NoError(t, err, "preset=%s should be valid", preset)
+	}
+}
+
+func TestValidateTranscodeExtraArgs(t *testing.T) {
+	ok := []string{"-c:v", "h264_qsv", "-low_power", "1"}
+	if err := ValidateTranscodeExtraArgs("extra_args", ok); err != nil {
+		t.Fatalf("valid args rejected: %v", err)
+	}
+	if err := ValidateTranscodeExtraArgs("extra_args", []string{strings.Repeat("x", 201)}); err == nil {
+		t.Fatal("over-length arg must be rejected")
+	}
+	if err := ValidateTranscodeExtraArgs("extra_args", []string{"a\r\nb"}); err == nil {
+		t.Fatal("control characters must be rejected")
+	}
+	many := make([]string, 33)
+	if err := ValidateTranscodeExtraArgs("extra_args", many); err == nil {
+		t.Fatal("more than 32 args must be rejected")
+	}
+}
+
+func TestResolveTranscodingConfig_ExtraArgsOverride(t *testing.T) {
+	cfg := &Config{
+		Transcoding: TranscodingConfig{Enabled: true, ExtraArgs: []string{"-global"}},
+		Cameras: []CameraConfig{{
+			ID:          "cam-1",
+			Transcoding: &CameraTranscodingConfig{Enabled: true, ExtraArgs: []string{"-cam"}},
+		}, {
+			ID: "cam-2",
+		}},
+	}
+	if got := cfg.ResolveTranscodingConfig("cam-1").ExtraArgs; len(got) != 1 || got[0] != "-cam" {
+		t.Fatalf("camera override = %v, want [-cam]", got)
+	}
+	if got := cfg.ResolveTranscodingConfig("cam-2").ExtraArgs; len(got) != 1 || got[0] != "-global" {
+		t.Fatalf("global inherit = %v, want [-global]", got)
 	}
 }

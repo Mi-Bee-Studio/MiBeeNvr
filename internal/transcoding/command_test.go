@@ -743,3 +743,32 @@ func TestARMMJPEGForcesSoftwareEvenWithHardware(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildCommand_ExtraArgsAppendLastWins(t *testing.T) {
+	// Advanced escape hatch: user args land AFTER the built
+	// flags and BEFORE the output path — FFmpeg's last-wins parsing lets them
+	// override the encoder choice (e.g. swap vaapi for qsv).
+	opts := h264ToH265Opts()
+	opts.ExtraArgs = []string{"-c:v", "h264_qsv", "-q"}
+	args, err := BuildFFmpegCommand(opts, vaapiFullHWCaps())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.HasSuffix(joined, "-c:v h264_qsv -q -y /tmp/output.mp4") {
+		t.Fatalf("extra args must sit between built flags and output, got %q", joined)
+	}
+	vaapiIdx := argsIndexOf(args, "hevc_vaapi")
+	qsvIdx := argsIndexOf(args, "h264_qsv")
+	if qsvIdx < vaapiIdx {
+		t.Fatalf("user -c:v (idx %d) must come after built -c:v (idx %d): %v", qsvIdx, vaapiIdx, args)
+	}
+}
+
+func TestBuildCommand_ExtraArgsEmptyNoChange(t *testing.T) {
+	args, err := BuildFFmpegCommand(h264ToH265Opts(), softwareCaps())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	argsNotContain(t, args, "h264_qsv")
+}

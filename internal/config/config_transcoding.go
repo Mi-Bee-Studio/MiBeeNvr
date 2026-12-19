@@ -19,6 +19,19 @@ type TranscodingConfig struct {
 	// into rolling-merge buckets whose output is NOT re-enqueued, so their
 	// content keeps the original codec.
 	MinSegmentDurationS int `yaml:"min_segment_duration_s,omitempty" json:"min_segment_duration_s,omitempty"`
+
+	// --- Advanced escape hatches ---
+	// ForceSoftware disables the hardware probe result entirely: every task
+	// runs with software encoders regardless of what the probe found. For
+	// machines whose GPU stack misbehaves in ways the probe cannot see.
+	ForceSoftware bool `yaml:"force_software,omitempty" json:"force_software,omitempty"`
+	// ExtraArgs are appended verbatim to every transcode FFmpeg invocation,
+	// AFTER the built flags (FFmpeg last-wins, so they can override the
+	// encoder choice, e.g. `-c:v h264_qsv`). They are passed as an exec array
+	// — never through a shell — and must NOT contain an output path. Keep it
+	// to what you understand; a bad argument fails the task with the exact
+	// command visible in the transcode history.
+	ExtraArgs []string `yaml:"extra_args,omitempty" json:"extra_args,omitempty"`
 }
 
 type CameraTranscodingConfig struct {
@@ -27,6 +40,9 @@ type CameraTranscodingConfig struct {
 	Preset      string `yaml:"preset,omitempty" json:"preset"`             // ultrafast, faster, medium
 	Bitrate     string `yaml:"bitrate,omitempty" json:"bitrate"`           // e.g. "2M"
 	CRF         int    `yaml:"crf,omitempty" json:"crf"`                   // 0=default(23/28), 1-51 quality
+	// ExtraArgs overrides the global transcoding.extra_args list for this
+	// camera when non-empty (same append semantics).
+	ExtraArgs []string `yaml:"extra_args,omitempty" json:"extra_args,omitempty"`
 }
 
 // ResolveTranscodingConfig returns the effective transcoding config for a camera.
@@ -34,7 +50,8 @@ type CameraTranscodingConfig struct {
 // If per-camera config is set, its fields override the global enabled state.
 func (c *Config) ResolveTranscodingConfig(cameraID string) *CameraTranscodingConfig {
 	result := &CameraTranscodingConfig{
-		Enabled: c.Transcoding.Enabled,
+		Enabled:   c.Transcoding.Enabled,
+		ExtraArgs: c.Transcoding.ExtraArgs,
 	}
 	for i := range c.Cameras {
 		cam := &c.Cameras[i]
@@ -48,6 +65,9 @@ func (c *Config) ResolveTranscodingConfig(cameraID string) *CameraTranscodingCon
 			}
 			if cam.Transcoding.Bitrate != "" {
 				result.Bitrate = cam.Transcoding.Bitrate
+			}
+			if len(cam.Transcoding.ExtraArgs) > 0 {
+				result.ExtraArgs = cam.Transcoding.ExtraArgs
 			}
 		}
 	}
