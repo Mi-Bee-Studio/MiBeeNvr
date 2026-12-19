@@ -2289,6 +2289,7 @@
   "recordings.remotePlay": "Play",
   "recordings.remoteDownload": "Download",
   "recordings.remoteMjpegHint": "MJPEG archives cannot play in-browser — download to view",
+  "recordings.remoteDecodeUnsupported": "Could not decode this H.265 archive in-browser — download to view",
   "settings.sidebar.p2p": "Remote Access",
   "settings.p2p.statusTitle": "Link Status",
   "settings.p2p.assocTitle": "Account Association",

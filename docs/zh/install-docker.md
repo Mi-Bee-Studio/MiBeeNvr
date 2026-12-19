@@ -119,16 +119,17 @@ curl http://localhost:9090/api/v1/system/status
 
 ## 钉版 ffmpeg 变体镜像（进阶）
 
-默认镜像自带发行版（apk，随 Alpine 浮动）的 ffmpeg/ffprobe。如果你想要一个**固定不变、经我们验证**的 ffmpeg（例如排查硬件转码问题、或锁定行为做对比），选择 `-ffmpeg` 变体标签：
+默认镜像自带发行版（apk，随 Alpine 浮动）的 ffmpeg/ffprobe。如果你想要一个**固定已知、具备硬件转码能力**的 ffmpeg（例如排查硬件转码问题、或锁定行为做对比），选择 `-ffmpeg` 变体标签：
 
 ```bash
 docker pull ghcr.io/mi-bee-studio/mibee-nvr:<版本号>-ffmpeg
 # 例如 ghcr.io/mi-bee-studio/mibee-nvr:0.17.0-ffmpeg
 ```
 
-- 变体镜像与标准镜像**二进制完全相同**，仅 ffmpeg/ffprobe 被 shadow 到 `/opt/ffmpeg-bin`（checksum 钉死的静态构建，amd64/arm64）；
-- NVR 通过 PATH 优先解析到钉版 ffmpeg，无需额外配置；
-- 容器内验证：`docker exec <容器> ffmpeg -version` 应显示静态构建版本号；
+- 与标准镜像同为 Alpine 基础镜像、**NVR 二进制完全相同**；额外安装 VAAPI 用户态驱动——amd64 上的 Intel iHD（`intel-media-driver`）/i965（`libva-intel-driver`）与全架构 Mesa `mesa-va-gallium`，以及 `vainfo`；
+- FFmpeg 主/次版本线在**构建期断言**：基础镜像的 ffmpeg 包一旦离开承诺的版本线，构建直接失败，变体不会静默漂移；
+- 仅支持 amd64 / arm64（Intel 驱动仅 x86_64；armv7 请用标准镜像）；
+- 映射 `/dev/dri` 后，`docker exec <容器> vainfo` 与 `docker exec <容器> ffmpeg -hide_banner -hwaccels` 可查看硬件栈；
 - 标准镜像与 ACR/DOCKERHUB 镜像不受影响。恢复默认 = 换回标准标签。
 
 ## 更新版本

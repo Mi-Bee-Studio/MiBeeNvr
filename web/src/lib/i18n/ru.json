@@ -2273,6 +2273,7 @@
   "recordings.remotePlay": "Воспроизвести",
   "recordings.remoteDownload": "Скачать",
   "recordings.remoteMjpegHint": "Архивы MJPEG не воспроизводятся в браузере — скачайте для просмотра",
+  "recordings.remoteDecodeUnsupported": "Не удалось декодировать этот архив H.265 в браузере — скачайте для просмотра",
   "detail.audioCompanion.empty": "В этом временном окне нет звуковых фрагментов.",
   "detail.audioCompanion.mute": "Выключить звук",
   "detail.audioCompanion.offset": "Смещение звука",

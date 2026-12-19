@@ -2289,6 +2289,7 @@
   "recordings.remotePlay": "播放",
   "recordings.remoteDownload": "下载",
   "recordings.remoteMjpegHint": "MJPEG 归档不支持在线播放，请下载查看",
+  "recordings.remoteDecodeUnsupported": "此 H.265 归档无法在浏览器内解码，请下载后查看",
   "settings.sidebar.p2p": "外网访问",
   "settings.p2p.statusTitle": "链路状态",
   "settings.p2p.assocTitle": "账号授权关联",

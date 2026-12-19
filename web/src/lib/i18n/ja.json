@@ -2289,6 +2289,7 @@
   "recordings.remotePlay": "再生",
   "recordings.remoteDownload": "ダウンロード",
   "recordings.remoteMjpegHint": "MJPEG のアーカイブはブラウザーで再生できません。ダウンロードして表示してください",
+  "recordings.remoteDecodeUnsupported": "この H.265 アーカイブはブラウザーでデコードできません。ダウンロードして表示してください",
   "settings.sidebar.p2p": "リモートアクセス",
   "settings.p2p.statusTitle": "接続状態",
   "settings.p2p.assocTitle": "アカウントの関連付け",

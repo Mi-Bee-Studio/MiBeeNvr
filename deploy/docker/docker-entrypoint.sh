@@ -78,12 +78,8 @@ if [ "$(id -u)" = "0" ]; then
         done
     fi
 
-    # Drop privileges and exec the binary. su-exec on the Alpine base; the
-    # Debian-based variant image has no su-exec and uses util-linux setpriv.
-    if command -v su-exec >/dev/null 2>&1; then
-        exec su-exec "${NVR_UID}:${NVR_GID}" /usr/local/bin/mibee-nvr "$@"
-    fi
-    exec setpriv --reuid="${NVR_UID}" --regid="${NVR_GID}" --clear-groups /usr/local/bin/mibee-nvr "$@"
+    # Drop privileges and exec the binary
+    exec su-exec "${NVR_UID}:${NVR_GID}" /usr/local/bin/mibee-nvr "$@"
 fi
 
 # Already non-root, run directly
