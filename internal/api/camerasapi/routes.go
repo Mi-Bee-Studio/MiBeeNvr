@@ -85,7 +85,7 @@ func Register(r chi.Router, deps Deps) {
 		r.Post("/auth", s.handleXiaomiAuth)
 		r.Post("/captcha", s.handleXiaomiCaptcha)
 		r.Post("/verify", s.handleXiaomiVerify)
-		// QR-code login (Mi Home app scan, #82): start hands out the QR image
+		// QR-code login (Mi Home app scan): start hands out the QR image
 		// URL, poll long-polls one round server-side.
 		r.Post("/qr/start", s.handleXiaomiQRStart)
 		r.Get("/qr/poll", s.handleXiaomiQRPoll)
