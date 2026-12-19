@@ -1443,7 +1443,7 @@
   "about.changelog": "Release notes",
   "about.checkNow": "Check now",
   "about.checking": "Checking…",
-  "about.upgradeDocker": "Running in Docker. Update the image via your NAS Container Manager / app store, or re-pull ghcr.io/mi-bee-studio/mibeenvr and recreate the container.",
+  "about.upgradeDocker": "Running in Docker. Update the image via your NAS Container Manager / app store, or re-pull ghcr.io/mi-bee-studio/mibee-nvr and recreate the container.",
   "about.upgradeBinary": "Download the binary for your architecture, replace it, and restart the service.",
   "about.viewRelease": "View release page",
   "settings.destructive.retentionReduce": "Retention period reduced — recordings older than {{days}} days will be deleted immediately.",

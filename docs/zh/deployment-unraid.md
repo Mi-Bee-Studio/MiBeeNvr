@@ -22,7 +22,7 @@ ONVIF WS-Discovery 向多播组 `239.255.255.250:3702` 发 UDP 探测。Docker �
 模板尚未进入 CA 时，可手动添加：
 
 1. **Docker** 标签页 → **Add Container** → **Template** 下拉 → **My Templates** → 命名 `mibee-nvr`。
-2. **Repository** 填 `ghcr.io/mi-bee-studio/mibeenvr:latest`。
+2. **Repository** 填 `ghcr.io/mi-bee-studio/mibee-nvr:latest`。
 3. **Network Type** 选 `host`。
 4. 添加 **Path**：Host Path = 你的共享，Container Path = `/data`，Access = `Read/Write`。
 5. 添加 **Variables**：`NVR_DATA_DIR=/data`，可选 `NVR_UID`/`NVR_GID`。
@@ -45,7 +45,7 @@ ftp:
 
 ## 升级
 
-- **手动 / 固定 tag（录像关键场景推荐）：** 镜像 tag 锁定到某个发布版本（如 `mibeenvr:0.16.0`），`docker pull` + 重建容器即可升级。固定 tag 同时也是干净的回滚目标。
+- **手动 / 固定 tag（录像关键场景推荐）：** 镜像 tag 锁定到某个发布版本（如 `mibee-nvr:0.16.0`），`docker pull` + 重建容器即可升级。固定 tag 同时也是干净的回滚目标。
 - **自动升级：** 可选的 Watchtower profile（见[自动升级指南](deployment-autoupdate.md)）能按计划拉取 `:latest`。自动升级方便但牺牲回滚确定性——务必保留一个已知可靠的 tag。
 
 录像、SQLite 数据库、配置和 AI 模型全部存放在 `/data` 下，重建容器不会触碰这些数据。

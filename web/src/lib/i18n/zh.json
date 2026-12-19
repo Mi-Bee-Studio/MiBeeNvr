@@ -1398,7 +1398,7 @@
   "about.changelog": "更新说明",
   "about.checkNow": "立即检查",
   "about.checking": "检查中…",
-  "about.upgradeDocker": "检测到运行在 Docker 中。请在 NAS 的 Container Manager / 应用商店中更新镜像，或重新拉取 ghcr.io/mi-bee-studio/mibeenvr 后重建容器。",
+  "about.upgradeDocker": "检测到运行在 Docker 中。请在 NAS 的 Container Manager / 应用商店中更新镜像，或重新拉取 ghcr.io/mi-bee-studio/mibee-nvr 后重建容器。",
   "about.upgradeBinary": "请下载对应架构的二进制文件替换，并重启服务。",
   "about.viewRelease": "查看发布页",
   "settings.destructive.retentionReduce": "保留期限缩短 — 超过 {{days}} 天的录像将被立即删除。",

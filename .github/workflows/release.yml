@@ -17,7 +17,17 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Spelled out rather than ${{ github.repository }}: the repository name
+  # lower-cases to "mibeenvr", out of line with the aligned name "mibee-nvr".
+  # The release job pushes every tag under both names on every registry
+  # (ghcr, Docker Hub, ACR) — the alias stays as an alias for existing
+  # installs, while everything of ours refers to the aligned name.
+  IMAGE_NAME: mi-bee-studio/mibee-nvr
+  # Legacy alias (the name the repository lowercased to). Same tags under
+  # both names on every registry.
+  IMAGE_NAME_ALIAS: mi-bee-studio/mibeenvr
+  # Pinned to the exact patch: Docker Hub carries no 0.77 minor tag.
+  TRIVY_VERSION: 0.77.0
 
 permissions:
   contents: write
@@ -234,7 +244,10 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Two images, same tags: the aligned name plus the legacy alias.
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_ALIAS }}
           # Prerelease tags (v0.13.0-preview.1 was the first): the exact
           # {{version}} pattern still fires, but the stable aliases (X.Y / X /
           # latest) must keep pointing at the latest STABLE image — gate them
@@ -275,6 +288,50 @@ jobs:
           # works with or without them; ACR compatibility wins.
           provenance: false
           sbom: false
+
+  # ---- Vulnerability scan of the published image --------------------------------
+  # The base image is gated before it is published (base-image.yml); this is
+  # the second line of defence for the release image itself — the OS packages
+  # as shipped plus the Go modules compiled into the binary. It fails on any
+  # HIGH/CRITICAL finding that already has a fix. Nothing depends on this job:
+  # the mirrors and the .fpk are not held hostage by a finding. The red run is
+  # the signal to bump the offending module or rebuild the base.
+  scan-image:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # One scan per platform, addressed by that platform's manifest digest:
+      # pulling the tag would only scan the runner's own architecture.
+      - name: Scan every platform
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${GITHUB_REF_NAME#v}"
+          mapfile -t pairs < <(docker buildx imagetools inspect --format '{{json .Manifest}}' "${IMAGE}" \
+            | jq -r '.manifests[] | select(.platform.os == "linux")
+                     | "\(.platform.architecture)\(if .platform.variant then "/" + .platform.variant else "" end) \(.digest)"')
+          status=0
+          for pair in "${pairs[@]}"; do
+            arch="${pair%% *}"; digest="${pair##* }"
+            echo "::group::Trivy linux/${arch} (${digest})"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              "aquasec/trivy:${TRIVY_VERSION}" image \
+              --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 1 --timeout 10m \
+              "${REGISTRY}/${IMAGE_NAME}@${digest}" || status=1
+            echo "::endgroup::"
+          done
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::${IMAGE} has HIGH/CRITICAL findings with a fix available (OS packages or Go modules)"
+            exit 1
+          fi
 
   # ---- Offline fnOS .fpk -------------------------------------------------------
   # Produces the self-contained fnOS installer (both arch images docker-saved
@@ -519,7 +576,8 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
-          ACR_REPO: mickeybeehome/mibee-nvr
+          ACR_REPO: ${{ vars.ACR_REPO || 'mibeestudio/mibee-nvr' }}
+          ACR_REPO_ALIAS: ${{ vars.ACR_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
           ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
         run: |
@@ -539,9 +597,17 @@ jobs:
           fi
           for tag in "${tags[@]}"; do
             echo "::group::Mirror tag ${tag}"
+            # Primary (aligned) name.
             skopeo copy --all --retry-times 3 \
-              "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+              "docker://${REGISTRY}/${IMAGE_NAME}:${tag}" \
               "docker://${ACR_REGISTRY}/${ACR_REPO}:${tag}" \
+              --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+              --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"
+            # Legacy alias on ACR — same tags, so users who pull by the old
+            # name never hit "manifest unknown".
+            skopeo copy --all --retry-times 3 \
+              "docker://${REGISTRY}/${IMAGE_NAME_ALIAS}:${tag}" \
+              "docker://${ACR_REGISTRY}/${ACR_REPO_ALIAS}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
               --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"
             echo "::endgroup::"
@@ -569,6 +635,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO || 'mibeestudio/mibee-nvr' }}
+          DOCKERHUB_REPO_ALIAS: ${{ vars.DOCKERHUB_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -587,9 +654,17 @@ jobs:
           fi
           for tag in "${tags[@]}"; do
             echo "::group::Mirror tag ${tag}"
+            # Primary (aligned) name.
             skopeo copy --all --retry-times 3 \
-              "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+              "docker://${REGISTRY}/${IMAGE_NAME}:${tag}" \
               "docker://docker.io/${DOCKERHUB_REPO}:${tag}" \
+              --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+              --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"
+            # Legacy alias on Docker Hub — same tags, so users who pull by the
+            # old name never hit "manifest unknown".
+            skopeo copy --all --retry-times 3 \
+              "docker://${REGISTRY}/${IMAGE_NAME_ALIAS}:${tag}" \
+              "docker://docker.io/${DOCKERHUB_REPO_ALIAS}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
               --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"
             echo "::endgroup::"

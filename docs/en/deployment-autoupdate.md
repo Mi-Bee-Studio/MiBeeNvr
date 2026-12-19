@@ -25,12 +25,12 @@ Data under `./data` (recordings, SQLite DB, config, AI models) is untouched — 
 
 ### Rollback
 
-Pin the image tag to a specific release to make rollback trivial. The `mibeenvr` image publishes `{version}`, `{major}.{minor}`, `{major}`, and `latest` for every release. Set a fixed tag in your compose, e.g.:
+Pin the image tag to a specific release to make rollback trivial. The `mibee-nvr` image publishes `{version}`, `{major}.{minor}`, `{major}`, and `latest` for every release. Set a fixed tag in your compose, e.g.:
 
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:0.16.0   # pinned, reproducible
+    image: ghcr.io/mi-bee-studio/mibee-nvr:0.16.0   # pinned, reproducible
 ```
 
 To roll back, change the tag to the previous release and `docker compose up -d`. Avoid combining `:latest` with automatic cleanup if you want a rollback image to remain on the host.

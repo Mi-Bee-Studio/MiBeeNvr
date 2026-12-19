@@ -50,7 +50,7 @@ docker run -d \
   --restart unless-stopped \
   -p 9090:9090 \
   -v ./data:/data \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # Option B: With initial password
 docker run -d \
@@ -59,7 +59,7 @@ docker run -d \
   -p 9090:9090 \
   -e NVR_PASSWORD=yourpassword \
   -v ./data:/data \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # Option C: With docker-compose.yml
 mkdir -p data
@@ -89,7 +89,7 @@ Full configuration with annotated fields:
 services:
   mibee-nvr:
     # Docker image — official pre-built image
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
 
     # Container name (for easier management and log viewing)
     container_name: mibee-nvr
@@ -126,7 +126,7 @@ services:
 
 **Option A: Use pre-built image (recommended)**
 
-- Image: `ghcr.io/mi-bee-studio/mibeenvr:latest`
+- Image: `ghcr.io/mi-bee-studio/mibee-nvr:latest`
 - Architecture tags: `latest (multi-arch: amd64 + arm64)`
 
 No extra steps needed — the `docker-compose.yml` uses the pre-built image by default.
@@ -207,7 +207,7 @@ If you prefer not to use Docker Compose, you can run the container directly:
 echo YOUR_GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
 
 # 2. Pull the image
-docker pull ghcr.io/mi-bee-studio/mibeenvr:latest
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 3. Run the container
 docker run -d \
@@ -219,7 +219,7 @@ docker run -d \
   -v ./data:/data \
   -e NVR_DATA_DIR=/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/mi-bee-studio/mibeenvr:latest
+  ghcr.io/mi-bee-studio/mibee-nvr:latest
 
 # 4. Check status
 docker ps
@@ -230,8 +230,8 @@ docker inspect --format='{{.State.Health.Status}}' mibee-nvr
 **Run a specific version:**
 
 ```bash
-docker pull ghcr.io/mi-bee-studio/mibeenvr:0.16.0
-docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibeenvr:0.16.0
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
+docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
 ```
 
 **Stop and remove:**
@@ -246,8 +246,8 @@ docker rm mibee-nvr
 ```bash
 docker stop mibee-nvr
 docker rm mibee-nvr
-docker pull ghcr.io/mi-bee-studio/mibeenvr:latest
-docker run -d ... ghcr.io/mi-bee-studio/mibeenvr:latest
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:latest
+docker run -d ... ghcr.io/mi-bee-studio/mibee-nvr:latest
 ```
 #### Data Backup and Restore
 
@@ -285,7 +285,7 @@ Raspberry Pi requires the ARM64 image:
 # docker-compose.yml — Raspberry Pi configuration
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     deploy:
       resources:
         limits:
