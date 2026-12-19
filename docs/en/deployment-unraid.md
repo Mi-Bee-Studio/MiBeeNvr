@@ -22,7 +22,7 @@ Once the template is merged into the CA store:
 If the template isn't in CA yet, add it manually:
 
 1. **Docker** tab → **Add Container** → **Template** dropdown → **My Templates** → name it `mibee-nvr`.
-2. Set **Repository** to `ghcr.io/mi-bee-studio/mibeenvr:latest`.
+2. Set **Repository** to `ghcr.io/mi-bee-studio/mibee-nvr:latest`.
 3. Set **Network Type** to `host`.
 4. Add a **Path**: Host Path = your share, Container Path = `/data`, Access = `Read/Write`.
 5. Add **Variables**: `NVR_DATA_DIR=/data`, optionally `NVR_UID`/`NVR_GID`.
@@ -45,7 +45,7 @@ ftp:
 
 ## Updates
 
-- **Manual / pinned (recommended for recording-critical setups):** set the image tag to a specific release (e.g. `mibeenvr:0.16.0`), then `docker pull` + recreate to update. Pinning also gives you a clean rollback target.
+- **Manual / pinned (recommended for recording-critical setups):** set the image tag to a specific release (e.g. `mibee-nvr:0.16.0`), then `docker pull` + recreate to update. Pinning also gives you a clean rollback target.
 - **Automatic:** the optional Watchtower profile (see [Auto-update guide](deployment-autoupdate.md)) can pull `:latest` on a schedule. Automatic updates trade convenience for rollback risk — keep a known-good tag handy.
 
 Recordings, the SQLite DB, config, and AI models all live under `/data`, so recreating the container never touches your data.

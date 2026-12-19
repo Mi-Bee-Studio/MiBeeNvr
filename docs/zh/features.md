@@ -123,7 +123,7 @@ SIP 摄像头/平台直接 REGISTER 到 NVR，以普通摄像头形式出现在�
 | 预编译二进制 | amd64 / arm64 / armv7 三架构，GitHub Releases 下载 |
 | 桌面版 | Windows / macOS 单文件安装器（[桌面版指南](desktop.md)）：托盘 / 菜单栏助手、本机免密，与服务器版功能一致 |
 | 裸机自动更新 | release 产物 ed25519 签名校验 + 健康门失败自动回滚，Web 一键升级与升级历史（`update.auto_apply` 默认关闭） |
-| Docker | `ghcr.io/mi-bee-studio/mibeenvr` + 阿里云镜像（国内拉取提速），多架构 manifest |
+| Docker | `ghcr.io/mi-bee-studio/mibee-nvr` + 阿里云镜像（国内拉取提速），多架构 manifest |
 | NAS 商店 | 飞牛 fnOS（离线 + 在线双包）、群晖、威联通、极空间、unRAID、iStoreOS、zSpace |
 | systemd / 裸跑 | 单二进制 + 一个 YAML 配置文件即是全部 |
 

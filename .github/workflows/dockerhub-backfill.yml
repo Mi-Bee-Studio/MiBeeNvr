@@ -3,6 +3,14 @@
 # opt-in as the release mirror (Variable ENABLE_DOCKERHUB, Secrets
 # DOCKERHUB_USERNAME/DOCKERHUB_TOKEN). ghcr stays the source of truth.
 #
+# Both names are mirrored — the aligned `mibee-nvr` repo and the legacy
+# `mibeenvr` alias — so users who pull by either name find history on Docker
+# Hub, not just on ghcr.
+#
+# Ordering: pre-rename tags lived on ghcr only under the legacy name until
+# ghcr-alias-backfill ran. Dispatch that first so the mibee-nvr source exists
+# (a missing source tag warns and continues — it does not abort the run).
+#
 # Inventory note: ghcr holds exact-version images from v0.11.0 (2026-08-31)
 # onward only — earlier releases predate the registry push step in the
 # release workflow (its env block mentions ghcr but has no login/push), so
@@ -31,6 +39,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOCKERHUB_REPO: ${{ vars.DOCKERHUB_REPO || 'mibeestudio/mibee-nvr' }}
+          DOCKERHUB_REPO_ALIAS: ${{ vars.DOCKERHUB_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           TAGS: ${{ inputs.tags }}
@@ -42,9 +51,16 @@ jobs:
             echo "::group::Mirror tag ${tag}"
             # Per-tag continue: one bogus/missing source tag must not abort
             # the rest of the backfill; failures are reported at the end.
+            # Two copies per tag: the aligned mibee-nvr and the legacy
+            # mibeenvr alias (same tags on Docker Hub).
             if skopeo copy --all --retry-times 3 \
-                 "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+                 "docker://ghcr.io/mi-bee-studio/mibee-nvr:${tag}" \
                  "docker://docker.io/${DOCKERHUB_REPO}:${tag}" \
+                 --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+                 --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}" \
+              && skopeo copy --all --retry-times 3 \
+                 "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+                 "docker://docker.io/${DOCKERHUB_REPO_ALIAS}:${tag}" \
                  --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
                  --dest-creds "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}"; then
               echo "ok: ${tag}"

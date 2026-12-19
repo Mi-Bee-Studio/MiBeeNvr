@@ -122,7 +122,7 @@ SIP cameras/platforms REGISTER directly to the NVR and appear as regular cameras
 | Prebuilt binaries | amd64 / arm64 / armv7 from GitHub Releases |
 | Desktop app | Windows / macOS single-file installers ([desktop guide](desktop.md)): tray / menu-bar helper, localhost no-auth — feature-identical to the server |
 | Bare-metal auto-update | ed25519 signature verification on release artifacts + automatic rollback on failed health gates; one-click Web upgrade with history (`update.auto_apply` off by default) |
-| Docker | `ghcr.io/mi-bee-studio/mibeenvr` + Aliyun mirror (fast pulls in CN), multi-arch manifest |
+| Docker | `ghcr.io/mi-bee-studio/mibee-nvr` + Aliyun mirror (fast pulls in CN), multi-arch manifest |
 | NAS app stores | fnOS (offline + online packages), Synology, QNAP, Zspace, unRAID, iStoreOS, zSpace |
 | systemd / bare | One static binary + one YAML file — that's the whole footprint |
 

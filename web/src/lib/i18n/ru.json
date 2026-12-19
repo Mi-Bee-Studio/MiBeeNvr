@@ -1428,7 +1428,7 @@
   "about.changelog": "Примечания к выпуску",
   "about.checkNow": "Проверить сейчас",
   "about.checking": "Проверка…",
-  "about.upgradeDocker": "Работает в Docker. Обновите образ через Container Manager NAS / магазин приложений или повторно загрузите ghcr.io/mi-bee-studio/mibeenvr и пересоздайте контейнер.",
+  "about.upgradeDocker": "Работает в Docker. Обновите образ через Container Manager NAS / магазин приложений или повторно загрузите ghcr.io/mi-bee-studio/mibee-nvr и пересоздайте контейнер.",
   "about.upgradeBinary": "Скачайте бинарник для вашей архитектуры, замените его и перезапустите службу.",
   "about.viewRelease": "Открыть страницу релиза",
   "settings.destructive.retentionReduce": "Срок хранения сокращён — записи старше {{days}} дней будут немедленно удалены.",

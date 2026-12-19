@@ -58,7 +58,7 @@ streaming:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     volumes:
       - ./data:/data
     network_mode: "service:tailscale"   # 关键:共享 tailscale 的网络栈
@@ -98,7 +98,7 @@ volumes:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     volumes:
       - ./data:/data
     ports:

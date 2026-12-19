@@ -12,8 +12,8 @@ The image is on two registries — identical content (same multi-arch manifest l
 
 | Registry | Address | Use |
 |---|---|---|
-| GitHub ghcr | `ghcr.io/mi-bee-studio/mibeenvr` | Overseas (default) |
-| Alibaba ACR | `registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr` | **China recommended** (anonymous pull, no login/PAT) |
+| GitHub ghcr | `ghcr.io/mi-bee-studio/mibee-nvr` | Overseas (default) |
+| Alibaba ACR | `registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr` | **China recommended** (anonymous pull, no login/PAT) |
 
 **One-line installer** (auto-selects the faster registry — races ghcr vs ACR latency, then pulls and starts the container):
 
@@ -21,7 +21,7 @@ The image is on two registries — identical content (same multi-arch manifest l
 curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/install-online.sh | bash
 ```
 
-> No SSH? Use the Docker → Compose path below. China users can also swap `image:` to the ACR address for a faster pull: `registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr:latest`
+> No SSH? Use the Docker → Compose path below. China users can also swap `image:` to the ACR address for a faster pull: `registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr:latest`
 
 ## Install via Docker → Compose
 
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/
    ```yaml
    services:
      mibee-nvr:
-       image: ghcr.io/mi-bee-studio/mibeenvr:latest
+       image: ghcr.io/mi-bee-studio/mibee-nvr:latest
        container_name: mibee-nvr
        restart: unless-stopped
        network_mode: host          # required for ONVIF auto-discovery
@@ -84,7 +84,7 @@ Think of 监控中心 as quick preview, MiBee NVR as AI analysis + long-term rec
 
 ## Updates & rollback
 
-See [Auto-update guide](deployment-autoupdate.md). `docker compose pull && up -d` from the project, or pin a tag (`mibeenvr:0.16.0`) for rollback. Data under your mapped path persists across recreation.
+See [Auto-update guide](deployment-autoupdate.md). `docker compose pull && up -d` from the project, or pin a tag (`mibee-nvr:0.16.0`) for rollback. Data under your mapped path persists across recreation.
 
 ## Reaching the official app store (optional)
 

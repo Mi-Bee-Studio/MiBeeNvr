@@ -1,0 +1,75 @@
+# One-off backfill for the ghcr name alignment.
+#
+# The image used to be published only as mi-bee-studio/mibeenvr — a name the
+# release workflow derived from the repository name, out of line with the ACR
+# and Docker Hub mirrors (both <namespace>/mibee-nvr). New releases push every
+# tag under both names; this copies the tags that only ever existed under the
+# old one, so both carry the full history. Dispatch-only, needed once (or
+# again if a tag turns out to be missing).
+#
+# NOTE: the first push creates the mibee-nvr package as PRIVATE. Make it public
+# in the org's package settings before anything user-facing points at it.
+name: ghcr-alias-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Space-separated exact tags to copy mibeenvr → mibee-nvr (default: every tag the old name carries)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy tags ghcr mibeenvr → ghcr mibee-nvr (skopeo)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq skopeo
+          if [ -z "${TAGS}" ]; then
+            TAGS="$(gh api --paginate '/orgs/Mi-Bee-Studio/packages/container/mibeenvr/versions?per_page=100' \
+              --jq '.[].metadata.container.tags[]' | grep -v '^sha256-' | sort -uV | tr '\n' ' ')"
+          fi
+          echo "tags to copy: ${TAGS}"
+          failed=""
+          for tag in ${TAGS}; do
+            echo "::group::Copy tag ${tag}"
+            # Per-tag continue: one missing source tag must not abort the rest.
+            if skopeo copy --all --retry-times 3 \
+                 "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
+                 "docker://ghcr.io/mi-bee-studio/mibee-nvr:${tag}" \
+                 --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+                 --dest-creds "${GHCR_USER}:${GHCR_TOKEN}"; then
+              echo "ok: ${tag}"
+            else
+              echo "::warning::copy failed for ${tag}"
+              failed="${failed} ${tag}"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "${failed}" ]; then
+            echo "Failed tags:${failed}"
+            exit 1
+          fi
+          echo "All requested tags copied."
+
+      - name: Report package visibility
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          visibility="$(gh api '/orgs/Mi-Bee-Studio/packages/container/mibee-nvr' --jq '.visibility')"
+          echo "mibee-nvr package visibility: ${visibility}"
+          if [ "${visibility}" != "public" ]; then
+            echo "::warning::the mibee-nvr package is ${visibility} — make it public at https://github.com/orgs/Mi-Bee-Studio/packages/container/mibee-nvr/settings before pointing users at it"
+          fi

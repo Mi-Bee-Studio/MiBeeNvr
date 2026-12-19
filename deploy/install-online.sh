@@ -18,15 +18,15 @@
 #
 #   # Force a specific registry (skip auto-detect). Pass the full image prefix
 #   # without the tag:
-#   ./install-online.sh --registry ghcr.io/mi-bee-studio/mibeenvr
-#   ./install-online.sh --registry registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr
+#   ./install-online.sh --registry ghcr.io/mi-bee-studio/mibee-nvr
+#   ./install-online.sh --registry registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr
 #
 # Requires: bash, docker (daemon running), curl.
 set -eu
 
 CONTAINER="mibee-nvr"
-GHCR_PREFIX="ghcr.io/mi-bee-studio/mibeenvr"
-ACR_PREFIX="registry.cn-hangzhou.aliyuncs.com/mickeybeehome/mibee-nvr"
+GHCR_PREFIX="ghcr.io/mi-bee-studio/mibee-nvr"
+ACR_PREFIX="registry.cn-hangzhou.aliyuncs.com/mibeestudio/mibee-nvr"
 TAG="0.11.0"
 DATA_DIR=""
 PORT="9090"
@@ -92,7 +92,7 @@ choose_registry() {
 
     if [ "$g" = "fail" ] && [ "$a" = "fail" ]; then
         error "两个 registry 都不可达，请检查网络。"
-        error "可手动指定: --registry ghcr.io/mi-bee-studio/mibeenvr"
+        error "可手动指定: --registry ghcr.io/mi-bee-studio/mibee-nvr"
         exit 1
     fi
     if [ "$g" = "fail" ]; then echo "$ACR_PREFIX";  info "ghcr 不可达 → 用阿里云 ACR"; return; fi
