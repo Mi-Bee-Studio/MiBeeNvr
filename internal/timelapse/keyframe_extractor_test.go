@@ -15,6 +15,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// waitForFrames polls the observable segment store instead of sleeping a
+// fixed window: capture runs on a ticker and the finalize path fsyncs, so a
+// fixed sleep flakes on a loaded CI runner.
+func waitForFrames(t *testing.T, store *mockSegmentStore, wantAtLeast int) []string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	var files []string
+	for time.Now().Before(deadline) {
+		files = listSegmentFiles(store)
+		if len(files) >= wantAtLeast {
+			return files
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return files
+}
+
 // ============================================================
 // Mock SegmentStore
 // ============================================================
@@ -299,11 +316,8 @@ func TestKeyframeExtractor_CapturesIDRFrames(t *testing.T) {
 	au := makeH264AU(7, 8, 5)
 	hub.Broadcast(1000, au, true)
 
-	// Wait for the capture tick.
-	time.Sleep(100 * time.Millisecond)
-
-	// Should have created a segment with at least one frame file.
-	files := listSegmentFiles(store)
+	// Wait for the capture tick (poll — a fixed sleep flakes on loaded CI).
+	files := waitForFrames(t, store, 1)
 	if len(files) == 0 {
 		t.Fatal("expected at least one captured frame file")
 	}
@@ -345,10 +359,8 @@ func TestKeyframeExtractor_FallsBackToPFrame(t *testing.T) {
 		hub.Broadcast(int64(i), au, false)
 	}
 
-	// Wait for capture tick — should fall back to P-frame.
-	time.Sleep(100 * time.Millisecond)
-
-	files := listSegmentFiles(store)
+	// Wait for capture tick — should fall back to P-frame (poll).
+	files := waitForFrames(t, store, 1)
 	if len(files) == 0 {
 		t.Fatal("expected at least one captured frame file via P-frame fallback")
 	}
@@ -417,9 +429,7 @@ func TestKeyframeExtractor_H265IDRDetection(t *testing.T) {
 	au := makeH265AU(32, 33, 34, 19)
 	hub.Broadcast(1000, au, true)
 
-	time.Sleep(100 * time.Millisecond)
-
-	files := listSegmentFiles(store)
+	files := waitForFrames(t, store, 1)
 	if len(files) == 0 {
 		t.Fatal("expected at least one H.265 captured frame file")
 	}
@@ -605,11 +615,8 @@ func TestKeyframeExtractor_CapturesLatestIDRAfterInterval(t *testing.T) {
 	// Send first IDR with PTS=1000.
 	hub.Broadcast(1000, makeH264AU(7, 8, 5), true)
 
-	// Wait a bit past the interval.
-	time.Sleep(150 * time.Millisecond)
-
-	// Should have captured the first IDR.
-	filesBefore := len(listSegmentFiles(store))
+	// Wait a bit past the interval (poll for the first captured frame).
+	filesBefore := len(waitForFrames(t, store, 1))
 	if filesBefore == 0 {
 		t.Fatal("expected first IDR to be captured")
 	}
@@ -617,11 +624,8 @@ func TestKeyframeExtractor_CapturesLatestIDRAfterInterval(t *testing.T) {
 	// Send a newer IDR with PTS=2000.
 	hub.Broadcast(2000, makeH264AU(7, 8, 5), true)
 
-	// Wait for another interval.
-	time.Sleep(150 * time.Millisecond)
-
-	// Should have captured the second (latest) IDR.
-	filesAfter := len(listSegmentFiles(store))
+	// Wait for another interval (poll for the second frame).
+	filesAfter := len(waitForFrames(t, store, filesBefore+1))
 	if filesAfter <= filesBefore {
 		t.Fatal("expected second IDR to be captured after interval")
 	}
@@ -656,9 +660,7 @@ func TestKeyframeExtractor_ProducesValidFrameFiles(t *testing.T) {
 
 	hub.Broadcast(1000, au, true)
 
-	time.Sleep(100 * time.Millisecond)
-
-	files := listSegmentFiles(store)
+	files := waitForFrames(t, store, 1)
 	if len(files) == 0 {
 		t.Fatal("expected frame files to be produced")
 	}
