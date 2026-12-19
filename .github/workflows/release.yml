@@ -553,7 +553,8 @@ jobs:
   # China NAS users can `docker pull` anonymously, sidestepping ghcr's slow /
   # unreliable cross-border pull (the single biggest source of slow CN installs;
   # see deploy/fnos/build.sh). OPT-IN: set repo Variable ENABLE_ACR=true AND
-  # Secrets ACR_USERNAME/ACR_PASSWORD. Disabled by default — a missing/incorrect
+  # Secrets ACR_ACCESSKEY_ID/ACR_ACCESSKEY_SECRET (either ACCESSKEY_ID or
+  # ACCESS_KEY_ID spelling works). Disabled by default — a missing/incorrect
   # ACR secret must NEVER block a release, so this job is simply skipped and the
   # ghcr image (already pushed by the `release` job) remains the source of truth.
   # ACR personal tier accepts externally-built multi-arch manifests; skopeo
@@ -578,8 +579,8 @@ jobs:
           ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
           ACR_REPO: ${{ vars.ACR_REPO || 'mibeestudio/mibee-nvr' }}
           ACR_REPO_ALIAS: ${{ vars.ACR_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          ACR_ACCESSKEY_ID: ${{ secrets.ACR_ACCESSKEY_ID || secrets.ACR_ACCESS_KEY_ID }}
+          ACR_ACCESSKEY_SECRET: ${{ secrets.ACR_ACCESS_KEY_SECRET || secrets.ACR_ACCESSKEY_SECRET }}
         run: |
           set -euo pipefail
           VER="${GITHUB_REF_NAME#v}"          # v0.11.0 → 0.11.0
@@ -602,14 +603,14 @@ jobs:
               "docker://${REGISTRY}/${IMAGE_NAME}:${tag}" \
               "docker://${ACR_REGISTRY}/${ACR_REPO}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
-              --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"
+              --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"
             # Legacy alias on ACR — same tags, so users who pull by the old
             # name never hit "manifest unknown".
             skopeo copy --all --retry-times 3 \
               "docker://${REGISTRY}/${IMAGE_NAME_ALIAS}:${tag}" \
               "docker://${ACR_REGISTRY}/${ACR_REPO_ALIAS}:${tag}" \
               --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
-              --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"
+              --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"
             echo "::endgroup::"
           done
 
