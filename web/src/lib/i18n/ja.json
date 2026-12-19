@@ -1432,6 +1432,7 @@
   "about.diagnosticsDownloaded": "診断情報のダウンロードを開始しました",
   "about.diagnosticsFailed": "診断情報を作成できませんでした",
   "about.brandTagline": "ネットワークビデオレコーダー",
+  "about.scanToOpen": "スマホでスキャンして NVR を開く",
   "about.currentVersion": "現在のバージョン",
   "about.latestVersion": "最新のバージョン",
   "about.lastChecked": "最終確認",
@@ -2481,6 +2482,8 @@
   "clip.working": "作成中...",
   "clip.result": "{dur}s · {size} MB",
   "clip.expiry": "リンクの有効期限は 24 時間で、ログインなしで視聴できます。",
+  "clip.showQR": "QRコード",
+  "clip.qrLabel": "クリップ共有リンクのQRコード",
   "clip.ready": "クリップを作成しました。リンクをコピーしてください",
   "clip.failed": "クリップの作成に失敗しました",
   "clip.badRange": "終了は開始より後にしてください"
