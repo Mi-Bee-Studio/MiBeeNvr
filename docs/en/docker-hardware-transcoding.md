@@ -43,7 +43,7 @@ Add device mapping to your `docker-compose.yml`:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -116,7 +116,7 @@ Add DRI device mapping:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -187,7 +187,7 @@ Use NVIDIA runtime for GPU access:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -260,7 +260,7 @@ No device mapping is required:
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     
@@ -358,7 +358,7 @@ var or `server.listen` (see `deployment-faq.md` Q2). Merge the `devices:` /
 ```yaml
 services:
   mibee-nvr:
-    image: ghcr.io/mi-bee-studio/mibeenvr:latest
+    image: ghcr.io/mi-bee-studio/mibee-nvr:latest
     container_name: mibee-nvr
     restart: unless-stopped
     network_mode: host          # required on NAS: ONVIF multicast reaches the LAN

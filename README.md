@@ -55,7 +55,7 @@ docker compose --project-directory . -f deploy/docker/docker-compose.yml up -d
 
 To store recordings on an external drive, edit the volume mount and set `NVR_DATA_DIR=/data` to match (see the commented block in `docker-compose.yml`).
 
-The image lives on GHCR (`ghcr.io/mi-bee-studio/mibeenvr`) and is mirrored to Docker Hub with identical tags — use the Hub path when it pulls faster:
+The image lives on GHCR as `ghcr.io/mi-bee-studio/mibee-nvr` (the earlier name `mibeenvr` keeps working) and is mirrored to Docker Hub with identical tags — use the Hub path when it pulls faster:
 
 ```bash
 docker run -d --name mibee-nvr --restart unless-stopped -p 9090:9090 -v ./data:/data mibeestudio/mibee-nvr:latest
