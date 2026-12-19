@@ -24,6 +24,15 @@ import (
 // For formats "mjpeg" and "timelapse": creates a .tmp directory for writing JPEG frames.
 // Returns the temp path (for writing) and the suggested final path (for CloseSegment).
 func (m *Manager) CreateSegment(cameraID string, format string) (tempPath string, finalPath string, err error) {
+	// Disk-pressure write guard (disk_guard.go): once the volume reaches the
+	// cleanup threshold, refuse to create new segments. Every producer (the
+	// recorders, merge outputs, transcode outputs, uploads) goes through
+	// here, so a stalled cleanup sweep can never fill the disk to 100%.
+	if !m.checkDiskGuard(m.RootFor(cameraID)) {
+		pct, _, _ := m.diskUsagePercentFor(m.RootFor(cameraID))
+		return "", "", m.diskFullError(pct)
+	}
+
 	if err := m.EnsureCameraDir(cameraID); err != nil {
 		m.recordWriteFailure(cameraID)
 		return "", "", err

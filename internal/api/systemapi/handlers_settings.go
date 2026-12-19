@@ -412,6 +412,11 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		} else {
 			restartFlagged = true
 		}
+		// Keep the storage write guard's threshold in lockstep with the
+		// cleanup threshold (same scale, same semantics).
+		if s.deps.Store != nil {
+			s.deps.Store.SetDiskLimitPercent(merged.DiskThresholdPercent)
+		}
 	}
 
 	// Update storage root (#395) — next-start semantics, see body.Storage.

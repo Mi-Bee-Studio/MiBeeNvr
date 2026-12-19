@@ -73,6 +73,13 @@ func (m *Manager) StorageHealth(cameraID string) HealthState {
 // state and writes should be skipped. Unknown cameraIDs default to healthy
 // (false) so new cameras are never blocked by stale state.
 func (m *Manager) StorageFailed(cameraID string) bool {
+	// Disk-pressure write guard: a full-ish volume is a storage failure for
+	// WRITES only — recorders keep the stream live and skip segment I/O
+	// through the existing handleStorageFailure path until cleanup frees
+	// space (disk_guard.go).
+	if !m.checkDiskGuard(m.RootFor(cameraID)) {
+		return true
+	}
 	m.healthMu.Lock()
 	defer m.healthMu.Unlock()
 	ch := m.getOrCreateCameraHealth(cameraID)

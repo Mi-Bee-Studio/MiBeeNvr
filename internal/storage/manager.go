@@ -45,6 +45,19 @@ type Manager struct {
 
 	// Optional event bus for health state change notifications
 	eventBus *event.EventBus
+
+	// Disk-pressure write guard (see disk_guard.go): recording stops creating
+	// segments once the filesystem reaches the configured cleanup threshold,
+	// so a stalled/failing cleanup can never drive the volume to 100% full.
+	// diskLimitPct is the percentage (same meaning as
+	// cleanup.disk_threshold_percent); 0 disables the guard.
+	diskLimitPct    atomic.Int32
+	diskPressure    atomic.Bool
+	lastDiskCheckNs atomic.Int64
+	diskGuardHookMu sync.RWMutex
+	diskGuardHook   func()
+	// diskGuardUsageFn overrides statfs in tests (nil = real filesystem).
+	diskGuardUsageFn func(path string) (total, free int64, err error)
 }
 
 // NewManager creates a new storage Manager and ensures the root directory exists.
