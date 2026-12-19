@@ -1373,7 +1373,7 @@
   "settings.tabs.features": "Features",
   "settings.tabs.general": "General",
   "settings.timezone": "Timezone",
-  "settings.timezoneDesc": "Timezone for schedule evaluation. 'Server timezone' follows the server / container system timezone — inside Docker that is usually UTC, so prefer picking your zone explicitly. Changes apply immediately to automatic schedules (timelapse merge windows, etc.).",
+  "settings.timezoneDesc": "Timezone for schedule evaluation. 'Server timezone' follows the server / container system timezone — inside Docker that is usually UTC, so prefer picking your zone explicitly. Changes apply immediately to automatic schedules (timelapse merge windows, etc.); recording folder names follow after a restart.",
   "settings.timezoneError": "Failed to update timezone",
   "settings.timezoneLocal": "Server timezone (usually UTC in containers)",
   "settings.timezoneSaved": "Timezone updated",

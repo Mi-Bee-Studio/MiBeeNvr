@@ -177,6 +177,8 @@ func buildRecordingDeps(deps *appDeps) {
 	// provider, #514).
 
 	// Load display timezone for merge window alignment and camera scheduling.
+	// (Process-local time itself was already pinned to the configured zone in
+	// main.go, pre-goroutine, so disk naming follows it too.)
 	appLoc := time.Local // Default: use server's local timezone
 	if cfg.Timezone != "" && cfg.Timezone != "Local" {
 		if loc, err := time.LoadLocation(cfg.Timezone); err == nil {

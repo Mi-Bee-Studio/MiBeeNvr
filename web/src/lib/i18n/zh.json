@@ -1361,7 +1361,7 @@
   "settings.tabs.features": "功能",
   "settings.tabs.general": "常规",
   "settings.timezone": "时区",
-  "settings.timezoneDesc": "调度评估使用的时区。「服务器时区」指服务器 / 容器的系统时区——Docker 容器内通常是 UTC，建议显式选择你的时区。修改后自动调度（延时合并窗口等）即时按新时区运行。",
+  "settings.timezoneDesc": "调度评估使用的时区。「服务器时区」指服务器 / 容器的系统时区——Docker 容器内通常是 UTC，建议显式选择你的时区。修改后自动调度（延时合并窗口等）即时按新时区运行；录像目录命名在重启后跟随新时区。",
   "settings.timezoneError": "时区更新失败",
   "settings.timezoneLocal": "服务器时区（容器内通常为 UTC）",
   "settings.timezoneSaved": "时区已更新",
