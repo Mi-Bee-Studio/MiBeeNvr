@@ -1,9 +1,11 @@
 package xiaomi
 
-// qrlogin_test.go — httptest stubs of the Xiaomi account endpoints for the
+// qrlogin_test.go — an httptest stub of the Xiaomi account endpoints for the
 // QR login flow (#82). The stub asserts the request shape Xiaomi expects
-// (passport UA, sdkVersion/deviceId cookies, JSONP envelope) and walks a
-// session through waiting → lp rotation → confirmed.
+// (passport UA, sdkVersion/deviceId cookies, JSONP envelope) and scripts the
+// lp holds: a parked hold stands for "nobody scanned yet" and is released by
+// the test, an immediate answer stands for a rotation / refusal / code.
+// Synchronization is by channels only — no sleeps to get racy.
 
 import (
 	"crypto/sha1"
@@ -12,7 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,12 +26,29 @@ func stubJSON(w http.ResponseWriter, body string) {
 	fmt.Fprint(w, "&&&START&&&"+body)
 }
 
-// newQRStub spins up a fake Xiaomi account endpoint and points
-// accountBaseURL at it. The lp handler advances through the states the real
-// long-poll endpoint produces: holding (client timeout), an lp rotation,
-// then the confirmed payload.
-func newQRStub(t *testing.T) *httptest.Server {
+// qrStub is a fake Xiaomi account endpoint with scriptable lp holds.
+type qrStub struct {
+	*httptest.Server
+
+	mu      sync.Mutex
+	script  []string // bodies of successive holds; "" = park, "403" = refuse, "raw:…" = unprefixed
+	lpCalls int
+	ua      string
+	cookie  string
+
+	parked   chan struct{} // a hold arrived and is parked
+	released chan string   // the body that releases a parked hold
+	gone     chan struct{} // a parked hold's client went away
+}
+
+func newQRStub(t *testing.T, script ...string) *qrStub {
 	t.Helper()
+	q := &qrStub{
+		script:   append([]string(nil), script...),
+		parked:   make(chan struct{}, 8),
+		released: make(chan string, 8),
+		gone:     make(chan struct{}, 8),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/longPolling/loginUrl", func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("User-Agent"); !strings.HasPrefix(got, "APP/com.xiaomi.mihome") {
@@ -41,31 +60,40 @@ func newQRStub(t *testing.T) *httptest.Server {
 		if r.URL.Query().Get("sid") != "xiaomiio" {
 			t.Errorf("loginUrl sid = %q", r.URL.Query().Get("sid"))
 		}
-		stubJSON(w, fmt.Sprintf(`{"qr":"%s/qr.png","lp":"%s/lp","timeout":300}`,
-			accountBaseURL, accountBaseURL))
+		stubJSON(w, fmt.Sprintf(`{"qr":"%s/qr.png","lp":"%s/lp","timeout":300}`, accountBaseURL, accountBaseURL))
 	})
-
-	// Atomic: a long-poll round that outlives its client timeout still wakes
-	// up and counts, concurrently with the next round's handler.
-	var lpState atomic.Int64
 	mux.HandleFunc("/lp", func(w http.ResponseWriter, r *http.Request) {
-		switch n := lpState.Add(1); {
-		case n == 1:
-			// Waiting, and the endpoint rotates the lp URL (real behavior).
-			stubJSON(w, fmt.Sprintf(`{"lp":"%s/lp"}`, accountBaseURL))
-		case n == 2:
-			// Holding the connection past the client timeout = nobody scanned.
-			time.Sleep(300 * time.Millisecond)
-			stubJSON(w, `{"code":0}`)
-		default:
-			stubJSON(w, fmt.Sprintf(
-				`{"passToken":"ptoken","userId":12345,"nonce":"abc","ssecurity":"%s","location":"%s/sts?uid=12345"}`,
-				stubSsecurity, accountBaseURL))
+		q.mu.Lock()
+		q.lpCalls++
+		q.ua = r.Header.Get("User-Agent")
+		q.cookie = r.Header.Get("Cookie")
+		var step string
+		if len(q.script) > 0 {
+			step, q.script = q.script[0], q.script[1:]
 		}
-	})
+		q.mu.Unlock()
 
+		if step == "" {
+			q.parked <- struct{}{}
+			select {
+			case body := <-q.released:
+				stubJSON(w, body)
+			case <-r.Context().Done():
+				q.gone <- struct{}{}
+			}
+			return
+		}
+		if step == "403" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(step, "raw:") {
+			fmt.Fprint(w, strings.TrimPrefix(step, "raw:"))
+			return
+		}
+		stubJSON(w, step)
+	})
 	mux.HandleFunc("/sts", func(w http.ResponseWriter, r *http.Request) {
-		// finishAuth must append clientSign = base64(sha1("nonce=abc&"+ssecurity)).
 		sign := sha1.Sum([]byte("nonce=abc&" + stubSsecurity))
 		want := base64.StdEncoding.EncodeToString(sign[:])
 		if got := r.URL.Query().Get("clientSign"); got != want {
@@ -76,129 +104,267 @@ func newQRStub(t *testing.T) *httptest.Server {
 		stubJSON(w, `{"ok":1}`)
 	})
 
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	q.Server = httptest.NewServer(mux)
+	t.Cleanup(q.Close)
+	return q
 }
 
-func TestQRLoginStartReturnsQRLPAndSession(t *testing.T) {
-	srv := newQRStub(t)
-	oldBase := accountBaseURL
-	accountBaseURL = srv.URL
-	t.Cleanup(func() { accountBaseURL = oldBase })
+// use points the package at the stub for the test's duration.
+func (q *qrStub) use(t *testing.T) {
+	t.Helper()
+	old := accountBaseURL
+	accountBaseURL = q.URL
+	t.Cleanup(func() { accountBaseURL = old })
+}
+
+func await(t *testing.T, what string, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func awaitDone(t *testing.T, s *qrSession) {
+	t.Helper()
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the hold goroutine to finish")
+	}
+}
+
+func sessionOf(t *testing.T, id string) *qrSession {
+	t.Helper()
+	qrSessionsMu.Lock()
+	defer qrSessionsMu.Unlock()
+	s := qrSessions[id]
+	if s == nil {
+		t.Fatal("session not stored")
+	}
+	return s
+}
+
+const confirmedBody = `{"code":0,"passToken":"ptoken","userId":12345,"nonce":"abc","ssecurity":"` + stubSsecurity + `","location":"%s/sts?uid=12345"}`
+
+func TestQRLoginStartShowsQRAndParksOneHold(t *testing.T) {
+	q := newQRStub(t)
+	q.use(t)
 
 	start, err := StartQRLogin("cn")
 	if err != nil {
 		t.Fatalf("StartQRLogin: %v", err)
 	}
-	if start.SessionID == "" || start.QR != srv.URL+"/qr.png" || start.ExpiresIn != 300 {
+	if start.SessionID == "" || start.QR != q.URL+"/qr.png" || start.ExpiresIn != 300 {
 		t.Fatalf("start = %+v", start)
 	}
+	await(t, "the lp hold", q.parked)
 
-	qrSessionsMu.Lock()
-	s := qrSessions[start.SessionID]
-	qrSessionsMu.Unlock()
-	if s == nil {
-		t.Fatal("session not stored")
+	q.mu.Lock()
+	ua, cookie, calls := q.ua, q.cookie, q.lpCalls
+	q.mu.Unlock()
+	if !strings.HasPrefix(ua, "APP/com.xiaomi.mihome") || !strings.Contains(cookie, "sdkVersion=accountsdk-18.8.15") {
+		t.Errorf("hold headers ua=%q cookie=%q", ua, cookie)
 	}
-	if s.lp != srv.URL+"/lp" {
-		t.Errorf("stored lp = %q", s.lp)
+
+	// A status read answers at once and never touches lp.
+	for i := range 3 {
+		began := time.Now()
+		p, err := PollQRLogin(start.SessionID)
+		if err != nil || p.Status != QRStatusWaiting {
+			t.Fatalf("poll %d = %+v err %v, want waiting", i, p, err)
+		}
+		if time.Since(began) > time.Second {
+			t.Fatalf("poll %d blocked for %s — it must not wait on the hold", i, time.Since(began))
+		}
 	}
-	if time.Until(s.expiresAt) <= 0 {
-		t.Error("session expiry not in the future")
+	q.mu.Lock()
+	callsAfter := q.lpCalls
+	q.mu.Unlock()
+	if callsAfter != calls || calls != 1 {
+		t.Errorf("lp holds = %d then %d, want exactly one", calls, callsAfter)
 	}
+
+	DropQRLogin(start.SessionID)
+	await(t, "the parked hold to be released by the drop", q.gone)
 }
 
-func TestQRLoginWaitingRotationThenSuccess(t *testing.T) {
-	srv := newQRStub(t)
-	oldBase := accountBaseURL
-	accountBaseURL = srv.URL
-	oldPoll := qrPollTimeout
-	qrPollTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { accountBaseURL = oldBase; qrPollTimeout = oldPoll })
+func TestQRLoginHoldConfirmsOnScan(t *testing.T) {
+	q := newQRStub(t)
+	q.use(t)
 
 	start, err := StartQRLogin("")
 	if err != nil {
 		t.Fatalf("StartQRLogin: %v", err)
 	}
+	await(t, "the lp hold", q.parked)
+	if p, _ := PollQRLogin(start.SessionID); p.Status != QRStatusWaiting {
+		t.Fatalf("before the scan = %q, want waiting", p.Status)
+	}
 
-	// Round 1: endpoint rotates the lp URL — still waiting, rotation stored.
-	p1, err := PollQRLogin(start.SessionID)
+	q.released <- fmt.Sprintf(confirmedBody, q.URL)
+	awaitDone(t, sessionOf(t, start.SessionID))
+
+	p, err := PollQRLogin(start.SessionID)
 	if err != nil {
-		t.Fatalf("poll 1: %v", err)
+		t.Fatalf("poll after the scan: %v", err)
 	}
-	if p1.Status != QRStatusWaiting {
-		t.Fatalf("poll 1 status = %q, want waiting", p1.Status)
+	if p.Status != QRStatusSuccess || p.Session == nil {
+		t.Fatalf("poll after the scan = %+v", p.Status)
 	}
-	qrSessionsMu.Lock()
-	rotated := qrSessions[start.SessionID].lp == srv.URL+"/lp"
-	qrSessionsMu.Unlock()
-	if !rotated {
-		t.Error("lp rotation not stored (stub served the same URL; rotation path kept for real flows)")
+	if p.Session.UserID != "12345" || p.Session.PassToken != "ptoken" || p.Session.Region != "cn" {
+		t.Errorf("session = %s/%s/%s", p.Session.UserID, p.Session.PassToken, p.Session.Region)
 	}
-
-	// Round 2: hold past the shrunk client timeout → still waiting.
-	p2, err := PollQRLogin(start.SessionID)
-	if err != nil {
-		t.Fatalf("poll 2: %v", err)
-	}
-	if p2.Status != QRStatusWaiting {
-		t.Fatalf("poll 2 status = %q, want waiting", p2.Status)
+	if !strings.Contains(p.Session.cookies, "serviceToken=stoken") {
+		t.Errorf("cookies = %q, want serviceToken captured", p.Session.cookies)
 	}
 
-	// Round 3: confirmed. Success carries the session and clears it.
-	p3, err := PollQRLogin(start.SessionID)
-	if err != nil {
-		t.Fatalf("poll 3: %v", err)
-	}
-	if p3.Status != QRStatusSuccess || p3.Session == nil {
-		t.Fatalf("poll 3 = %+v (session %v)", p3.Status, p3.Session)
-	}
-	if p3.Session.UserID != "12345" || p3.Session.PassToken != "ptoken" {
-		t.Errorf("session tokens = %s/%s", p3.Session.UserID, p3.Session.PassToken)
-	}
-	if !strings.Contains(p3.Session.cookies, "serviceToken=stoken") {
-		t.Errorf("cookies = %q, want serviceToken captured", p3.Session.cookies)
-	}
-	if p3.Session.Region != "cn" {
-		t.Errorf("region = %q, want default cn", p3.Session.Region)
-	}
-
+	// Success is reported once; the session is retired with it.
 	qrSessionsMu.Lock()
 	_, alive := qrSessions[start.SessionID]
 	qrSessionsMu.Unlock()
 	if alive {
-		t.Error("session not removed after success")
+		t.Error("session not retired after success was reported")
+	}
+	if p, _ := PollQRLogin(start.SessionID); p.Status != QRStatusExpired {
+		t.Errorf("poll after success = %q, want expired", p.Status)
 	}
 }
 
-func TestQRLoginExpiredAndUnknownSessions(t *testing.T) {
-	srv := newQRStub(t)
-	oldBase := accountBaseURL
-	accountBaseURL = srv.URL
-	t.Cleanup(func() { accountBaseURL = oldBase })
-
-	if p, err := PollQRLogin("no-such-session"); err != nil || p.Status != QRStatusExpired {
-		t.Fatalf("unknown session = %+v err %v, want expired", p, err)
-	}
+func TestQRLoginScanSeenThenConfirmed(t *testing.T) {
+	q := newQRStub(t)
+	q.use(t)
+	// The first hold is answered at once — no result, a rotated lp; the
+	// follow-up hold parks.
+	q.push(fmt.Sprintf(`{"code":0,"lp":"%s/lp"}`, q.URL))
 
 	start, err := StartQRLogin("cn")
 	if err != nil {
 		t.Fatalf("StartQRLogin: %v", err)
 	}
-	qrSessionsMu.Lock()
-	qrSessions[start.SessionID].expiresAt = time.Now().Add(-time.Second)
-	qrSessionsMu.Unlock()
+	// The first hold is answered at once (no result, rotated lp); the
+	// follow-up hold parks.
+	await(t, "the follow-up lp hold", q.parked)
+	if p, _ := PollQRLogin(start.SessionID); p.Status != QRStatusScanned {
+		t.Fatalf("after the rotation = %q, want scanned", p.Status)
+	}
 
+	q.released <- fmt.Sprintf(confirmedBody, q.URL)
+	awaitDone(t, sessionOf(t, start.SessionID))
+	if p, _ := PollQRLogin(start.SessionID); p.Status != QRStatusSuccess {
+		t.Fatalf("after the scan = %q, want success", p.Status)
+	}
+}
+
+func TestQRLoginTerminalAnswersAreExpired(t *testing.T) {
+	cases := map[string]string{
+		"refused 403":   "403",
+		"non-zero code": `{"code":20033,"desc":"expired"}`,
+		"no prefix":     "raw:{\"code\":0}",
+	}
+	for name, step := range cases {
+		t.Run(name, func(t *testing.T) {
+			q := newQRStub(t, step)
+			q.use(t)
+			start, err := StartQRLogin("cn")
+			if err != nil {
+				t.Fatalf("StartQRLogin: %v", err)
+			}
+			awaitDone(t, sessionOf(t, start.SessionID))
+			p, err := PollQRLogin(start.SessionID)
+			if err != nil || p.Status != QRStatusExpired {
+				t.Fatalf("poll = %+v err %v, want expired", p.Status, err)
+			}
+		})
+	}
+}
+
+func TestQRLoginDropReleasesTheHold(t *testing.T) {
+	q := newQRStub(t)
+	q.use(t)
+
+	start, err := StartQRLogin("cn")
+	if err != nil {
+		t.Fatalf("StartQRLogin: %v", err)
+	}
+	await(t, "the lp hold", q.parked)
+	DropQRLogin(start.SessionID)
+	await(t, "the client to go away", q.gone)
+	if p, _ := PollQRLogin(start.SessionID); p.Status != QRStatusExpired {
+		t.Fatalf("poll after drop = %q, want expired", p.Status)
+	}
+}
+
+func TestQRLoginLifetimePassedReadsAsExpired(t *testing.T) {
+	qrSessionsMu.Lock()
+	qrSessions["old"] = &qrSession{
+		expiresAt: time.Now().Add(-time.Second),
+		done:      make(chan struct{}),
+		cancel:    func() {},
+	}
+	qrSessionsMu.Unlock()
+	if p, err := PollQRLogin("old"); err != nil || p.Status != QRStatusExpired {
+		t.Fatalf("poll past the lifetime = %+v err %v, want expired", p.Status, err)
+	}
+	DropQRLogin("old")
+}
+
+func TestQRLoginHoldEndsByDeadlineWhenXiaomiNeverAnswers(t *testing.T) {
+	oldGrace, oldLifetime := qrHoldGrace, qrSessionLifetime
+	qrHoldGrace = 100 * time.Millisecond
+	qrSessionLifetime = func(int) time.Duration { return 200 * time.Millisecond }
+	t.Cleanup(func() { qrHoldGrace, qrSessionLifetime = oldGrace, oldLifetime })
+
+	q := newQRStub(t)
+	q.use(t)
+	start, err := StartQRLogin("cn")
+	if err != nil {
+		t.Fatalf("StartQRLogin: %v", err)
+	}
+	await(t, "the lp hold", q.parked)
+
+	// Nobody scans and Xiaomi stays silent: the hold is bounded by the
+	// lifetime plus the grace, ends on its own and reports expired.
+	awaitDone(t, sessionOf(t, start.SessionID))
+	await(t, "the abandoned hold's client to go away", q.gone)
 	if p, err := PollQRLogin(start.SessionID); err != nil || p.Status != QRStatusExpired {
-		t.Fatalf("expired session = %+v err %v, want expired", p, err)
+		t.Fatalf("poll = %+v err %v, want expired", p.Status, err)
+	}
+}
+
+func TestQRLoginUnknownAndStaleSessions(t *testing.T) {
+	if p, err := PollQRLogin("no-such-session"); err != nil || p.Status != QRStatusExpired {
+		t.Fatalf("unknown session = %+v err %v, want expired", p.Status, err)
+	}
+	DropQRLogin("no-such-session") // must not panic
+
+	qrSessionsMu.Lock()
+	qrSessions["stale"] = &qrSession{
+		expiresAt: time.Now().Add(-time.Hour),
+		done:      make(chan struct{}),
+		cancel:    func() {},
+	}
+	qrSessionsMu.Unlock()
+
+	q := newQRStub(t)
+	q.use(t)
+	start, err := StartQRLogin("cn")
+	if err != nil {
+		t.Fatalf("StartQRLogin: %v", err)
 	}
 	qrSessionsMu.Lock()
-	_, alive := qrSessions[start.SessionID]
+	_, stale := qrSessions["stale"]
 	qrSessionsMu.Unlock()
-	if alive {
-		t.Error("expired session not removed")
+	if stale {
+		t.Error("stale session not swept by StartQRLogin")
 	}
+	DropQRLogin(start.SessionID)
+}
 
-	DropQRLogin("no-such-session") // must not panic
+// push queues an immediate answer for the next lp hold ("" parks it).
+func (q *qrStub) push(step string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.script = append(q.script, step)
 }

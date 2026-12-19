@@ -136,15 +136,21 @@ confirmed, so it is never sent to the frontend.
 
 **Endpoint:** `GET /api/xiaomi/qr/poll?session_id=...`
 
-One long-poll round for the scan result (the server holds the request for up
-to ~12s; the frontend timeout must exceed that). `waiting` — not confirmed
-yet, poll again; `expired` — start a new session; on confirmation the
-response is `status: "ok"` and the credentials are persisted (same as the
-password flow).
+Reads the session status and answers at once: the server keeps the hold on
+Xiaomi in the background, so polling every ~2 s is enough. `waiting` — not
+scanned yet; `scanned` — scanned, confirmation on the phone still pending
+(keep polling for both); `expired` — start a new session; on confirmation
+the response is `status: "ok"` and the credentials are persisted (same as
+the password flow).
 
 **Response (waiting):**
 ```json
 { "status": "waiting" }
+```
+
+**Response (scanned, awaiting confirmation):**
+```json
+{ "status": "scanned" }
 ```
 
 **Response (expired):**

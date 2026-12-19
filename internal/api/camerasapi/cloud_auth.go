@@ -62,8 +62,9 @@ type CloudAuthProxy interface {
 	// the server, since it alone can mint the passToken once the scan lands.
 	StartQRLogin(ctx context.Context, region string) (*QRLoginStart, error)
 
-	// PollQRLogin reports one long-poll round: status waiting / expired /
-	// success. Result is set only on success.
+	// PollQRLogin reports the session's status — waiting / scanned /
+	// expired / success — without waiting on Xiaomi: the hold on Xiaomi
+	// runs server-side for the whole session. Result is set only on success.
 	PollQRLogin(ctx context.Context, sessionID string) (*QRLoginPoll, error)
 }
 
@@ -74,9 +75,10 @@ type QRLoginStart struct {
 	ExpiresIn int    `json:"expires_in"`
 }
 
-// QR login poll statuses (mirrors xiaomi.QRStatus*).
+// QR login statuses (mirrors xiaomi.QRStatus*).
 const (
 	QRStatusWaiting = "waiting"
+	QRStatusScanned = "scanned"
 	QRStatusExpired = "expired"
 	QRStatusSuccess = "success"
 )

@@ -1748,6 +1748,7 @@
   "xiaomi.qrHint": "打开米家 App（我的 → 扫一扫）扫码登录，无需输入密码。",
   "xiaomi.qrShow": "显示二维码",
   "xiaomi.qrWaiting": "等待扫码…",
+  "xiaomi.qrScanned": "已扫码，请在手机上确认登录",
   "xiaomi.qrExpired": "二维码已过期。",
   "xiaomi.qrRefresh": "换一张二维码",
   "xiaomi.qrCancel": "取消",

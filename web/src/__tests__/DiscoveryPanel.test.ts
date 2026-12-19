@@ -30,6 +30,8 @@ const mockDiscover = vi.hoisted(() => vi.fn());
 const mockCreateCamera = vi.hoisted(() => vi.fn());
 const mockXiaomiDevices = vi.hoisted(() => vi.fn());
 const mockCheckVendor = vi.hoisted(() => vi.fn());
+const mockXiaomiQRStart = vi.hoisted(() => vi.fn());
+const mockXiaomiQRPoll = vi.hoisted(() => vi.fn());
 vi.mock('$lib/api', async () => {
   const actual = await vi.importActual('$lib/api');
   return {
@@ -38,6 +40,8 @@ vi.mock('$lib/api', async () => {
     createCamera: mockCreateCamera,
     xiaomiDevices: mockXiaomiDevices,
     checkVendor: mockCheckVendor,
+    xiaomiQRStart: mockXiaomiQRStart,
+    xiaomiQRPoll: mockXiaomiQRPoll,
   };
 });
 
@@ -205,5 +209,95 @@ describe('DiscoveryPanel', () => {
     expect(mockShowToast).not.toHaveBeenCalledWith('cameras.failedAdd', 'error');
     // The refusal unlocks the button for the next attempt.
     await waitFor(() => expect((screen.getByRole('button', ADD) as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+// The server keeps the hold on Xiaomi; the panel only reads the status on a
+// short interval (1 ms here) and must stop as soon as the QR goes away.
+describe('DiscoveryPanel Xiaomi QR login', () => {
+  const QR_TAB = { name: 'xiaomi.loginQR' };
+  const qrProps = { protocol: 'xiaomi', cameras: [], qrPollIntervalMs: 1 };
+  type Screen = ReturnType<typeof render>;
+
+  beforeEach(() => {
+    mockXiaomiDevices.mockReset();
+    mockXiaomiQRStart.mockReset();
+    mockXiaomiQRPoll.mockReset();
+    mockCheckVendor.mockReset();
+    mockShowToast.mockReset();
+    // Mount-time auth probe: not signed in yet.
+    mockXiaomiDevices.mockRejectedValue(new Error('not authenticated'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  async function openQR(screen: Screen): Promise<void> {
+    await fireEvent.click(screen.getByRole('button', QR_TAB));
+    mockXiaomiQRStart.mockResolvedValue({
+      session_id: 'sess-1',
+      qr: 'https://account.example/qr.png',
+      expires_in: 300,
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'xiaomi.qrShow' }));
+    await waitFor(() => expect(screen.container.querySelector('[data-qr-state="waiting"]')).toBeTruthy());
+  }
+
+  it('shows the QR, then the scanned state, then signs in and lists the devices', async () => {
+    mockXiaomiQRPoll.mockResolvedValue({ status: 'waiting' });
+    mockXiaomiQRPoll.mockResolvedValueOnce({ status: 'scanned' });
+    const screen = render(DiscoveryPanel, { props: qrProps });
+    await openQR(screen);
+    expect((screen.container.querySelector('[data-qr-state] img') as HTMLImageElement).src).toBe(
+      'https://account.example/qr.png',
+    );
+
+    await waitFor(() => expect(screen.container.querySelector('[data-qr-state="scanned"]')).toBeTruthy());
+    expect(screen.getByText('xiaomi.qrScanned')).toBeTruthy();
+
+    mockXiaomiQRPoll.mockResolvedValue({ status: 'success', user_id: '12345' });
+    mockXiaomiDevices.mockResolvedValue({ devices: [xiaomiDevice] });
+    await waitFor(() => expect(screen.getByText('Doorbell')).toBeTruthy());
+    expect(mockXiaomiQRPoll).toHaveBeenCalledWith('sess-1');
+    expect(screen.container.querySelector('[data-qr-state]')).toBeNull();
+  });
+
+  it('offers a fresh QR once the session expires', async () => {
+    mockXiaomiQRPoll.mockResolvedValue({ status: 'expired' });
+    const screen = render(DiscoveryPanel, { props: qrProps });
+    await openQR(screen);
+
+    await waitFor(() => expect(screen.getByText('xiaomi.qrExpired')).toBeTruthy());
+    expect(screen.container.querySelector('[data-qr-state]')).toBeNull();
+
+    mockXiaomiQRPoll.mockResolvedValue({ status: 'waiting' });
+    await fireEvent.click(screen.getByRole('button', { name: 'xiaomi.qrRefresh' }));
+    await waitFor(() => expect(screen.container.querySelector('[data-qr-state="waiting"]')).toBeTruthy());
+    expect(mockXiaomiQRStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops reading the status once the QR is cancelled', async () => {
+    mockXiaomiQRPoll.mockResolvedValue({ status: 'waiting' });
+    const screen = render(DiscoveryPanel, { props: qrProps });
+    await openQR(screen);
+    await waitFor(() => expect(mockXiaomiQRPoll.mock.calls.length).toBeGreaterThan(0));
+
+    await fireEvent.click(screen.getByRole('button', { name: 'xiaomi.qrCancel' }));
+    expect(screen.container.querySelector('[data-qr-state]')).toBeNull();
+    const calls = mockXiaomiQRPoll.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockXiaomiQRPoll.mock.calls.length).toBe(calls);
+  });
+
+  it('surfaces a refused QR start as an error instead of a dead panel', async () => {
+    mockXiaomiQRStart.mockRejectedValue(new Error('upstream refused'));
+    const screen = render(DiscoveryPanel, { props: qrProps });
+    await fireEvent.click(screen.getByRole('button', QR_TAB));
+    await fireEvent.click(screen.getByRole('button', { name: 'xiaomi.qrShow' }));
+    await waitFor(() => expect(screen.container.querySelector('.th-color-danger')).toBeTruthy());
+    expect(screen.container.querySelector('[data-qr-state]')).toBeNull();
+    expect(mockXiaomiQRPoll).not.toHaveBeenCalled();
   });
 });

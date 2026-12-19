@@ -128,7 +128,7 @@ func (a *LocalXiaomiAuth) CheckVendor(_ context.Context, did string) (string, er
 	return vendor, nil
 }
 
-// StartQRLogin opens a Mi-Home-app QR login session (#82).
+// StartQRLogin opens a Mi-Home-app QR login session.
 func (a *LocalXiaomiAuth) StartQRLogin(_ context.Context, region string) (*QRLoginStart, error) {
 	s, err := xiaomi.StartQRLogin(region)
 	if err != nil {
