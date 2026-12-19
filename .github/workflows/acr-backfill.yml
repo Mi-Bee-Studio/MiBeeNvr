@@ -1,8 +1,8 @@
 # One-off backfill: copy already-released ghcr images to the Alibaba Cloud ACR
 # mirror without waiting for the next release. Dispatch-only; needs the same
 # opt-in as the release mirror (Variable ENABLE_ACR, Secrets
-# ACR_ACCESSKEY_ID/ACR_ACCESSKEY_SECRET — either ACCESSKEY_ID or
-# ACCESS_KEY_ID spelling works). ghcr stays the source of truth.
+# ACR_USERNAME/ACR_PASSWORD — the registry's admin-account credentials).
+# ghcr stays the source of truth.
 #
 # Both names are mirrored — the aligned `mibee-nvr` repo and the legacy
 # `mibeenvr` alias — so users who pull by either name find history on ACR,
@@ -42,8 +42,8 @@ jobs:
           ACR_REGISTRY: registry.cn-hangzhou.aliyuncs.com
           ACR_REPO: ${{ vars.ACR_REPO || 'mibeestudio/mibee-nvr' }}
           ACR_REPO_ALIAS: ${{ vars.ACR_REPO_ALIAS || 'mibeestudio/mibeenvr' }}
-          ACR_ACCESSKEY_ID: ${{ secrets.ACR_ACCESSKEY_ID || secrets.ACR_ACCESS_KEY_ID }}
-          ACR_ACCESSKEY_SECRET: ${{ secrets.ACR_ACCESS_KEY_SECRET || secrets.ACR_ACCESSKEY_SECRET }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
           TAGS: ${{ inputs.tags }}
         run: |
           set -euo pipefail
@@ -59,12 +59,12 @@ jobs:
                  "docker://ghcr.io/mi-bee-studio/mibee-nvr:${tag}" \
                  "docker://${ACR_REGISTRY}/${ACR_REPO}:${tag}" \
                  --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
-                 --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}" \
+                 --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}" \
               && skopeo copy --all --retry-times 3 \
                  "docker://ghcr.io/mi-bee-studio/mibeenvr:${tag}" \
                  "docker://${ACR_REGISTRY}/${ACR_REPO_ALIAS}:${tag}" \
                  --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
-                 --dest-creds "${ACR_ACCESSKEY_ID}:${ACR_ACCESSKEY_SECRET}"; then
+                 --dest-creds "${ACR_USERNAME}:${ACR_PASSWORD}"; then
               echo "ok: ${tag}"
             else
               echo "::warning::mirror failed for ${tag}"
