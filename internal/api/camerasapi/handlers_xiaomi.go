@@ -280,7 +280,7 @@ func (s *server) handleCheckVendor(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleXiaomiQRStart opens a Mi-Home-app QR login session (#82). The
+// handleXiaomiQRStart opens a Mi-Home-app QR login session. The
 // response carries the QR image URL; the server-side polling target stays
 // internal — it alone can mint the passToken after the scan lands.
 func (s *server) handleXiaomiQRStart(w http.ResponseWriter, r *http.Request) {
@@ -314,9 +314,10 @@ func (s *server) handleXiaomiQRStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, start)
 }
 
-// handleXiaomiQRPoll long-polls one round of a QR login session. waiting →
-// the frontend polls again; expired → it should offer a fresh QR; success →
-// the cloud token is already persisted here.
+// handleXiaomiQRPoll reports a QR login session's status and answers at
+// once: the hold on Xiaomi runs server-side for the whole session. waiting
+// / scanned → the frontend polls again; expired → it should offer a fresh
+// QR; success → the cloud token is already persisted here.
 func (s *server) handleXiaomiQRPoll(w http.ResponseWriter, r *http.Request) {
 	if s.deps.CloudProxy == nil {
 		WriteError(w, http.StatusServiceUnavailable, "xiaomi cloud not available")

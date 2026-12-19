@@ -5,13 +5,18 @@ package xiaomi
 // qrlogin.go — Xiaomi QR-code login: the user scans with the Mi Home app
 // (#82), no account password flows through the NVR.
 //
-// Flow: start a login session at account.xiaomi.com/longPolling/loginUrl,
-// show the returned `qr` image URL, then long-poll the session's `lp` URL
-// until the scan is confirmed (passToken present) or the session expires.
-// The lp URL — which alone can yield the passToken after confirmation —
-// never leaves this package; callers only see a random session id.
+// Flow: start a login session at account.xiaomi.com/longPolling/loginUrl and
+// show the returned `qr` image URL. The session's `lp` URL is then held in
+// ONE un-interrupted request that Xiaomi answers only once the scan is
+// confirmed or the QR expires. The hold runs in a goroutine owned by the
+// session; PollQRLogin only reads its outcome. The hold is never cut and
+// re-issued — aborting it makes Xiaomi invalidate the ticket before its
+// nominal lifetime — so it is bounded by nothing but the session lifetime.
+// The lp URL, which alone can yield the passToken after confirmation, never
+// leaves this package; callers only see a random session id.
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"fmt"
@@ -30,18 +35,51 @@ var accountBaseURL = "https://account.xiaomi.com"
 // rejects browser UAs (reference: xiaomi-home-mcp login.py).
 const miHomeUA = "APP/com.xiaomi.mihome APPV/6.0.103 iosPassportSDK/3.9.0 iOS/14.4 miHSTS"
 
-// qrPollTimeout bounds one lp long-poll; the client is expected to call
-// poll again while the result is "waiting". A var so tests can shrink it.
-var qrPollTimeout = 12 * time.Second
+// qrHoldGrace is how long past the nominal expiry the hold may run before
+// the session is declared expired by deadline. A var so tests can shrink it.
+var qrHoldGrace = 15 * time.Second
+
+// qrSessionLifetime maps Xiaomi's reported timeout to the session lifetime:
+// values over 10000 are milliseconds (older endpoints vary), a missing one
+// falls back to five minutes. A var so tests can shrink it.
+var qrSessionLifetime = func(reported int) time.Duration {
+	if reported <= 0 || reported > 10000 {
+		return 300 * time.Second
+	}
+	return time.Duration(reported) * time.Second
+}
+
+const (
+	// qrRetireAfter is how long a finished session stays reportable before
+	// the next StartQRLogin sweeps it.
+	qrRetireAfter = 2 * time.Minute
+	// qrReholdPause and qrReholdLimit bound the continuation loop for the
+	// case where Xiaomi answers a hold without a result.
+	qrReholdPause = 500 * time.Millisecond
+	qrReholdLimit = 20
+)
 
 // qrSession holds one pending QR login. lp is server-only.
 type qrSession struct {
-	lp        string
-	ua        string
-	cookies   string
-	region    string
-	client    *http.Client
+	// Immutable after construction.
+	lp      string
+	ua      string
+	cookies string
+	region  string
+	client  *http.Client // bounded client for the service-token exchange
+
+	// Lifecycle.
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{} // closed once the hold goroutine has finished
+
+	// State, guarded by mu. expiresAt is written once, at construction.
+	mu        sync.Mutex
 	expiresAt time.Time
+	scanned   bool
+	status    string        // "" until the hold finished
+	session   *CloudSession // set on success
+	err       error         // set when the finish is a failure the caller must see
 }
 
 var (
@@ -56,21 +94,22 @@ type QRLoginStart struct {
 	ExpiresIn int    `json:"expires_in"`
 }
 
-// QR login poll statuses.
+// QR login statuses as PollQRLogin reports them.
 const (
 	QRStatusWaiting = "waiting"
+	QRStatusScanned = "scanned" // scan seen, confirmation on the phone still pending
 	QRStatusExpired = "expired"
 	QRStatusSuccess = "success"
 )
 
-// QRLoginPoll reports one poll round. Session is set only on success.
+// QRLoginPoll is one status read. Session is set only on success.
 type QRLoginPoll struct {
 	Status  string
 	Session *CloudSession
 }
 
 // StartQRLogin opens a QR login session and returns the QR image URL for the
-// frontend plus a server-side session id for polling. region picks the
+// frontend plus a server-side session id for status reads. region picks the
 // locale sent to Xiaomi (cn → zh_CN, otherwise en_US).
 func StartQRLogin(region string) (*QRLoginStart, error) {
 	if region == "" {
@@ -117,36 +156,40 @@ func StartQRLogin(region string) (*QRLoginStart, error) {
 		return nil, fmt.Errorf("xiaomi: qr login: response lacks qr/lp")
 	}
 
-	// Xiaomi reports the session lifetime in the response; treat values over
-	// 10000 as milliseconds (older endpoints vary).
-	expires := v.Timeout
-	if expires <= 0 || expires > 10000 {
-		expires = 300
-	}
+	lifetime := qrSessionLifetime(v.Timeout)
 
-	id := randString(16)
-	qrSessionsMu.Lock()
-	qrSessions[id] = &qrSession{
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &qrSession{
 		lp:        v.LP,
 		ua:        miHomeUA,
 		cookies:   "sdkVersion=accountsdk-18.8.15; deviceId=" + deviceID,
 		region:    region,
 		client:    client,
-		expiresAt: time.Now().Add(time.Duration(expires) * time.Second),
+		expiresAt: time.Now().Add(lifetime),
+		ctx:       ctx,
+		cancel:    cancel,
+		done:      make(chan struct{}),
 	}
+
+	id := randString(16)
+	qrSessionsMu.Lock()
+	sweepQRSessionsLocked(time.Now())
+	qrSessions[id] = s
 	qrSessionsMu.Unlock()
 
-	return &QRLoginStart{SessionID: id, QR: v.QR, ExpiresIn: expires}, nil
+	go s.hold()
+
+	return &QRLoginStart{SessionID: id, QR: v.QR, ExpiresIn: int(lifetime / time.Second)}, nil
 }
 
-// PollQRLogin long-polls one round for sessionID. "waiting" means the scan
-// is not confirmed yet and the caller should poll again; "expired" removes
-// the session; "success" returns an authenticated CloudSession (and removes
-// the session — the login is complete).
+// PollQRLogin reports the session's status without talking to Xiaomi:
+// waiting / scanned while the hold is running, expired once it is over or
+// the nominal lifetime has passed, success with the authenticated
+// CloudSession (reported once — the session is retired with it).
 func PollQRLogin(sessionID string) (*QRLoginPoll, error) {
 	qrSessionsMu.Lock()
 	s := qrSessions[sessionID]
-	if s != nil && time.Now().After(s.expiresAt) {
+	if s != nil && s.expiredBefore(time.Now().Add(-qrRetireAfter)) {
 		delete(qrSessions, sessionID)
 		s = nil
 	}
@@ -155,57 +198,160 @@ func PollQRLogin(sessionID string) (*QRLoginPoll, error) {
 		return &QRLoginPoll{Status: QRStatusExpired}, nil
 	}
 
-	req, err := http.NewRequest(http.MethodGet, s.lp, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", s.ua)
-	req.Header.Set("Cookie", s.cookies)
+	s.mu.Lock()
+	status, scanned, session, err := s.status, s.scanned, s.session, s.err
+	pastLifetime := time.Now().After(s.expiresAt)
+	s.mu.Unlock()
 
-	client := *s.client
-	client.Timeout = qrPollTimeout
-	res, err := client.Do(req)
-	if err == nil {
-		var v struct {
-			PassToken string `json:"passToken"`
-			UserID    any    `json:"userId"`
-			Nonce     string `json:"nonce"`
-			Security  string `json:"ssecurity"`
-			Location  string `json:"location"`
-			LP        string `json:"lp"`
+	switch {
+	case status == QRStatusSuccess:
+		qrSessionsMu.Lock()
+		delete(qrSessions, sessionID)
+		qrSessionsMu.Unlock()
+		return &QRLoginPoll{Status: QRStatusSuccess, Session: session}, nil
+	case status != "":
+		if err != nil {
+			return nil, err
 		}
-		body, perr := readLoginResponse(res.Body, &v)
-		if perr == nil {
-			// The lp URL can rotate mid-wait; follow it.
-			if v.LP != "" && v.LP != s.lp {
-				qrSessionsMu.Lock()
-				s.lp = v.LP
-				qrSessionsMu.Unlock()
-			}
-			if v.PassToken != "" {
-				// Scan confirmed: exchange for a xiaomiio service token like
-				// the password flow. A malformed confirmation is a real error.
-				return confirmQRLogin(sessionID, s, v, body)
-			}
-		}
+		return &QRLoginPoll{Status: status}, nil
+	case pastLifetime:
+		return &QRLoginPoll{Status: QRStatusExpired}, nil
+	case scanned:
+		return &QRLoginPoll{Status: QRStatusScanned}, nil
 	}
-	// Everything else — the endpoint holding the connection while nobody
-	// scans (client timeout), transient transport errors, garbage payloads —
-	// means "not confirmed yet, poll again".
 	return &QRLoginPoll{Status: QRStatusWaiting}, nil
 }
 
-// confirmQRLogin completes a confirmed scan: clientSign location exchange,
-// session teardown and the authenticated session for the caller.
-func confirmQRLogin(sessionID string, s *qrSession, v struct {
+// expiredBefore reports whether the session's nominal lifetime had already
+// passed at t. Safe under qrSessionsMu (lock order qrSessionsMu → mu).
+func (s *qrSession) expiredBefore(t time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expiresAt.Before(t)
+}
+
+// deadline is the latest the hold may run: the nominal lifetime plus the grace.
+func (s *qrSession) deadline() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expiresAt.Add(qrHoldGrace)
+}
+
+// DropQRLogin removes a pending session (user cancelled the scan) and
+// releases its hold.
+func DropQRLogin(sessionID string) {
+	qrSessionsMu.Lock()
+	s := qrSessions[sessionID]
+	delete(qrSessions, sessionID)
+	qrSessionsMu.Unlock()
+	if s != nil {
+		s.cancel()
+	}
+}
+
+// sweepQRSessionsLocked retires sessions that finished long enough ago that
+// every caller has had the chance to read the outcome. Caller holds
+// qrSessionsMu.
+func sweepQRSessionsLocked(now time.Time) {
+	for id, s := range qrSessions {
+		if s.expiredBefore(now.Add(-qrRetireAfter)) {
+			s.cancel()
+			delete(qrSessions, id)
+		}
+	}
+}
+
+// qrHoldPayload is Xiaomi's answer to the lp hold.
+type qrHoldPayload struct {
+	Code      int    `json:"code"`
 	PassToken string `json:"passToken"`
 	UserID    any    `json:"userId"`
 	Nonce     string `json:"nonce"`
 	Security  string `json:"ssecurity"`
 	Location  string `json:"location"`
 	LP        string `json:"lp"`
-}, body []byte,
-) (*QRLoginPoll, error) {
+}
+
+// hold keeps one request open on the lp URL until Xiaomi answers, following
+// an lp rotation when one is handed over. It ends in exactly one finish:
+// success with the authenticated session, expired, or expired carrying the
+// error of a failed service-token exchange.
+func (s *qrSession) hold() {
+	defer close(s.done)
+	client := &http.Client{} // no Timeout: only Xiaomi answering or ctx bounds the hold
+	deadline := s.deadline()
+	lp := s.lp
+	reholds := 0
+
+	for {
+		hctx, cancel := context.WithDeadline(s.ctx, deadline)
+		req, err := http.NewRequestWithContext(hctx, http.MethodGet, lp, nil)
+		if err != nil {
+			cancel()
+			s.finish(QRStatusExpired, nil, nil)
+			return
+		}
+		req.Header.Set("User-Agent", s.ua)
+		req.Header.Set("Cookie", s.cookies)
+
+		res, err := client.Do(req)
+		if err != nil {
+			// Dropped, or past the session's deadline.
+			cancel()
+			s.finish(QRStatusExpired, nil, nil)
+			return
+		}
+		var v qrHoldPayload
+		body, perr := readLoginResponse(res.Body, &v)
+		cancel()
+		// Xiaomi's own page treats anything but a code-0 answer as the end of
+		// the QR: refused (403), a non-zero code, or an unreadable body.
+		if res.StatusCode != http.StatusOK || perr != nil || v.Code != 0 {
+			s.finish(QRStatusExpired, nil, nil)
+			return
+		}
+		if v.PassToken != "" {
+			session, err := confirmQRLogin(s, v, body)
+			if err != nil {
+				s.finish(QRStatusExpired, nil, err)
+				return
+			}
+			s.finish(QRStatusSuccess, session, nil)
+			return
+		}
+
+		// Answered without a result: the scan was seen and the confirmation
+		// on the phone is still pending. Keep holding — on the rotated URL
+		// when one is given — bounded so a chatty endpoint cannot spin.
+		reholds++
+		if reholds > qrReholdLimit {
+			s.finish(QRStatusExpired, nil, nil)
+			return
+		}
+		s.mu.Lock()
+		s.scanned = true
+		s.mu.Unlock()
+		if v.LP != "" {
+			lp = v.LP
+		}
+		select {
+		case <-s.ctx.Done():
+			s.finish(QRStatusExpired, nil, nil)
+			return
+		case <-time.After(qrReholdPause):
+		}
+	}
+}
+
+func (s *qrSession) finish(status string, session *CloudSession, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status, s.session, s.err = status, session, err
+}
+
+// confirmQRLogin completes a confirmed scan: the clientSign location
+// exchange that yields the xiaomiio service token.
+func confirmQRLogin(s *qrSession, v qrHoldPayload, body []byte) (*CloudSession, error) {
 	userID := strings.TrimSpace(fmt.Sprintf("%v", v.UserID))
 	if userID == "" || v.Location == "" || v.Security == "" {
 		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete: %s", body)
@@ -233,26 +379,12 @@ func confirmQRLogin(sessionID string, s *qrSession, v struct {
 		return nil, fmt.Errorf("xiaomi: qr login service token: %w", err)
 	}
 
-	qrSessionsMu.Lock()
-	delete(qrSessions, sessionID)
-	qrSessionsMu.Unlock()
-
-	return &QRLoginPoll{
-		Status: QRStatusSuccess,
-		Session: &CloudSession{
-			UserID:    c.userID,
-			PassToken: c.passToken,
-			Region:    s.region,
-			client:    c.client,
-			ssecurity: c.ssecurity,
-			cookies:   c.cookies,
-		},
+	return &CloudSession{
+		UserID:    c.userID,
+		PassToken: c.passToken,
+		Region:    s.region,
+		client:    c.client,
+		ssecurity: c.ssecurity,
+		cookies:   c.cookies,
 	}, nil
-}
-
-// DropQRLogin removes a pending session (user cancelled the scan).
-func DropQRLogin(sessionID string) {
-	qrSessionsMu.Lock()
-	defer qrSessionsMu.Unlock()
-	delete(qrSessions, sessionID)
 }

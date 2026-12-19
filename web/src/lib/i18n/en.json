@@ -1812,6 +1812,7 @@
   "xiaomi.qrHint": "Scan with the Mi Home app (Profile → Scan) — no password needed.",
   "xiaomi.qrShow": "Show QR code",
   "xiaomi.qrWaiting": "Waiting for the scan…",
+  "xiaomi.qrScanned": "Scanned — confirm the sign-in on your phone",
   "xiaomi.qrExpired": "The QR code expired.",
   "xiaomi.qrRefresh": "Show a new QR code",
   "xiaomi.qrCancel": "Cancel",
