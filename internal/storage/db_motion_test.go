@@ -242,3 +242,26 @@ func TestMergeAllUnanalyzedStaysUnanalyzed(t *testing.T) {
 	require.Equal(t, model.MotionScoreUnanalyzed, got.MotionScore)
 	require.Empty(t, got.ActivityFlags)
 }
+
+func TestListOldestRecordings_SkipsAIProcessing(t *testing.T) {
+	db := newMotionTestDB(t)
+	// Oldest rows are being processed by MiBeeVision (protected from deletion);
+	// a disk-threshold batch must not return them, or the cleanup loop would
+	// re-fetch the same protected batch forever.
+	for i := range 50 {
+		id := "proc-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		insertMotionTestRecording(t, db, id, time.Duration(100-i)*time.Hour)
+		require.NoError(t, db.UpdateRecordingAIStatus(context.Background(), id, "processing", ""))
+	}
+	insertMotionTestRecording(t, db, "deletable", 1*time.Hour)
+
+	recs, err := db.ListOldestRecordings(context.Background(), 50)
+	require.NoError(t, err)
+	require.Len(t, recs, 1, "processing rows must not occupy eviction slots")
+	require.Equal(t, "deletable", recs[0].ID)
+
+	recs, err = db.ListOldestRecordingsMotionAware(context.Background(), 50)
+	require.NoError(t, err)
+	require.Len(t, recs, 1)
+	require.Equal(t, "deletable", recs[0].ID)
+}

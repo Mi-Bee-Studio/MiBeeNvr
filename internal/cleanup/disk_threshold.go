@@ -42,6 +42,9 @@ func (cm *CleanupManager) diskThresholdCleanup(ctx context.Context) error {
 		fetch = cm.db.ListOldestRecordingsMotionAware
 	}
 	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		batch, err := fetch(ctx, 50)
 		if err != nil {
 			return err
@@ -53,7 +56,17 @@ func (cm *CleanupManager) diskThresholdCleanup(ctx context.Context) error {
 		deleted, err := cm.BatchDeleteRecordingsWithFiles(ctx, batch, "disk_threshold")
 		if err != nil {
 			logger.Warn("disk threshold batch delete failed", "error", err)
-			continue
+			return err
+		}
+		if len(deleted) == 0 {
+			// The whole batch was protected (e.g. ai_status=processing rows
+			// left over from a stalled consumer); retrying the same query
+			// would spin forever without freeing anything. The candidate
+			// queries already exclude processing rows, so this is a last
+			// guard for any other non-deletable state.
+			logger.Warn("disk threshold cleanup made no progress; stopping this cycle",
+				"batch_size", len(batch), "usage_percent", usagePercent, "threshold_percent", cm.diskThreshold)
+			break
 		}
 
 		for range deleted {

@@ -302,8 +302,11 @@ func (d *DB) ListExpiredArchivedRecordingsByCamera(ctx context.Context, cameraID
 }
 
 func (d *DB) ListOldestRecordings(ctx context.Context, limit int) ([]model.Recording, error) {
-	sqlstr := selectRecordingColumns + ` WHERE ended_at IS NOT NULL AND archived=0 ORDER BY ended_at ASC LIMIT ?;`
-	rows, err := d.readConn().QueryContext(ctx, sqlstr, limit)
+	// Exclude recordings MiBeeVision is actively processing: those are protected
+	// from deletion, and returning them as eviction candidates makes a full
+	// batch skip all rows and the disk-threshold loop retry the same 50 forever.
+	sqlstr := selectRecordingColumns + ` WHERE ended_at IS NOT NULL AND archived=0 AND NOT ` + activeProcessingClause + ` ORDER BY ended_at ASC LIMIT ?;`
+	rows, err := d.readConn().QueryContext(ctx, sqlstr, aiProcessingStaleCutoff(time.Now()), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list oldest recordings: %w", err)
 	}
@@ -331,10 +334,10 @@ func (d *DB) ListOldestRecordings(ctx context.Context, limit int) ([]model.Recor
 // rate-control jitter, not activity, so it must not be protected from
 // eviction. Rows analyzed before the confidence column (-1) keep full weight.
 func (d *DB) ListOldestRecordingsMotionAware(ctx context.Context, limit int) ([]model.Recording, error) {
-	sqlstr := selectRecordingColumns + ` WHERE ended_at IS NOT NULL AND archived=0
+	sqlstr := selectRecordingColumns + ` WHERE ended_at IS NOT NULL AND archived=0 AND NOT ` + activeProcessingClause + `
 		ORDER BY (CASE WHEN motion_score < 0 THEN 0.5
 			ELSE motion_score * (CASE WHEN motion_confidence < 0 THEN 1.0 ELSE motion_confidence END) END) ASC, ended_at ASC LIMIT ?;`
-	rows, err := d.readConn().QueryContext(ctx, sqlstr, limit)
+	rows, err := d.readConn().QueryContext(ctx, sqlstr, aiProcessingStaleCutoff(time.Now()), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list oldest recordings motion-aware: %w", err)
 	}
@@ -579,17 +582,57 @@ func (d *DB) UpdateRecordingAIStatus(ctx context.Context, id, status, errMsg str
 	now := time.Now().UTC().Format("2006-01-02 15:04:05.999999999")
 	rank := aiStatusRank(status)
 	const currentRank = `CASE COALESCE(ai_status,'') WHEN 'completed' THEN 3 WHEN 'skipped' THEN 2 WHEN 'failed' THEN 1 ELSE 0 END`
+	// Lease stamp: 'processing' writes the claim time so cleanup can tell a
+	// live claim from a dead consumer's leftover (AIProcessingLease); a
+	// terminal status clears it. The rank guard still decides whether the
+	// status itself lands (a stale processing write below a landed rank is a
+	// no-op for the lease too).
 	_, err := d.db.ExecContext(ctx,
 		`UPDATE recordings SET
 			ai_status = CASE WHEN ? >= (`+currentRank+`) THEN ? ELSE ai_status END,
 			ai_error = CASE WHEN ? >= (`+currentRank+`) THEN ? ELSE ai_error END,
-			ai_processed_at = CASE WHEN ? >= (`+currentRank+`) AND ? IN ('completed','done','failed','skipped') THEN ? ELSE ai_processed_at END
+			ai_processed_at = CASE WHEN ? >= (`+currentRank+`) AND ? IN ('completed','done','failed','skipped') THEN ? ELSE ai_processed_at END,
+			ai_processing_at = CASE
+				WHEN ? >= (`+currentRank+`) AND ? = 'processing' THEN ?
+				WHEN ? >= (`+currentRank+`) AND ? IN ('completed','done','failed','skipped') THEN NULL
+				ELSE ai_processing_at END
 		WHERE id=?;`,
 		rank, status,
 		rank, errMsg,
-		rank, status, now, id)
+		rank, status, now,
+		rank, status, now,
+		rank, status,
+		id)
 	return err
 }
+
+// AIProcessingLease bounds how long an ai_status='processing' claim protects
+// a recording from cleanup. MiBeeVision stamps 'processing' when it starts a
+// segment and 'completed'/'failed' when it finishes; a crashed or offline
+// consumer never sends the terminal write-back. Without a lease that row is
+// protected forever and — because eviction scans walk the oldest rows first —
+// enough stale rows pin the head of the disk-threshold queue and the sweeper
+// spins without freeing anything (2026-12-19 M5 disk-full post-mortem: 99
+// forever-processing rows blocked eviction until the volume hit 100%).
+//
+// Past the lease the row is treated as stale: the eviction queries include it
+// and the ineffective claim no longer blocks the delete. Vision's offline
+// compensation re-push re-claims rows in (”,pending,processing) anyway, so a
+// late terminal write-back still lands via the aggregate rank guard.
+const AIProcessingLease = 30 * time.Minute
+
+// aiProcessingStaleCutoff returns the SQLite timestamp (UTC) older than which
+// a processing lease is considered stale.
+func aiProcessingStaleCutoff(now time.Time) string {
+	return formatTime(now.UTC().Add(-AIProcessingLease))
+}
+
+// activeProcessingClause matches rows holding a LIVE processing claim: status
+// is processing AND the lease timestamp is inside the lease. A NULL or old
+// ai_processing_at means stale (pre-v50 rows were backfilled with their
+// start time by the migration). The clause takes one bind parameter: the
+// stale cutoff string from aiProcessingStaleCutoff.
+const activeProcessingClause = `(COALESCE(ai_status,'') = 'processing' AND COALESCE(ai_processing_at,'') >= ?)`
 
 // aiStatusRank maps an ai_status value to its aggregate precedence.
 func aiStatusRank(status string) int {
@@ -621,7 +664,7 @@ func (d *DB) MarkRecordingsSkippedByIDs(ctx context.Context, ids []string, aiErr
 		return 0, nil
 	}
 	var sb strings.Builder
-	sb.WriteString(`UPDATE recordings SET ai_status='skipped', ai_error=?, ai_processed_at=? WHERE id IN (`)
+	sb.WriteString(`UPDATE recordings SET ai_status='skipped', ai_error=?, ai_processed_at=?, ai_processing_at=NULL WHERE id IN (`)
 	for range ids {
 		sb.WriteString("?,")
 	}
@@ -650,7 +693,7 @@ func (d *DB) MarkRecordingsSkippedByRange(ctx context.Context, cameraID string, 
 		return 0, nil
 	}
 	res, err := d.db.ExecContext(ctx,
-		`UPDATE recordings SET ai_status='skipped', ai_error=?, ai_processed_at=? WHERE camera_id=? AND started_at >= ? AND started_at <= ? AND COALESCE(ai_status,'') IN ('','pending','processing');`,
+		`UPDATE recordings SET ai_status='skipped', ai_error=?, ai_processed_at=?, ai_processing_at=NULL WHERE camera_id=? AND started_at >= ? AND started_at <= ? AND COALESCE(ai_status,'') IN ('','pending','processing');`,
 		aiErr, time.Now().UTC().Format("2006-01-02 15:04:05.999999999"), cameraID, timeToDB(from), timeToDB(to))
 	if err != nil {
 		return 0, err
@@ -713,6 +756,52 @@ func (d *DB) BatchGetRecordingAIStatus(ctx context.Context, ids []string) (map[s
 					return fmt.Errorf("batch get recording ai status: %w", err)
 				}
 				result[id] = status
+			}
+			return rows.Err()
+		}(); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// BatchGetActiveAIProcessing returns the subset of ids holding a LIVE
+// MiBeeVision processing lease (ai_status='processing' AND ai_processing_at
+// inside AIProcessingLease). Cleanup uses this instead of the raw status so a
+// dead consumer's stale claim no longer protects the row forever.
+func (d *DB) BatchGetActiveAIProcessing(ctx context.Context, ids []string) (map[string]bool, error) {
+	result := make(map[string]bool)
+	if len(ids) == 0 {
+		return result, nil
+	}
+	cutoff := aiProcessingStaleCutoff(time.Now())
+	const chunkSize = 500
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]interface{}, 0, len(chunk)+1)
+		args = append(args, cutoff)
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		q := "SELECT id FROM recordings WHERE " + activeProcessingClause + " AND id IN (" + strings.Join(placeholders, ",") + ")"
+		if err := func() error {
+			rows, err := d.readConn().QueryContext(ctx, q, args...)
+			if err != nil {
+				return fmt.Errorf("batch get active ai processing: %w", err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					return fmt.Errorf("batch get active ai processing: %w", err)
+				}
+				result[id] = true
 			}
 			return rows.Err()
 		}(); err != nil {

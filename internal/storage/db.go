@@ -324,8 +324,21 @@ func (d *DB) ReadPoolStats() (sql.DBStats, bool) {
 // defaults; the plain DB row only carries display fields). Ensured via
 // idempotent ALTER.
 //
+// v49: transcoding_tasks.command (#1399 — the exact FFmpeg command line a
+// task ran, persisted for diagnostics). The ensure* ran without bumping this
+// constant; v50 carries the bump forward.
+//
+// v50: recordings.ai_processing_at — when ai_status='processing' was set
+// (MiBeeVision lease). processing is now a LEASED protection: rows whose
+// lease is older than storage.AIProcessingLease are stale, so a dead
+// consumer can never pin eviction candidates forever (2026-12-19 M5 disk-full
+// post-mortem: 99 forever-processing rows sat at the head of the eviction
+// order and the disk-threshold loop spun on the same 50 protected rows).
+// Ensured via idempotent ALTER; existing processing rows are backfilled from
+// ended_at/started_at so stuck legacy rows become immediately reclaimable.
+//
 // The schema_meta table tracks the schema version for future migrations.
-const currentSchemaVersion = "48"
+const currentSchemaVersion = "50"
 
 // CurrentSchemaVersion exposes the schema version as an int for callers that
 // must compare it against a backup manifest (#1216).
@@ -395,6 +408,7 @@ func (d *DB) Init(ctx context.Context) error {
         ai_status TEXT DEFAULT NULL,
         ai_processed_at TEXT DEFAULT NULL,
         ai_error TEXT DEFAULT NULL,
+        ai_processing_at TEXT DEFAULT NULL,
         motion_score REAL DEFAULT -1,
         motion_confidence REAL DEFAULT -1,
         activity_flags TEXT DEFAULT '',
@@ -762,6 +776,11 @@ func (d *DB) Init(ctx context.Context) error {
 
 	// ── Column backfill for pre-v49 databases: transcoding_tasks.command (#1399) ──
 	if err := d.ensureTranscodingTaskCommandColumn(ctx); err != nil {
+		return err
+	}
+
+	// ── Column backfill for pre-v50 databases: recordings.ai_processing_at ──
+	if err := d.ensureRecordingAIProcessingAtColumn(ctx); err != nil {
 		return err
 	}
 

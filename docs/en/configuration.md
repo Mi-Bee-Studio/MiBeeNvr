@@ -1152,8 +1152,10 @@ camera_onboarding:
 - **Type**: integer
 - **Default**: 85
 - **Range**: 50-99
-- **Description**: Start cleanup when disk usage exceeds N%. The default 85% avoids the HDD performance cliff that starts around 90%+ full, where random writes during SQLite checkpoints + segment merges start contending with sequential recording writes for head seeks.
+- **Description**: Start cleanup when disk usage exceeds N%. The default 85% avoids the HDD performance cliff that starts around 90%+ full, where random writes during SQLite checkpoints + segment merges start contending with sequential recording writes for head seeks. The same threshold also arms the **disk-pressure write guard**: once usage reaches N%, new segments are refused (`CreateSegment` returns a storage-full error; recorders keep the live stream and skip disk writes) and the cleanup sweeper is nudged to run immediately. Writes resume automatically once usage drops 3 points below the threshold. **This is a hard backstop — recordings can no longer fill the volume to 100% even if cleanup is stalled.**
 - **Example**: `80`, `85`, `90`
+
+> **AI-processing lease**: a recording with `ai_status=processing` is protected from cleanup for **30 minutes** (`ai_processing_at`). A live MiBeeVision claim keeps it; a stale claim from a crashed/offline consumer expires and the row becomes reclaimable, so a dead consumer can never pin the eviction queue.
 
 ### `cleanup.motion_aware_disk_cleanup`
 - **Type**: boolean

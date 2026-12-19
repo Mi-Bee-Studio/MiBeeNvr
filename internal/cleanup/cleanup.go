@@ -79,6 +79,11 @@ type CleanupManager struct {
 	// the assertions fail — observed on WSL, green on CI runners).
 	diskUsageFn func() (int64, int64, error)
 
+	// nudge wakes the Run loop for an immediate disk-threshold pass: fired by
+	// the storage disk guard when writes are blocked (usage crossed the
+	// threshold) so space is reclaimed now instead of at the next hourly tick.
+	nudge chan struct{}
+
 	// Directory-form deletion pacing (#748): MJPEG/timelapse sources are frame
 	// directories holding up to hundreds of thousands of small files (a 1s
 	// natural-day window ≈ 600K). Unthrottled recursive removal saturates the
@@ -121,6 +126,7 @@ func NewCleanupManager(db *storage.DB, store *storage.Manager, cfg config.Cleanu
 		interval:        interval,
 		metrics:         m,
 		motionAwareDisk: cfg.MotionAwareDiskCleanupEnabled(),
+		nudge:           make(chan struct{}, 1),
 	}, nil
 }
 
@@ -236,12 +242,30 @@ func (cm *CleanupManager) Run(ctx context.Context) {
 		case <-ticker.C:
 			cm.applyLiveConfig(ticker)
 			cm.RunOnce(ctx)
+		case <-cm.nudge:
+			// Disk guard tripped: run the disk-threshold strategy now rather
+			// than waiting for the next hourly sweep.
+			if err := cm.diskThresholdCleanup(ctx); err != nil {
+				logger.Warn("nudged disk-threshold cleanup failed", "error", err)
+			}
 		case <-metricsTicker.C:
 			// Only update metrics if wired; non-fatal on error.
 			if cm.metrics != nil {
 				cm.updateSQLiteMetrics(ctx)
 			}
 		}
+	}
+}
+
+// Nudge requests an immediate disk-threshold cleanup pass (coalesced: at most
+// one pending request). Safe for concurrent use; never blocks the caller.
+func (cm *CleanupManager) Nudge() {
+	if cm == nil || cm.nudge == nil {
+		return
+	}
+	select {
+	case cm.nudge <- struct{}{}:
+	default:
 	}
 }
 
@@ -512,15 +536,18 @@ func (cm *CleanupManager) BatchDeleteRecordingsWithFiles(ctx context.Context, re
 		ids[i] = rec.ID
 	}
 
-	aiStatuses, err := cm.db.BatchGetRecordingAIStatus(ctx, ids)
+	activeProcessing, err := cm.db.BatchGetActiveAIProcessing(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("batch get AI status: %w", err)
 	}
 
-	// 2. Filter out recordings being processed by MiBeeVision
+	// 2. Filter out recordings actively being processed by MiBeeVision. Only
+	// a LIVE processing lease protects a row (AIProcessingLease): a crashed
+	// consumer's leftover 'processing' status ages out instead of blocking
+	// eviction forever (2026-12-19 M5 disk-full post-mortem).
 	var toDelete []model.Recording
 	for _, rec := range recordings {
-		if aiStatuses[rec.ID] == "processing" {
+		if activeProcessing[rec.ID] {
 			logger.Debug("skipping deletion of recording being processed by MiBeeVision",
 				"recording_id", rec.ID, "ai_status", "processing")
 			continue

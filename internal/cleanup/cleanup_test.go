@@ -682,3 +682,87 @@ func TestDatabaseMaintenanceEscalation(t *testing.T) {
 	cm.performDatabaseMaintenance(ctx)
 	require.Equal(t, 0, cm.consecutivePassiveFailures, "counter remains 0")
 }
+
+// TestRunOnce_DiskThresholdCleanup_DoesNotSpinOnProcessingBatch pins the
+// regression that filled a production disk to 100%: the oldest 50 candidates
+// were all ai_status='processing' (MiBeeVision protection), the batch delete
+// skipped every row, and diskThresholdCleanup re-fetched the same 50 in an
+// endless loop without freeing anything. The loop should skip protected rows
+// and make progress on the deletable recordings behind them.
+func TestRunOnce_DiskThresholdCleanup_DoesNotSpinOnProcessingBatch(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	defer env.close(t)
+
+	cfg := defaultCleanupConfig()
+	cfg.RetentionDays = 365
+	cfg.DiskThresholdPercent = 90
+	cm, err := NewCleanupManager(env.db, env.store, cfg)
+	require.NoError(t, err)
+	// Above threshold: disk cleanup wants to free space.
+	cm.diskUsageFn = func() (int64, int64, error) { return 100 << 30, 95 << 30, nil }
+
+	now := time.Now()
+	ctx := context.Background()
+	for i := range 50 {
+		id := fmt.Sprintf("proc-%02d", i)
+		env.insertTestRecording(t, id, "cam1", "/"+id+".mp4", now.Add(-time.Duration(200-i)*time.Hour), false)
+		// A LIVE processing lease keeps the row protected (ai_processing_at
+		// is stamped now by UpdateRecordingAIStatus).
+		require.NoError(t, env.db.UpdateRecordingAIStatus(ctx, id, "processing", ""))
+	}
+	// Deletable rows sit behind the protected block in eviction order.
+	env.insertTestRecording(t, "deletable", "cam1", "/deletable.mp4", now.Add(-time.Hour), false)
+
+	done := make(chan error, 1)
+	go func() { done <- cm.RunOnce(ctx) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("disk-threshold cleanup did not finish: spinning on the protected processing batch")
+	}
+
+	// Protected rows still exist; the deletable row behind them was removed.
+	for i := range 50 {
+		got, err := env.db.GetRecording(ctx, fmt.Sprintf("proc-%02d", i))
+		require.NoError(t, err)
+		require.NotNil(t, got, "processing rows must stay protected")
+	}
+	got, err := env.db.GetRecording(ctx, "deletable")
+	require.NoError(t, err)
+	require.Nil(t, got, "deletable recordings must still be evicted even with a protected block ahead")
+}
+
+// TestRunOnce_DiskThresholdCleanup_EvictsStaleProcessingLease pins the
+// architectural fix for the M5 disk-full post-mortem: a processing claim is a
+// LEASE, not a permanent protection. A row stamped processing long ago (dead
+// consumer) must be evicted so the sweeper can reach the rows behind it.
+func TestRunOnce_DiskThresholdCleanup_EvictsStaleProcessingLease(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	defer env.close(t)
+
+	cfg := defaultCleanupConfig()
+	cfg.RetentionDays = 365
+	cfg.DiskThresholdPercent = 90
+	cm, err := NewCleanupManager(env.db, env.store, cfg)
+	require.NoError(t, err)
+	cm.diskUsageFn = func() (int64, int64, error) { return 100 << 30, 95 << 30, nil }
+
+	now := time.Now()
+	ctx := context.Background()
+	env.insertTestRecording(t, "stale-proc", "cam1", "/stale_proc.mp4", now.Add(-100*time.Hour), false)
+	require.NoError(t, env.db.UpdateRecordingAIStatus(ctx, "stale-proc", "processing", ""))
+	// Backdate the lease stamp past AIProcessingLease (simulates a dead consumer).
+	_, err = env.db.DB().ExecContext(ctx,
+		`UPDATE recordings SET ai_processing_at=? WHERE id=?`,
+		now.UTC().Add(-2*time.Hour).Format(storage.TimeLayout), "stale-proc")
+	require.NoError(t, err)
+
+	require.NoError(t, cm.RunOnce(ctx))
+
+	got, err := env.db.GetRecording(ctx, "stale-proc")
+	require.NoError(t, err)
+	require.Nil(t, got, "a processing lease past AIProcessingLease must no longer block eviction")
+}

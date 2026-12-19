@@ -523,3 +523,34 @@ func (d *DB) ensureTranscodingTaskCommandColumn(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ensureRecordingAIProcessingAtColumn adds recordings.ai_processing_at (v50)
+// to databases created before v50. The column stamps when ai_status was set
+// to 'processing' so cleanup can treat processing as a LEASE: rows older than
+// AIProcessingLease are stale and reclaimable instead of pinning the
+// eviction queue forever (2026-12-19 M5 disk-full post-mortem). Idempotent
+// pragma check, matching the other ensure* helpers.
+//
+// Existing processing rows (from before the column existed) are backfilled
+// once with their started_at so they age out of the lease immediately rather
+// than waiting for a fresh write-back that may never come.
+func (d *DB) ensureRecordingAIProcessingAtColumn(ctx context.Context) error {
+	var colExists int
+	if err := d.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('recordings') WHERE name='ai_processing_at'`,
+	).Scan(&colExists); err != nil {
+		return fmt.Errorf("check recordings.ai_processing_at column: %w", err)
+	}
+	if colExists == 0 {
+		if _, err := d.db.ExecContext(ctx,
+			`ALTER TABLE recordings ADD COLUMN ai_processing_at TEXT DEFAULT NULL`); err != nil {
+			return fmt.Errorf("add recordings.ai_processing_at column: %w", err)
+		}
+		if _, err := d.db.ExecContext(ctx,
+			`UPDATE recordings SET ai_processing_at = COALESCE(ended_at, started_at, created_at)
+			 WHERE ai_status='processing' AND ai_processing_at IS NULL`); err != nil {
+			return fmt.Errorf("backfill recordings.ai_processing_at: %w", err)
+		}
+	}
+	return nil
+}

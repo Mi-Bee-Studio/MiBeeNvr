@@ -77,6 +77,11 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 	// the opt-in delete_recordings_after_merge cleanup cannot saturate the
 	// ext4 journal (jbd2) and starve online recording IO (#748).
 	cleanupMgr.SetDirectoryDeleteThrottle(200, 200*time.Millisecond)
+	// Disk-pressure write guard: the storage layer refuses new segments once
+	// the volume reaches the cleanup threshold, and nudges the sweeper so
+	// space is reclaimed immediately instead of at the next hourly tick.
+	store.SetDiskLimitPercent(cfg.Cleanup.DiskThresholdPercent)
+	store.SetDiskGuardHook(cleanupMgr.Nudge)
 	// Bill reclaim I/O to the shared background budget (#751) when enabled;
 	// the unlink guardrail replaces the fixed time-slice pacing above (#755).
 	if deps.ioBudget != nil {
