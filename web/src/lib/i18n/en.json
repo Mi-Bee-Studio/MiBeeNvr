@@ -1432,6 +1432,7 @@
   "about.diagnosticsDownloaded": "Diagnostics download started",
   "about.diagnosticsFailed": "Could not build the diagnostics bundle",
   "about.brandTagline": "Network Video Recorder",
+  "about.scanToOpen": "Scan to open the NVR on your phone",
   "about.currentVersion": "Current version",
   "about.latestVersion": "Latest version",
   "about.lastChecked": "Last checked",
@@ -2480,6 +2481,8 @@
   "clip.working": "Rendering…",
   "clip.result": "{dur}s · {size} MB",
   "clip.expiry": "The link stays valid for 24 hours and needs no login.",
+  "clip.showQR": "QR code",
+  "clip.qrLabel": "Clip share link QR code",
   "clip.ready": "Clip ready — copy the link",
   "clip.failed": "Clip rendering failed",
   "clip.badRange": "End must be after start"

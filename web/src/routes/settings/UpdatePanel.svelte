@@ -16,6 +16,7 @@
   import { showToast } from '$lib/toast.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
+  import QrCode from '$lib/components/QrCode.svelte';
   import {
     RefreshCw,
     CheckCircle2,
@@ -32,6 +33,10 @@
   let checking = $state(false);
   let error = $state('');
   let diagBusy = $state(false);
+
+  // Phone-access QR: the console URL as reachable from the current
+  // browser — origin + gateway base path, so reverse-proxy setups scan right.
+  const consoleUrl = $derived(window.location.origin + withBase('/'));
 
   async function downloadDiagnostics() {
     diagBusy = true;
@@ -253,6 +258,15 @@
     <div>
       <h3 class="text-lg font-semibold th-text-primary">{t('about.title')}</h3>
       <p class="text-xs th-text-tertiary">{t('about.brandTagline')}</p>
+    </div>
+  </div>
+
+  <!-- Phone-access QR: scan to open the console on another device. -->
+  <div class="p-4 rounded-lg th-bg-secondary border th-border flex items-center gap-4">
+    <QrCode value={consoleUrl} size={120} label={t('about.scanToOpen')} />
+    <div class="space-y-1 min-w-0">
+      <div class="text-sm font-medium th-text-primary">{t('about.scanToOpen')}</div>
+      <div class="text-xs th-text-tertiary font-mono break-all">{consoleUrl}</div>
     </div>
   </div>
 
