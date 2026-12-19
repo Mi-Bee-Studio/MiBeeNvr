@@ -200,6 +200,23 @@ func main() {
 		}
 	}
 
+	// Pin process-local time to an explicit config timezone BEFORE any
+	// component spawns: recording folders/filenames are bucketed with
+	// time.Now() wall-clock formatting, and a container without TZ runs at
+	// UTC, leaving on-disk names hours off the configured zone (fnOS store
+	// report 2026-12-15: folder names 8h behind Asia/Shanghai). Validation
+	// already rejected bad IANA names, so LoadLocation only fails on the
+	// belt-and-suspenders path — skip the pin and keep the system zone then.
+	// Single pre-goroutine assignment: race-free, and runtime timezone edits
+	// stay display/schedule-scoped hot-swaps, taking over disk naming on the
+	// next start.
+	if cfg.Timezone != "" && cfg.Timezone != "Local" {
+		if loc, err := time.LoadLocation(cfg.Timezone); err == nil {
+			time.Local = loc
+			slog.Info("process local time follows configured timezone", "timezone", cfg.Timezone)
+		}
+	}
+
 	// Snapshot the boot-validated config as the recovery point for
 	// shutdown-persist overwrites (running NVR re-serializes the YAML at
 	// shutdown, clobbering hand edits; older binaries zero unknown sections).
