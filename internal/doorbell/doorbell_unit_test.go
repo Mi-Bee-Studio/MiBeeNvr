@@ -224,3 +224,32 @@ func TestHeaderIntValue_TypedExpires(t *testing.T) {
 	_, ok := headerIntValue(req, "Expires")
 	require.False(t, ok)
 }
+
+// TestUDPClientSend_WireIsCRLF: the raw client must put CRLF on the wire
+// whichever line ending testdata/ was checked out with — a doubled CR makes
+// the parser drop every message.
+func TestUDPClientSend_WireIsCRLF(t *testing.T) {
+	sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sink.Close() })
+	require.NoError(t, sink.SetReadDeadline(time.Now().Add(5*time.Second)))
+	conn, err := net.DialUDP("udp4", nil, sink.LocalAddr().(*net.UDPAddr))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	c := &udpSIPClient{conn: conn}
+
+	const wire = "REGISTER sip:nvr SIP/2.0\r\nVia: SIP/2.0/UDP x\r\n\r\n"
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"lf checkout", "REGISTER sip:nvr SIP/2.0\nVia: SIP/2.0/UDP x\n\n"},
+		{"crlf checkout", wire},
+	} {
+		require.NoError(t, c.send(tc.raw), tc.name)
+		buf := make([]byte, 256)
+		n, _, err := sink.ReadFromUDP(buf)
+		require.NoError(t, err, tc.name)
+		require.Equal(t, wire, string(buf[:n]), tc.name)
+	}
+}

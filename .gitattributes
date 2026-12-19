@@ -2,6 +2,13 @@
 # Docker containers (ash/dash reject CRLF: "Syntax error: expecting 'then'").
 # Without this, a Windows checkout (core.autocrlf=true) would commit CRLF into
 # the repo and silently break every Docker container's entrypoint at startup.
+#
+# The default rule covers every text file Git auto-detects, including the
+# types and extensionless files not listed below (systemd units, PEM keys,
+# SIP wire-format fixtures, deploy/fnos/cmd scripts, go.mod/go.sum): they are
+# stored LF and checked out LF on every platform. The explicit entries call
+# out the load-bearing cases.
+*          text=auto eol=lf
 *.sh       text eol=lf
 Dockerfile text eol=lf
 *.dockerfile text eol=lf
