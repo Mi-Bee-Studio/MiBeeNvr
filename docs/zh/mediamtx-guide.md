@@ -1,15 +1,15 @@
-# MiBee NVR MediaMTX 集成指南
+# 蜂录 MediaMTX 集成指南
 
 ## 概述
 
-MediaMTX 是一个功能强大的媒体服务器，可以作为 MiBee NVR 的 RTSP 代理服务器。它提供了 RTSP 到 WebRTC、HLS、WebRTC 等协议的转换功能，特别适合与 MiBee NVR 集成使用。
+MediaMTX 是一个功能强大的媒体服务器，可以作为蜂录的 RTSP 代理服务器。它提供了 RTSP 到 WebRTC、HLS、WebRTC 等协议的转换功能，特别适合与蜂录集成使用。
 
 MediaMTX 的主要优势：
 - 支持多种摄像头协议（RTSP、RTMP、HTTP-FLV、WebRTC）
 - 提供实时流转换功能
 - 支持负载均衡和故障转移
 - 易于配置和部署
-- 与 MiBee NVR 完美集成
+- 与蜂录完美集成
 
 ## MediaMTX 简介
 
@@ -125,7 +125,7 @@ logging:
   format: json
 ```
 
-## 与 MiBee NVR 集成
+## 与蜂录集成
 
 ### 集成架构
 
@@ -183,7 +183,7 @@ protocols:
     webrtcServerKey: mediamtx-key
 ```
 
-#### 2. MiBee NVR 配置
+#### 2. 蜂录配置
 
 使用 MediaMTX 作为 RTSP 源：
 
@@ -576,7 +576,7 @@ chmod +x update-mediamtx.sh
 
 ## 总结
 
-MediaMTX 为 MiBee NVR 提供了强大的媒体处理能力，通过合理的配置可以实现：
+MediaMTX 为蜂录提供了强大的媒体处理能力，通过合理的配置可以实现：
 
 - 更稳定的摄像头连接
 - 更多的协议支持

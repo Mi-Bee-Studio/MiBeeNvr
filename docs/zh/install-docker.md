@@ -2,7 +2,7 @@
 
 > 适用于 MiBeeNvr v0.16.0
 
-使用 Docker Compose 快速部署 MiBee NVR。
+使用 Docker Compose 快速部署蜂录。
 
 ## 前置要求
 
@@ -19,7 +19,7 @@ docker compose --project-directory . \
   -f deploy/docker/docker-compose.yml up -d
 ```
 
-首次启动无需配置文件，MiBee NVR 会自动初始化。在浏览器打开 `http://localhost:9090`。
+首次启动无需配置文件，蜂录会自动初始化。在浏览器打开 `http://localhost:9090`。
 
 ## 外部硬盘存储
 

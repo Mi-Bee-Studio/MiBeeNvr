@@ -2,7 +2,7 @@
 
 ## 概述
 
-硬件直通对于 Docker 容器中的最佳转码性能至关重要。MiBee NVR 支持多种硬件加速路径：Intel/AMD GPU 的 VAAPI、NVIDIA GPU 的 NVENC，以及树莓派的 V4L2 M2M。本指南介绍如何配置 Docker 以将硬件设备暴露给容器，以实现最大转码效率。
+硬件直通对于 Docker 容器中的最佳转码性能至关重要。蜂录支持多种硬件加速路径：Intel/AMD GPU 的 VAAPI、NVIDIA GPU 的 NVENC，以及树莓派的 V4L2 M2M。本指南介绍如何配置 Docker 以将硬件设备暴露给容器，以实现最大转码效率。
 
 > **⚠️ NAS / host 网络部署者请先看**：本文的 compose 示例为通用桥接（bridge）写法，方便
 > 独立 Docker 主机参考。但 **NAS 部署（群晖/威联通/飞牛/极空间等）必须用 `network_mode: host`**：
@@ -247,7 +247,7 @@ docker exec mibee-nvr ffmpeg -encoders | grep nvenc
 
 ## 仅软件回退
 
-当硬件加速不可用或不想要时，MiBee NVR 回退到使用 libx264/libx265 的软件编码。
+当硬件加速不可用或不想要时，蜂录回退到使用 libx264/libx265 的软件编码。
 
 ### 配置
 
@@ -302,7 +302,7 @@ services:
 
 ## Docker 内的 FFmpeg
 
-MiBee NVR 的 Docker 镜像**内置了 FFmpeg**（以及 `ffprobe`），通过 Alpine 的 `ffmpeg` 包提供。
+蜂录的 Docker 镜像**内置了 FFmpeg**（以及 `ffprobe`），通过 Alpine 的 `ffmpeg` 包提供。
 
 > **注意**：FFmpeg 是**可选依赖**。NVR 的所有核心功能（录制、回放、直播、推流、延时摄影、合并）都是纯 Go 实现，**不需要 FFmpeg**。Docker 镜像内置它只是为了开箱即用的转码体验。转码、实时转码开箱即用——无需手动下载。
 

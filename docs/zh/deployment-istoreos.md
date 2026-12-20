@@ -1,6 +1,6 @@
 # 在 iStoreOS / OpenWrt 上部署
 
-> 在 iStoreOS（或自带 Docker 的通用 OpenWrt 固件）上以 Docker 运行 MiBee NVR。iStoreOS 天然契合本应用：**默认就是 host 网络**，ONVIF 摄像头自动发现（UDP 多播）零配置即可工作。
+> 在 iStoreOS（或自带 Docker 的通用 OpenWrt 固件）上以 Docker 运行蜂录。iStoreOS 天然契合本应用：**默认就是 host 网络**，ONVIF 摄像头自动发现（UDP 多播）零配置即可工作。
 
 ## 硬件门槛 —— 请先读
 
