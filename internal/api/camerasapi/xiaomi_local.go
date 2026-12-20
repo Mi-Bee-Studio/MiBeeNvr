@@ -150,6 +150,11 @@ func (a *LocalXiaomiAuth) PollQRLogin(_ context.Context, sessionID string) (*QRL
 	return out, nil
 }
 
+// QRLoginImage fetches the session's QR code image bytes from Xiaomi.
+func (a *LocalXiaomiAuth) QRLoginImage(_ context.Context, sessionID string) ([]byte, error) {
+	return xiaomi.QRLoginImage(sessionID)
+}
+
 // --- helpers ---
 
 func sessionToResult(s *xiaomi.CloudSession) *CloudAuthResult {

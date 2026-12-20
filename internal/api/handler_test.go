@@ -2985,6 +2985,10 @@ func (noopCloudProxy) PollQRLogin(_ context.Context, _ string) (*camerasapi.QRLo
 	return &camerasapi.QRLoginPoll{Status: camerasapi.QRStatusWaiting}, nil
 }
 
+func (noopCloudProxy) QRLoginImage(_ context.Context, _ string) ([]byte, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
 func (noopCloudProxy) CheckVendor(_ context.Context, _ string) (string, error) {
 	return "", fmt.Errorf("not implemented")
 }
@@ -3022,6 +3026,10 @@ func (stubCloudProxy) StartQRLogin(_ context.Context, _ string) (*QRLoginStart, 
 
 func (stubCloudProxy) PollQRLogin(_ context.Context, _ string) (*QRLoginPoll, error) {
 	return &QRLoginPoll{Status: camerasapi.QRStatusWaiting}, nil
+}
+
+func (stubCloudProxy) QRLoginImage(_ context.Context, _ string) ([]byte, error) {
+	return []byte{0x89, 'P', 'N', 'G'}, nil
 }
 
 func (s stubCloudProxy) CheckVendor(_ context.Context, _ string) (string, error) {

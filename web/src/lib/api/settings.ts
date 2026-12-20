@@ -20,7 +20,10 @@ export interface CleanupConfig {
 
 export interface WebDAVConfig {
   enabled: boolean;
-  path_prefix: string;
+  // Only sent when the UI actually edits the prefix (it no longer does —
+  // #153 removed the field). Absent = keep the server value; an EMPTY string
+  // is rejected by the server's prefix validation, so never round-trip "".
+  path_prefix?: string;
   read_write: boolean;
 }
 

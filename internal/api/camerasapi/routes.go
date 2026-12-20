@@ -89,6 +89,9 @@ func Register(r chi.Router, deps Deps) {
 		// URL, poll long-polls one round server-side.
 		r.Post("/qr/start", s.handleXiaomiQRStart)
 		r.Get("/qr/poll", s.handleXiaomiQRPoll)
+		// QR image proxy — account.xiaomi.com is blocked by the SPA CSP
+		// (img-src 'self'), so the browser loads it same-origin from here.
+		r.Get("/qr/image", s.handleXiaomiQRImage)
 		r.Get("/devices", s.handleXiaomiDevices)
 		r.Post("/sync", s.handleXiaomiSync)
 		r.Get("/check-vendor", s.handleCheckVendor)

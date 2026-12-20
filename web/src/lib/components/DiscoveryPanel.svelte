@@ -9,6 +9,7 @@
     xiaomiVerify,
     xiaomiQRStart,
     xiaomiQRPoll,
+    xiaomiQRImageUrl,
     createCamera,
     xiaomiSync,
     checkVendor
@@ -67,7 +68,6 @@
   let xiaomiVerifyType = $state<'phone' | 'email' | ''>('');
   // QR-code login: scan with the Mi Home app — no password typed here.
   let xiaomiLoginMode = $state<'password' | 'qr'>('password');
-  let xiaomiQRUrl = $state('');
   let xiaomiQRSessionId = $state('');
   let xiaomiQRState = $state<'idle' | 'waiting' | 'scanned' | 'expired'>('idle');
   let xiaomiQRDeadline = 0;
@@ -83,7 +83,6 @@
     try {
       const res = await xiaomiQRStart();
       xiaomiQRSessionId = res.session_id;
-      xiaomiQRUrl = res.qr;
       xiaomiQRState = 'waiting';
       xiaomiQRDeadline = Date.now() + res.expires_in * 1000;
       void pollXiaomiQR(res.session_id);
@@ -127,7 +126,6 @@
 
   function handleXiaomiQRReset() {
     xiaomiQRSessionId = '';
-    xiaomiQRUrl = '';
     xiaomiQRState = 'idle';
   }
   let syncing = $state(false);
@@ -748,7 +746,8 @@
               </button>
             {:else if xiaomiQRState === 'waiting' || xiaomiQRState === 'scanned'}
               <div class="flex flex-col items-center gap-3 py-2" data-qr-state={xiaomiQRState}>
-                <img src={xiaomiQRUrl} alt={t('xiaomi.qrHint')} class="w-44 h-44 rounded-md border th-border bg-white" />
+                <!-- Same-origin proxy: the Xiaomi QR URL is blocked by CSP img-src 'self'. -->
+                <img src={xiaomiQRImageUrl(xiaomiQRSessionId)} alt={t('xiaomi.qrHint')} class="w-44 h-44 rounded-md border th-border bg-white" />
                 <p class="text-sm th-text-secondary flex items-center gap-2">
                   {#if xiaomiQRState === 'waiting'}<span class="spinner"></span>{/if}
                   {xiaomiQRState === 'scanned' ? t('xiaomi.qrScanned') : t('xiaomi.qrWaiting')}

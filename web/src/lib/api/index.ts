@@ -319,7 +319,7 @@ export type {
 } from './settings';
 
 // Xiaomi — cloud auth, devices, sync
-export { xiaomiAuth, xiaomiDevices, xiaomiCaptcha, xiaomiVerify, xiaomiSync, xiaomiQRStart, xiaomiQRPoll } from './xiaomi';
+export { xiaomiAuth, xiaomiDevices, xiaomiCaptcha, xiaomiVerify, xiaomiSync, xiaomiQRStart, xiaomiQRPoll, xiaomiQRImageUrl } from './xiaomi';
 
 export type { XiaomiDevice, XiaomiDevicesResponse, XiaomiAuthResponse, XiaomiQRStartResponse, XiaomiQRPollResponse } from './xiaomi';
 

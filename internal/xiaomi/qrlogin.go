@@ -19,7 +19,9 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,6 +29,10 @@ import (
 	"sync"
 	"time"
 )
+
+// ErrQRSessionUnknown reports a session id that no longer maps to a live QR
+// login (never existed, cancelled, expired, or swept). The API maps it to 404.
+var ErrQRSessionUnknown = errors.New("xiaomi: qr login: unknown or expired session")
 
 // accountBaseURL is overridable in tests (httptest stubs the Xiaomi side).
 var accountBaseURL = "https://account.xiaomi.com"
@@ -59,10 +65,11 @@ const (
 	qrReholdLimit = 20
 )
 
-// qrSession holds one pending QR login. lp is server-only.
+// qrSession holds one pending QR login. lp and qr are server-only.
 type qrSession struct {
 	// Immutable after construction.
 	lp      string
+	qr      string // QR image URL on account.xiaomi.com; fetched on demand for the API image proxy
 	ua      string
 	cookies string
 	region  string
@@ -169,6 +176,7 @@ func StartQRLogin(region string) (*QRLoginStart, error) {
 		ctx:       ctx,
 		cancel:    cancel,
 		done:      make(chan struct{}),
+		qr:        v.QR,
 	}
 
 	id := randString(16)
@@ -228,6 +236,54 @@ func (s *qrSession) expiredBefore(t time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.expiresAt.Before(t)
+}
+
+// qrImageMaxBytes bounds the proxied QR image (Xiaomi serves a ~15KB PNG at
+// 480px; anything larger is rejected rather than buffered).
+const qrImageMaxBytes = 1 << 20
+
+// QRLoginImage fetches the QR code image for a live session from Xiaomi and
+// returns the PNG bytes. The image URL never left the server — the SPA's CSP
+// pins img-src to same-origin, so the browser cannot load account.xiaomi.com
+// directly and the UI proxies through here. The query carries only the random
+// session id; the URL is resolved server-side, leaving no redirect surface.
+func QRLoginImage(sessionID string) ([]byte, error) {
+	qrSessionsMu.Lock()
+	s := qrSessions[sessionID]
+	if s != nil && s.expiredBefore(time.Now()) {
+		delete(qrSessions, sessionID)
+		s = nil
+	}
+	qrSessionsMu.Unlock()
+	if s == nil {
+		return nil, ErrQRSessionUnknown
+	}
+	if s.qr == "" {
+		return nil, ErrQRSessionUnknown
+	}
+
+	req, err := http.NewRequest(http.MethodGet, s.qr, nil)
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image request: %w", err)
+	}
+	req.Header.Set("User-Agent", miHomeUA)
+	client := &http.Client{Timeout: 10 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image fetch: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("xiaomi: qr image fetch: status %d", res.StatusCode)
+	}
+	img, err := io.ReadAll(io.LimitReader(res.Body, qrImageMaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image read: %w", err)
+	}
+	if len(img) > qrImageMaxBytes {
+		return nil, fmt.Errorf("xiaomi: qr image exceeds %d bytes", qrImageMaxBytes)
+	}
+	return img, nil
 }
 
 // deadline is the latest the hold may run: the nominal lifetime plus the grace.

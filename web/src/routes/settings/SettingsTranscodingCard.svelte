@@ -458,7 +458,8 @@
       <button
         type="button"
         class="inline-flex items-center gap-1.5 text-sm font-medium th-text-secondary hover:th-text-primary transition-colors disabled:opacity-50"
-        disabled={reprobing}
+        disabled={reprobing || !transcodingEnabled}
+        title={transcodingEnabled ? undefined : t('transcoding.reprobeDisabledHint')}
         onclick={handleReprobe}
       >
         <RotateCw size={14} class={reprobing ? 'animate-spin' : ''} />

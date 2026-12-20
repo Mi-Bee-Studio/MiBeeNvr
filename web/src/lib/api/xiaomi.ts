@@ -1,7 +1,7 @@
 /**
  * Xiaomi API — cloud auth, device listing, sync
  */
-import { apiRequest } from './client';
+import { apiRequest, appendAuthToken, API_BASE } from './client';
 
 // --- Types ---
 
@@ -101,4 +101,12 @@ export async function xiaomiQRStart(region?: string, signal?: AbortSignal): Prom
 // again.
 export async function xiaomiQRPoll(sessionId: string, signal?: AbortSignal): Promise<XiaomiQRPollResponse> {
   return apiRequest(`/xiaomi/qr/poll?session_id=${encodeURIComponent(sessionId)}`, { signal });
+}
+
+// Same-origin URL for the session's QR code image. Xiaomi serves it from
+// account.xiaomi.com, which the CSP (img-src 'self') blocks in the browser —
+// the backend proxies the bytes, and <img> carries the session token as
+// ?token= because it cannot set headers.
+export function xiaomiQRImageUrl(sessionId: string): string {
+  return appendAuthToken(`${API_BASE}/xiaomi/qr/image?session_id=${encodeURIComponent(sessionId)}`);
 }
