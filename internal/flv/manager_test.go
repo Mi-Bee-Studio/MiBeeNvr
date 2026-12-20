@@ -134,6 +134,25 @@ func TestH265SequenceHeader(t *testing.T) {
 
 	// Verify config record starts with configurationVersion=1
 	require.Equal(t, byte(0x01), configData[0])
+	// general_profile_idc from HEVC SPS byte 3 (Main profile = 1, not NAL header byte 1)
+	require.Equal(t, byte(0x01), configData[1])
+}
+
+func TestH265SequenceHeader_Main10Profile(t *testing.T) {
+	main10SPS := append([]byte(nil), minimalH265SPS...)
+	main10SPS[3] = 0x02 // general_profile_idc = Main 10
+	tag := h265SequenceHeader(minimalVPS, main10SPS, minimalH265PPS)
+	require.Equal(t, byte(0x02), tag[17])
+}
+
+func TestH264SequenceHeader_TruncatedSPS(t *testing.T) {
+	tag := h264SequenceHeader([]byte{0x67}, minimalPPS)
+	require.NotNil(t, tag)
+	configData := tag[16:]
+	require.Equal(t, byte(0x01), configData[0])
+	require.Equal(t, byte(0x42), configData[1])
+	require.Equal(t, byte(0xC0), configData[2])
+	require.Equal(t, byte(0x1E), configData[3])
 }
 
 func TestVideoFrameTag_H264(t *testing.T) {
