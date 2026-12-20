@@ -169,7 +169,10 @@ func TestXiaomiQRPollHandler(t *testing.T) {
 	require.Equal(t, http.StatusOK, res3.StatusCode)
 	var ok map[string]string
 	require.NoError(t, json.NewDecoder(res3.Body).Decode(&ok))
-	require.Equal(t, "ok", ok["status"])
+	// Success uses the same status vocabulary as waiting/scanned/expired —
+	// the SPA poll loop matches literally on "success"; any other spelling
+	// made it miss the login and show "expired" after a successful scan.
+	require.Equal(t, QRStatusSuccess, ok["status"])
 	require.Equal(t, "777", ok["user_id"])
 	require.Equal(t, "tok", cfg.Xiaomi.Token)
 	require.Equal(t, "777", cfg.Xiaomi.UserID)

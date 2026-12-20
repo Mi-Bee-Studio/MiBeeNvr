@@ -341,7 +341,13 @@ func (s *server) handleXiaomiQRPoll(w http.ResponseWriter, r *http.Request) {
 	if poll.Status == QRStatusSuccess && poll.Result != nil {
 		s.saveXiaomiToken(poll.Result)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
+			// Success reads as the SAME vocabulary the other statuses use —
+			// the SPA's poll loop matches literally on "success" (the API
+			// type documents 'waiting'/'scanned'/'expired'/'success'), and an
+			// off-vocabulary value made it miss the login, keep polling the
+			// now-deleted session, and flip the UI to "expired" right after a
+			// fully successful scan.
+			"status":  QRStatusSuccess,
 			"user_id": poll.Result.UserID,
 		})
 		return

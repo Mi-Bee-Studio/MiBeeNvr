@@ -101,7 +101,7 @@ func newQRStub(t *testing.T, script ...string) *qrStub {
 		stubJSON(w, step)
 	})
 	mux.HandleFunc("/sts", func(w http.ResponseWriter, r *http.Request) {
-		sign := sha1.Sum([]byte("nonce=abc&" + stubSsecurity))
+		sign := sha1.Sum([]byte("nonce=1234567890&" + stubSsecurity))
 		want := base64.StdEncoding.EncodeToString(sign[:])
 		if got := r.URL.Query().Get("clientSign"); got != want {
 			t.Errorf("clientSign = %q, want %q", got, want)
@@ -153,7 +153,7 @@ func sessionOf(t *testing.T, id string) *qrSession {
 	return s
 }
 
-const confirmedBody = `{"code":0,"passToken":"ptoken","userId":12345,"nonce":"abc","ssecurity":"` + stubSsecurity + `","location":"%s/sts?uid=12345"}`
+const confirmedBody = `{"code":0,"passToken":"ptoken","userId":12345,"nonce":1234567890,"ssecurity":"` + stubSsecurity + `","location":"%s/sts?uid=12345"}`
 
 func TestQRLoginStartShowsQRAndParksOneHold(t *testing.T) {
 	q := newQRStub(t)
