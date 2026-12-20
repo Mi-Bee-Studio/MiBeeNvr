@@ -1,12 +1,12 @@
 # 远程访问 Remote Access
 
-MiBee NVR 默认只在局域网内提供服务。本文介绍如何让 NVR 在 **外部网络(4G / 远程 WiFi / 跨地域)** 下被访问。
+蜂录默认只在局域网内提供服务。本文介绍如何让 NVR 在 **外部网络(4G / 远程 WiFi / 跨地域)** 下被访问。
 
 > **本文只覆盖最小可用配置**。每个工具的高级特性(子网路由、ACL、exit node、自建证书等)请参考对应工具的官方文档。
 
 ## 内置 P2P 远程访问
 
-MiBee NVR 内置 P2P 设备客户端：主动外拨到可用的信令/中继服务（无需入站端口），通过端到端加密通道转发 Web UI / API。该功能可选，需要信令部署与设备凭据——在 `p2p:` 配置节或 P2P 设置面板中配置。设备侧模型、配置项与重连行为见 [内嵌 P2P 远程访问](../architecture/p2p.md)。
+蜂录内置 P2P 设备客户端：主动外拨到可用的信令/中继服务（无需入站端口），通过端到端加密通道转发 Web UI / API。该功能可选，需要信令部署与设备凭据——在 `p2p:` 配置节或 P2P 设置面板中配置。设备侧模型、配置项与重连行为见 [内嵌 P2P 远程访问](../architecture/p2p.md)。
 
 如果没有自建或可用的 P2P 信令/中继部署，下面的自托管方案仍是最简单的选择。
 
@@ -26,7 +26,7 @@ MiBee NVR 内置 P2P 设备客户端：主动外拨到可用的信令/中继服�
 
 ## WebRTC 跨网访问(必读)
 
-WebRTC 默认走 **UDP**,需要 ICE 服务器(STUN/TURN)来穿越 NAT。MiBee NVR 的 WebRTC(WHEP)在默认配置下只收集 mDNS host candidate,**仅适用于局域网**。
+WebRTC 默认走 **UDP**,需要 ICE 服务器(STUN/TURN)来穿越 NAT。蜂录的 WebRTC(WHEP)在默认配置下只收集 mDNS host candidate,**仅适用于局域网**。
 
 要在外网通过 WebRTC 看视频,需要在 `mibee-nvr.yaml` 中配置 ICE 服务器:
 

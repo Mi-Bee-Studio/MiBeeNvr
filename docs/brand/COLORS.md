@@ -1,4 +1,6 @@
-# MiBee NVR — Brand Colors
+# MiBee NVR（蜂录） — Brand Colors
+
+Chinese brand name: **蜂录**. English/technical name: **MiBee NVR**.
 
 Authoritative palette for the logo and UI accents. Source of truth for any
 brand-aligned artwork, deployment icons, or marketing material.

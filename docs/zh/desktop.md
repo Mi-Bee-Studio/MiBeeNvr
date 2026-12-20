@@ -2,7 +2,7 @@
 
 > 适用于 MiBeeNvr v0.16.0 · 全新平台形态，与 Docker / 裸机 Linux 版功能一致
 
-v0.13.0 起 MiBee NVR 提供 **Windows 与 macOS 桌面版**：单文件安装器、系统托盘（Windows）/ 菜单栏助手（macOS）、开箱即用的本机免密信任模型。适合把一台常开的 Windows 小主机或 Mac mini 变成家用 NVR，无需 Docker 与命令行。
+v0.13.0 起蜂录提供 **Windows 与 macOS 桌面版**：单文件安装器、系统托盘（Windows）/ 菜单栏助手（macOS）、开箱即用的本机免密信任模型。适合把一台常开的 Windows 小主机或 Mac mini 变成家用 NVR，无需 Docker 与命令行。
 
 ## 安装
 
@@ -11,7 +11,7 @@ v0.13.0 起 MiBee NVR 提供 **Windows 与 macOS 桌面版**：单文件安装�
 1. 从 [GitHub Releases](https://github.com/Mi-Bee-Studio/MiBeeNvr/releases) 下载 `MiBeeNVR-Setup-v0.16.0-windows-amd64.exe`（安装器即服务器本体，单文件）
 2. 双击运行——安装、启动、自动打开浏览器进入首跑向导，一步完成
 3. 安装后系统托盘出现 MiBee 图标：打开 Web 界面 / 修改密码 / 监听地址 / 退出
-4. 卸载：Windows「设置 → 应用」（或控制面板）中的 MiBee NVR 条目；数据默认保留，勾选删除或 `mibee-nvr uninstall --purge` 一并清除
+4. 卸载：Windows「设置 → 应用」（或控制面板）中的蜂录条目；数据默认保留，勾选删除或 `mibee-nvr uninstall --purge` 一并清除
 
 > Windows 版无 cmd 黑窗口（GUI 子系统），关掉浏览器不影响录像；退出 NVR 请用托盘菜单。终端输出在从命令行启动时自动重挂（AttachConsole）。
 

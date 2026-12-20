@@ -1,6 +1,6 @@
 # 在 unRAID 上部署
 
-> 从 unRAID 的 **Community Applications** 商店安装 MiBee NVR，或用自定义 Docker 模板部署。unRAID 是本 NVR 最友好的 NAS 平台：`host` 网络是一等公民，ONVIF 摄像头自动发现开箱即用。
+> 从 unRAID 的 **Community Applications** 商店安装蜂录，或用自定义 Docker 模板部署。unRAID 是本 NVR 最友好的 NAS 平台：`host` 网络是一等公民，ONVIF 摄像头自动发现开箱即用。
 
 ## 为什么必须用 host 网络
 

@@ -1,8 +1,8 @@
-# MiBee NVR 快速入门
+# 蜂录快速入门
 
-## MiBee NVR 是什么
+## 蜂录是什么
 
-MiBee NVR 是一个用 Go 语言编写的轻量级网络视频录像机。它将 IP 摄像头的视频流录制为 MP4 片段并保存到磁盘，提供 Web 界面用于查看录像、管理摄像头和访问录制内容。
+蜂录是一个用 Go 语言编写的轻量级网络视频录像机。它将 IP 摄像头的视频流录制为 MP4 片段并保存到磁盘，提供 Web 界面用于查看录像、管理摄像头和访问录制内容。
 
 **主要功能：**
 
@@ -48,7 +48,7 @@ docker compose --project-directory . -f deploy/docker/docker-compose.yml up -d
 
 在浏览器打开 http://localhost:9090。
 
-> **注意**：无需准备配置文件！MiBee NVR 在没有配置文件的情况下启动时会自动初始化。
+> **注意**：无需准备配置文件！蜂录在没有配置文件的情况下启动时会自动初始化。
 
 > **在 NAS 上运行（群晖 / 威联通 / unRAID / 飞牛 / iStoreOS / 极空间）？** 请参阅[部署指南](deployment.md#在-nas-os-上部署)中的各平台指南——涵盖 host 网络（ONVIF 摄像头自动发现所需）、数据卷路径与端口冲突。
 
@@ -148,7 +148,7 @@ make cross
 
 ![监控大屏](images/surveillance.webp)
 
-MiBee NVR 使用**独立的传输协议 + 编码格式**配置摄像头：
+蜂录使用**独立的传输协议 + 编码格式**配置摄像头：
 
 - **传输协议**：`rtsp`、`http`、`onvif`、`xiaomi`、`timelapse`
 - **编码格式**：`h264`、`h265`、`mjpeg`、`jpeg`
@@ -237,9 +237,9 @@ cameras:
     enabled: true
 ```
 
-编辑配置后重启 MiBee NVR，或通过 Web UI 在运行时添加摄像头。
+编辑配置后重启蜂录，或通过 Web UI 在运行时添加摄像头。
 
-## 访问 MiBee NVR
+## 访问蜂录
 
 ### Web 管理界面
 

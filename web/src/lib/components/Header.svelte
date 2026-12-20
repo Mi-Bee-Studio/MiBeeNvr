@@ -125,7 +125,7 @@
       {/if}
       <a href="#/surveillance" class="logo">
         <img src={withBase('/logo-icon.svg')} alt="" class="logo-mark" />
-        <span>MiBee NVR</span>
+        <span>{t('app.name')}</span>
       </a>
       
       <!-- Desktop Navigation -->

@@ -1,4 +1,4 @@
-# MiBee NVR
+# MiBee NVR（蜂录）
 
 <p align="center">
   <img src="docs/brand/logo-package.svg" width="140" alt="MiBee NVR logo" />

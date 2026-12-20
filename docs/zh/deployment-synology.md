@@ -1,6 +1,6 @@
 # 在群晖 Synology DSM 上部署
 
-> 通过 **Container Manager → 项目**（docker-compose）在 Synology DSM 7.2+ 上以 Docker 运行 MiBee NVR。compose 路径支持 `network_mode: host`，正是 ONVIF 摄像头自动发现所需要的。无需 `.spk` 套件即可正常安装。
+> 通过 **Container Manager → 项目**（docker-compose）在 Synology DSM 7.2+ 上以 Docker 运行蜂录。compose 路径支持 `network_mode: host`，正是 ONVIF 摄像头自动发现所需要的。无需 `.spk` 套件即可正常安装。
 
 ## 为什么用 host 网络
 
@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/
 
 ## 端口冲突
 
-host 网络下容器直接监听 NAS 端口。MiBee NVR 用 `9090`（Web/API）和 `2121`（FTP）——这俩**不与** DSM 自身端口冲突。DSM 保留 `5000`（HTTP）/ `5001`（HTTPS）给其管理界面，`20/21` 给可选的内置 FTP。如果你也开了 DSM 的 FTP，请注意它与本 NVR 的 FTP（2121）是两套独立服务，别混淆。
+host 网络下容器直接监听 NAS 端口。蜂录用 `9090`（Web/API）和 `2121`（FTP）——这俩**不与** DSM 自身端口冲突。DSM 保留 `5000`（HTTP）/ `5001`（HTTPS）给其管理界面，`20/21` 给可选的内置 FTP。如果你也开了 DSM 的 FTP，请注意它与本 NVR 的 FTP（2121）是两套独立服务，别混淆。
 
 若 `9090` 或 `2121` 被其它容器占用，改 `mibee-nvr.yaml` 里应用自己的端口（不要重映射端口）：
 ```yaml

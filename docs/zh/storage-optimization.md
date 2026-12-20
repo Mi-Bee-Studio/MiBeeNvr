@@ -8,7 +8,7 @@
 
 ## 1. 架构概览
 
-MiBee NVR 的所有元数据存储在一个启用了 **WAL (Write-Ahead Log，预写式日志)** 模式的 SQLite 数据库中，使用纯 Go 驱动 (`modernc.org/sqlite`) — 无需 CGO，无交叉编译问题。MP4 段文件操作由 `Manager` 结构体管理，采用原子性的 `临时文件 → 重命名` 语义。
+蜂录的所有元数据存储在一个启用了 **WAL (Write-Ahead Log，预写式日志)** 模式的 SQLite 数据库中，使用纯 Go 驱动 (`modernc.org/sqlite`) — 无需 CGO，无交叉编译问题。MP4 段文件操作由 `Manager` 结构体管理，采用原子性的 `临时文件 → 重命名` 语义。
 
 ### 组件分层
 

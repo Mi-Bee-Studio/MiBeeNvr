@@ -1,6 +1,6 @@
 # 在极空间 ZSpace（ZOS）上部署
 
-> 通过极空间内置的 **Docker → Compose 项目** 以 Docker 运行 MiBee NVR。ZOS 在 compose 中支持 host 网络，正是 ONVIF 摄像头自动发现所需要的。极空间无私有包格式——这里的「应用」就是 Docker 容器。
+> 通过极空间内置的 **Docker → Compose 项目** 以 Docker 运行蜂录。ZOS 在 compose 中支持 host 网络，正是 ONVIF 摄像头自动发现所需要的。极空间无私有包格式——这里的「应用」就是 Docker 容器。
 
 ## 为什么用 host 网络
 
@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/deploy/
 
 ## 端口冲突
 
-host 网络下容器直接监听 NAS 端口。MiBee NVR 用 `9090`（Web）和 `2121`（FTP）；若与其它服务或容器冲突，改 `mibee-nvr.yaml` 里应用自己的端口（不要重映射）：
+host 网络下容器直接监听 NAS 端口。蜂录用 `9090`（Web）和 `2121`（FTP）；若与其它服务或容器冲突，改 `mibee-nvr.yaml` 里应用自己的端口（不要重映射）：
 ```yaml
 server:
   listen: ":8080"
@@ -71,7 +71,7 @@ ftp:
 
 极空间自带 **监控中心**（轻量 RTSP/ONVIF 预览工具）。两者可共存，定位不同：
 
-| | 极空间 监控中心 | MiBee NVR |
+| | 极空间 监控中心 | 蜂录 |
 |---|---|---|
 | 实时预览 | 有 | 有 |
 | 浏览器端 AI 检测（ONNX） | 无 | **有** |
@@ -79,7 +79,7 @@ ftp:
 | FTP / WebDAV / WebRTC 流媒体 | 无 | **有** |
 | 多架构，x86 + ARM 机型通吃 | — | 是 |
 
-监控中心用于快速看预览，MiBee NVR 用于 AI 智能分析与长期录像。
+监控中心用于快速看预览，蜂录用于 AI 智能分析与长期录像。
 
 ## 升级与回滚
 
