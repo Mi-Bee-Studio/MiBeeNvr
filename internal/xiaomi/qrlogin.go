@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -328,15 +329,43 @@ func sweepQRSessionsLocked(now time.Time) {
 	}
 }
 
-// qrHoldPayload is Xiaomi's answer to the lp hold.
+// qrHoldPayload is Xiaomi's answer to the lp hold. Every field stays
+// json.RawMessage: the shapes drift across passport flows — the real-device
+// confirmations of 2026-12-20 carried the nonce as a JSON NUMBER, and a
+// typed string field failed to unmarshal the whole answer, ending every
+// real scan as "expired" while the phone happily reported success. The
+// envelope must decode no matter what types Xiaomi picked; accessors then
+// render the wire bytes verbatim where a signature needs them.
 type qrHoldPayload struct {
-	Code      int    `json:"code"`
-	PassToken string `json:"passToken"`
-	UserID    any    `json:"userId"`
-	Nonce     string `json:"nonce"`
-	Security  string `json:"ssecurity"`
-	Location  string `json:"location"`
-	LP        string `json:"lp"`
+	Code      json.RawMessage `json:"code"`
+	PassToken json.RawMessage `json:"passToken"`
+	UserID    json.RawMessage `json:"userId"`
+	Nonce     json.RawMessage `json:"nonce"`
+	Security  json.RawMessage `json:"ssecurity"`
+	Location  json.RawMessage `json:"location"`
+	LP        json.RawMessage `json:"lp"`
+}
+
+// rawText renders a JSON scalar as the literal text Xiaomi put on the wire:
+// quoted strings lose their quotes, numbers keep every digit verbatim —
+// a float64 round-trip would mangle large nonces and break the clientSign
+// signature. Absent fields read as the empty string.
+func rawText(raw json.RawMessage) string {
+	t := strings.TrimSpace(string(raw))
+	if len(t) >= 2 && t[0] == '"' && t[len(t)-1] == '"' {
+		var s string
+		if json.Unmarshal([]byte(t), &s) == nil {
+			return s
+		}
+	}
+	return t
+}
+
+// rawInt reads a JSON number (or numeric string) as an int, 0 when absent
+// or unparsable — code 0 is the "no error" value, so absent ≙ 0.
+func rawInt(raw json.RawMessage) int {
+	n, _ := strconv.Atoi(rawText(raw))
+	return n
 }
 
 // hold keeps one request open on the lp URL until Xiaomi answers, following
@@ -373,23 +402,23 @@ func (s *qrSession) hold() {
 			return
 		}
 		var v qrHoldPayload
-		body, perr := readLoginResponse(res.Body, &v)
+		_, perr := readLoginResponse(res.Body, &v)
 		cancel()
 		// Xiaomi's own page treats anything but a code-0 answer as the end of
 		// the QR: refused (403), a non-zero code, or an unreadable body.
-		if res.StatusCode != http.StatusOK || perr != nil || v.Code != 0 {
+		if res.StatusCode != http.StatusOK || perr != nil || rawInt(v.Code) != 0 {
 			switch {
 			case res.StatusCode != http.StatusOK:
 				s.finishExpired("lp_answer_status", fmt.Errorf("http %d", res.StatusCode))
 			case perr != nil:
 				s.finishExpired("lp_answer_unreadable", perr)
 			default:
-				s.finishExpired("lp_answer_code", fmt.Errorf("code %d", v.Code))
+				s.finishExpired("lp_answer_code", fmt.Errorf("code %d", rawInt(v.Code)))
 			}
 			return
 		}
-		if v.PassToken != "" {
-			session, err := confirmQRLogin(s, v, body)
+		if rawText(v.PassToken) != "" {
+			session, err := confirmQRLogin(s, v)
 			if err != nil {
 				// Shipped semantics: the confirm error travels to the poll
 				// caller (502) so the raw reason reaches the operator, while
@@ -418,8 +447,8 @@ func (s *qrSession) hold() {
 			s.finishExpired("rehold_limit", nil)
 			return
 		}
-		if v.LP != "" {
-			lp = v.LP
+		if lpNext := rawText(v.LP); lpNext != "" {
+			lp = lpNext
 		}
 		select {
 		case <-s.ctx.Done():
@@ -453,20 +482,25 @@ func (s *qrSession) finish(status string, session *CloudSession, err error) {
 
 // confirmQRLogin completes a confirmed scan: the clientSign location
 // exchange that yields the xiaomiio service token.
-func confirmQRLogin(s *qrSession, v qrHoldPayload, body []byte) (*CloudSession, error) {
-	userID := strings.TrimSpace(fmt.Sprintf("%v", v.UserID))
-	if userID == "" || v.Location == "" || v.Security == "" {
+func confirmQRLogin(s *qrSession, v qrHoldPayload) (*CloudSession, error) {
+	userID := strings.TrimSpace(rawText(v.UserID))
+	security := rawText(v.Security)
+	location0 := rawText(v.Location)
+	if userID == "" || location0 == "" || security == "" {
 		// Field presence only — the raw payload carries the passToken, and
 		// this error string reaches the UI toast and the log verbatim.
-		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete (userId=%t location=%t ssecurity=%t)", userID != "", v.Location != "", v.Security != "")
+		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete (userId=%t location=%t ssecurity=%t)", userID != "", location0 != "", security != "")
 	}
 
-	nsec := "nonce=" + v.Nonce + "&" + v.Security
+	// The signature covers the nonce EXACTLY as Xiaomi wrote it on the wire
+	// (rawText keeps numeric nonces verbatim — a float round-trip would add
+	// an exponent and the sha1 would never match).
+	nsec := "nonce=" + rawText(v.Nonce) + "&" + security
 	sign := sha1.Sum([]byte(nsec))
 	clientSign := base64.StdEncoding.EncodeToString(sign[:])
-	location := v.Location + "&clientSign=" + url.QueryEscape(clientSign)
+	location := location0 + "&clientSign=" + url.QueryEscape(clientSign)
 
-	securityBytes, err := base64.StdEncoding.DecodeString(v.Security)
+	securityBytes, err := base64.StdEncoding.DecodeString(security)
 	if err != nil {
 		return nil, fmt.Errorf("xiaomi: qr login ssecurity: %w", err)
 	}
@@ -476,7 +510,7 @@ func confirmQRLogin(s *qrSession, v qrHoldPayload, body []byte) (*CloudSession, 
 		sid:       "xiaomiio",
 		region:    s.region,
 		userID:    userID,
-		passToken: v.PassToken,
+		passToken: rawText(v.PassToken),
 		ssecurity: securityBytes,
 	}
 	if err := c.finishAuth(location); err != nil {
