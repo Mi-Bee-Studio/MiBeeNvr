@@ -517,6 +517,17 @@ type Cloud struct {
 	passToken string
 
 	auth map[string]string
+
+	// serviceTokenSeen records that the last auth exchange actually handed
+	// out a serviceToken cookie — finishAuth walks redirect chains and does
+	// not fail on its own when the chain ends without one.
+	serviceTokenSeen bool
+}
+
+// hasServiceToken reports whether the last auth exchange produced a
+// serviceToken — the marker of a completed Xiaomi cloud login.
+func (c *Cloud) hasServiceToken() bool {
+	return c.serviceTokenSeen
 }
 
 func (c *Cloud) Login(username, password string) error {
@@ -853,6 +864,7 @@ func (c *Cloud) finishAuth(location string) error {
 				cUserID = cookie.Value
 			case "serviceToken":
 				serviceToken = cookie.Value
+				c.serviceTokenSeen = serviceToken != ""
 			case "passToken":
 				c.passToken = cookie.Value
 			}
