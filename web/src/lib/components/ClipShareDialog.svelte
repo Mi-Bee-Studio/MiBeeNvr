@@ -22,6 +22,10 @@
   let busy = $state(false);
   let copied = $state(false);
   let showQR = $state(false);
+  // Failure text shown INSIDE the dialog — toasts vanish and the generation
+  // failure (e.g. a range past the real media) used to leave the dialog
+  // looking untouched with no clue what went wrong.
+  let dialogError = $state('');
   let barEl = $state<HTMLDivElement | null>(null);
   let dragAnchor: number | null = $state(null);
 
@@ -78,6 +82,7 @@
     link = '';
     copied = false;
     showQR = false;
+    dialogError = '';
     try {
       const res = wallRange
         ? await createClipRange(wallRange.cameraId, wallRange.startISO, wallRange.endISO)
@@ -89,14 +94,16 @@
         await new Promise((r) => setTimeout(r, 700));
       }
       if (clip?.status !== 'done') {
-        showToast(clip?.error || t('clip.failed'), 'error');
+        dialogError = clip?.error || t('clip.failed');
+        showToast(dialogError, 'error');
         return;
       }
       const shared = await shareClip(clip.id, 24 * 3600, 0);
       link = new URL(shared.url, window.location.origin).toString();
       showToast(t('clip.ready'), 'success');
     } catch (e) {
-      showToast(String(e), 'error');
+      dialogError = String(e);
+      showToast(dialogError, 'error');
     } finally {
       busy = false;
     }
@@ -166,6 +173,9 @@
           <span class="text-xs th-text-muted">{t('clip.result', { size: (clip.size_bytes / 1048576).toFixed(1), dur: (clip.duration_ms / 1000).toFixed(1) })}</span>
         {/if}
       </div>
+      {#if dialogError}
+        <p class="text-xs th-color-danger" role="alert">{dialogError}</p>
+      {/if}
       {#if link}
         <div class="flex items-center gap-2">
           <input class="input flex-1 text-xs" readonly value={link} />

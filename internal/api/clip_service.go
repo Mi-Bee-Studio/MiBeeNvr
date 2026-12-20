@@ -49,9 +49,11 @@ func (s *ClipService) Create(ctx context.Context, recordingID string, startMS, e
 	if src == "" {
 		return nil, errors.New("recording has no file")
 	}
-	if rec.Duration > 0 && float64(endMS)/1000 > rec.Duration+1 {
-		return nil, fmt.Errorf("end exceeds recording duration (%.1fs)", rec.Duration)
-	}
+	// No duration gate here: rec.Duration is the catalogued value and can be
+	// LONGER than the file (rolling merge consumes source segments), which
+	// used to reject clips of the tail with "end exceeds recording duration".
+	// The renderer is the authority — clip.Cut clamps the end to the real
+	// media duration and errors only when nothing remains to clip.
 	row := storage.ClipRow{
 		ID:          "clip-" + randHex(8),
 		RecordingID: recordingID,

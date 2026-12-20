@@ -100,6 +100,10 @@ func (failingCloudProxy) PollQRLogin(ctx context.Context, sessionID string) (*ca
 	return nil, errors.New("qr poll failed")
 }
 
+func (failingCloudProxy) QRLoginImage(ctx context.Context, sessionID string) ([]byte, error) {
+	return nil, errors.New("qr image failed")
+}
+
 func TestXiaomi_Auth_UpstreamFailureIs502Not401(t *testing.T) {
 	t.Parallel()
 	db, store := setupTestDB(t)

@@ -165,8 +165,10 @@
         webdav: {
           enabled: webdavEnabled,
           read_write: webdavReadWrite,
-          // path_prefix preserved by backend when blank.
-          path_prefix: '',
+          // path_prefix intentionally omitted: the server treats an absent
+          // field as "keep current". Sending "" used to round-trip fine, but
+          // the prefix validation introduced with the WebDAV hot-reload now
+          // rejects an empty string — which 400'd every save this panel made.
         },
       };
       const res = await updateSettings(payload);

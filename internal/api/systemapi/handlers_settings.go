@@ -344,6 +344,21 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Pre-validate fail-fast fields BEFORE any section below mutates the
+	// in-memory config. Every section application here mutates s.deps.Config
+	// in place and the only config.Save sits at the very end, so a 400 raised
+	// midway would leave memory and disk diverging until the next restart
+	// (the WebDAV prefix was the live case: one invalid prefix 400'd the
+	// whole save AFTER cleanup had already mutated the in-memory config).
+	// The section-local validations below stay — they re-check an
+	// already-validated value and keep each section readable on its own.
+	if body.WebDAV != nil && body.WebDAV.PathPrefix != nil {
+		if _, err := webdav.ValidatePathPrefix(*body.WebDAV.PathPrefix); err != nil {
+			WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	// Update auto-apply toggle (#648): the checker hook is armed unconditionally
 	// and re-reads this flag at fire time — the toggle applies from the next
 	// check cycle, no restart.
