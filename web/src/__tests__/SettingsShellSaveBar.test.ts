@@ -33,6 +33,7 @@ vi.mock('lucide-svelte', () => {
     'ScrollText',
     'DatabaseBackup',
     'AlertTriangle',
+    'ChevronDown',
   ];
   const mock: Record<string, () => HTMLElement> = {};
   for (const name of icons) {
@@ -109,12 +110,12 @@ describe('Settings shell unified save bar with a real GeneralPanel (#1355)', () 
     });
 
     // No unsaved-changes bar on a pristine form.
-    expect(container.textContent).not.toContain('settings.unsavedChanges');
+    expect(container.textContent).not.toContain('settings.unsavedCount');
 
     // Edit the port — the save bar must appear (this regressed in #1355: the
     // number input coerced the bound value and the dirty derived threw).
     await fireEvent.input(input, { target: { value: '8080' } });
-    expect(container.textContent).toContain('settings.unsavedChanges');
+    expect(container.textContent).toContain('settings.unsavedCount');
     expect(settingsForm.isAnyDirty).toBe(true);
 
     // Save → payload carries the new listen port → bar disappears.
@@ -124,7 +125,7 @@ describe('Settings shell unified save bar with a real GeneralPanel (#1355)', () 
     await vi.waitFor(() => {
       expect(mockUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ server: { listen: ':8080' } }));
     });
-    expect(container.textContent).not.toContain('settings.unsavedChanges');
+    expect(container.textContent).not.toContain('settings.unsavedCount');
   });
 
   it('keeps the bar hidden when the user edits and reverts the port', async () => {
@@ -136,10 +137,55 @@ describe('Settings shell unified save bar with a real GeneralPanel (#1355)', () 
     });
 
     await fireEvent.input(input, { target: { value: '8080' } });
-    expect(container.textContent).toContain('settings.unsavedChanges');
+    expect(container.textContent).toContain('settings.unsavedCount');
 
     await fireEvent.input(input, { target: { value: '9090' } });
-    expect(container.textContent).not.toContain('settings.unsavedChanges');
+    expect(container.textContent).not.toContain('settings.unsavedCount');
     expect(settingsForm.isAnyDirty).toBe(false);
   });
+  it('confirms before discarding all edits', async () => {
+    const { container } = render(Settings);
+    const input = await vi.waitFor(() => {
+      const el = container.querySelector('#listenPort') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await fireEvent.input(input, { target: { value: '8080' } });
+    const resetBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'settings.reset');
+    await fireEvent.click(resetBtn!);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('settings.resetTitle'));
+    const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'common.cancel');
+    if (cancel) await fireEvent.click(cancel);
+  });
+
+  it('intercepts in-app navigation while dirty instead of relying on hashchange', async () => {
+    const { container } = render(Settings);
+    const input = await vi.waitFor(() => {
+      const el = container.querySelector('#listenPort') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await fireEvent.input(input, { target: { value: '8080' } });
+    const link = document.createElement('a');
+    link.setAttribute('href', '#/surveillance');
+    link.textContent = 'go';
+    document.body.appendChild(link);
+    await fireEvent.click(link);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('settings.unsavedTitle'));
+    link.remove();
+  });
+
+  it('arms beforeunload while there are unsaved edits', async () => {
+    const { container } = render(Settings);
+    const input = await vi.waitFor(() => {
+      const el = container.querySelector('#listenPort') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await fireEvent.input(input, { target: { value: '8080' } });
+    const ev = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
 });

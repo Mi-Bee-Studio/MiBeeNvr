@@ -29,8 +29,10 @@ export function missingComponentImports(source: string): string[] {
       if (name) imported.add(name);
     }
   }
-  // Locally declared components ({#each} blocks, {@const}, let/const).
+  // Locally declared components ({#each ... as Panel}, snippets, {@const}, let/const).
   for (const m of source.matchAll(/(?:let|const|var|\{@const)\s+([A-Z][A-Za-z0-9_$]*)/g)) imported.add(m[1]);
+  for (const m of source.matchAll(/\{#each[^}]*\bas\s+([A-Z][A-Za-z0-9_$]*)/g)) imported.add(m[1]);
+  for (const m of source.matchAll(/\{#snippet\s+([A-Z][A-Za-z0-9_$]*)/g)) imported.add(m[1]);
 
   // Only markup matters: strip <script>/<style> so TypeScript generics
   // (Map<X>, Array<Y>) and DOM types are not mistaken for components.

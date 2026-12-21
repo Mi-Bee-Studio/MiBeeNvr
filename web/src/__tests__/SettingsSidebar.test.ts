@@ -1,4 +1,4 @@
-import { render, cleanup } from '@testing-library/svelte';
+import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Settings from '$lib/../routes/Settings.svelte';
 
@@ -7,63 +7,108 @@ vi.mock('$lib/i18n', () => ({
 }));
 
 vi.mock('lucide-svelte', () => {
-  const icons = ['Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv', 'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'ShieldCheck', 'Download', 'RefreshCw'];
+  const icons = [
+    'Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv',
+    'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'Users', 'ScrollText',
+    'DatabaseBackup', 'ChevronDown',
+  ];
   const mock: Record<string, () => HTMLElement> = {};
-  for (const name of icons) {
-    mock[name] = function MockIcon() {
-      return document.createElement('span');
-    };
-  }
+  for (const name of icons) mock[name] = () => document.createElement('span');
   return mock;
 });
 
 vi.mock('$lib/toast.svelte', () => ({ showToast: vi.fn() }));
+vi.mock('$lib/api', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('$lib/api')>();
+  return { ...orig, getMe: vi.fn().mockResolvedValue({ role: 'member' }) };
+});
 
-// Stub every settings panel so the shell test only exercises the sidebar —
-// the real panels each have (or get) their own tests.
-async function stubPanel(path: string) {
+vi.mock('$lib/../routes/settings/GeneralPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/StoragePanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/CameraAccessPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/StreamingPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/GB28181Panel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/DoorbellPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/DlnaPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/AIPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/ProcessingPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/P2pPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/UpdatePanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/TLSPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/NotificationsPanel.svelte', () => stubPanel());
+
+async function stubPanel() {
   const mod = await import('./__fixtures__/BlankPanel.svelte');
   return { default: mod.default };
 }
-vi.mock('$lib/../routes/settings/GeneralPanel.svelte', () => stubPanel('GeneralPanel'));
-vi.mock('$lib/../routes/settings/StoragePanel.svelte', () => stubPanel('StoragePanel'));
-vi.mock('$lib/../routes/settings/CameraAccessPanel.svelte', () => stubPanel('CameraAccessPanel'));
-vi.mock('$lib/../routes/settings/StreamingPanel.svelte', () => stubPanel('StreamingPanel'));
-vi.mock('$lib/../routes/settings/GB28181Panel.svelte', () => stubPanel('GB28181Panel'));
-vi.mock('$lib/../routes/settings/DoorbellPanel.svelte', () => stubPanel('DoorbellPanel'));
-vi.mock('$lib/../routes/settings/DlnaPanel.svelte', () => stubPanel('DlnaPanel'));
-vi.mock('$lib/../routes/settings/AIPanel.svelte', () => stubPanel('AIPanel'));
-vi.mock('$lib/../routes/settings/ProcessingPanel.svelte', () => stubPanel('ProcessingPanel'));
-vi.mock('$lib/../routes/settings/P2pPanel.svelte', () => stubPanel('P2pPanel'));
-vi.mock('$lib/../routes/settings/UpdatePanel.svelte', () => stubPanel('UpdatePanel'));
-vi.mock('$lib/../routes/settings/TLSPanel.svelte', () => stubPanel('TLSPanel'));
 
-describe('Settings sidebar categories', () => {
+const DESKTOP_ORDER = [
+  'general', 'about',
+  'storage', 'processing',
+  'cameras', 'gb28181', 'doorbell',
+  'streaming', 'p2p', 'dlna',
+  'ai', 'notifications',
+];
+const GROUP_ORDER = [
+  'settings.groups.general',
+  'settings.groups.storageRecording',
+  'settings.groups.devices',
+  'settings.groups.network',
+  'settings.groups.intelligence',
+];
+
+function desktopIds(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('nav [data-settings-id]')].map((a) => a.getAttribute('data-settings-id'));
+}
+function mountedPanels(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('[data-settings-panel]')].map((e) => e.getAttribute('data-settings-panel'));
+}
+
+describe('Settings grouped navigation (#1348)', () => {
   afterEach(() => {
     cleanup();
+    localStorage.clear();
+    window.location.hash = '';
   });
 
-  // The Advanced (高级) section was removed with its only card — the resource
-  // estimate table (user ruling 2026-09-24: no value, RPi-3B-era guesses).
-  it('lists exactly the twelve categories incl. doorbell + DLNA + notifications (no 高级/advanced)', () => {
+  it('renders the six task groups (security empty for a non-admin) with every section', () => {
     const { container } = render(Settings);
-    const labels = [...container.querySelectorAll('nav button')].map((b) => (b as HTMLElement).textContent?.trim());
-    const expected = [
-      'settings.sidebar.general',
-      'settings.sidebar.storage',
-      'settings.sidebar.cameras',
-      'settings.sidebar.streaming',
-      'settings.sidebar.gb28181',
-      'settings.sidebar.doorbell',
-      'settings.sidebar.dlna',
-      'settings.sidebar.notifications',
-      'settings.sidebar.p2p',
-      'settings.sidebar.ai',
-      'settings.sidebar.processing',
-      'settings.sidebar.about',
-    ];
-    // mobile strip + desktop sidebar each render the full list
-    expect(labels).toEqual([...expected, ...expected]);
-    expect(labels).not.toContain('settings.sidebar.advanced');
+    expect(desktopIds(container)).toEqual(DESKTOP_ORDER);
+    expect([...container.querySelectorAll('nav [data-settings-group]')].map((e) => e.getAttribute('data-settings-group'))).toEqual(GROUP_ORDER);
+  });
+
+  it('mounts a panel on first visit and keeps it mounted afterwards', async () => {
+    const { container } = render(Settings);
+    expect(mountedPanels(container)).toEqual(['general']);
+    await fireEvent.click(container.querySelector('nav [data-settings-id="storage"]')!);
+    expect(mountedPanels(container).sort()).toEqual(['general', 'storage']);
+    // the previous panel stays mounted (hidden) so its edits survive
+    expect(container.querySelector('[data-settings-panel="general"]')?.className).toContain('hidden');
+    expect(container.querySelector('[data-settings-panel="storage"]')?.className).not.toContain('hidden');
+  });
+
+  it('honours a deep link and remembers the last section', async () => {
+    window.location.hash = '#/settings/storage';
+    const { container } = render(Settings);
+    expect(container.querySelector('[data-settings-id="storage"]')?.getAttribute('aria-current')).toBe('page');
+    expect(await vi.waitFor(() => localStorage.getItem('mibee_nvr_settings_last_section'))).toBe('storage');
+  });
+
+  it('falls back to the remembered section when the URL has none', () => {
+    localStorage.setItem('mibee_nvr_settings_last_section', 'ai');
+    const { container } = render(Settings);
+    expect(container.querySelector('[data-settings-id="ai"]')?.getAttribute('aria-current')).toBe('page');
+    expect(mountedPanels(container)).toEqual(['ai']);
+  });
+
+  it('opens and closes the mobile grouped menu', async () => {
+    const { container } = render(Settings);
+    const trigger = [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-controls') === 'settings-mobile-nav')!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect([...container.querySelectorAll('#settings-mobile-nav [data-settings-id]')].length).toBe(DESKTOP_ORDER.length);
+    await fireEvent.click(container.querySelector('#settings-mobile-nav [data-settings-id="ai"]')!);
+    expect(container.querySelector('#settings-mobile-nav')).toBeNull();
   });
 });
