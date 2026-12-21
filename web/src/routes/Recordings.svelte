@@ -309,7 +309,6 @@ function handlePresetGenerated() {
     offset = (newPage - 1) * limit;
     currentPageNum = newPage;
     cursorStack = [''];
-    window.scrollTo(0, 0);
   }
 
   // Sequential next page via keyset cursor — O(1) regardless of page depth.
@@ -320,7 +319,6 @@ function handlePresetGenerated() {
       cursorStack = [...cursorStack, nextCursor];
       offset += limit;
       currentPageNum++;
-      window.scrollTo(0, 0);
     }
   }
 
@@ -332,7 +330,6 @@ function handlePresetGenerated() {
     currentPageNum = Math.max(1, currentPageNum - 1);
     const prevCursor = cursorStack[cursorStack.length - 1];
     await loadListDataCursor(prevCursor);
-    window.scrollTo(0, 0);
   }
 
   function clearFilters() {
