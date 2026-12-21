@@ -18,16 +18,16 @@ import (
 )
 
 type bindingPlatformStub struct {
-	mu              sync.Mutex
-	accessToken     string
-	bindings        []map[string]any
-	quota           int
-	unbindCalls     []string
-	unbindStatus    int
-	lastUnbindAuth  string
-	deviceID        string
-	productID       string
-	url             string
+	mu             sync.Mutex
+	accessToken    string
+	bindings       []map[string]any
+	quota          int
+	unbindCalls    []string
+	unbindStatus   int
+	lastUnbindAuth string
+	deviceID       string
+	productID      string
+	url            string
 }
 
 func newBindingPlatformStub(t *testing.T, wantPub ed25519.PublicKey) *bindingPlatformStub {
@@ -105,7 +105,7 @@ func TestP2PBindingQRAndPlatformProjection(t *testing.T) {
 	stub := newBindingPlatformStub(t, pub)
 	cfg.P2P = config.P2PConfig{
 		ProductID: "mibeenvr", PeerID: "nvr-test-01",
-		ServerURL: "ws" + strings.TrimPrefix(stub.url, "http") + "/signal",
+		ServerURL:     "ws" + strings.TrimPrefix(stub.url, "http") + "/signal",
 		DeviceKeyPath: keyPath,
 	}
 	r := h.Routes()
@@ -149,7 +149,7 @@ func TestP2PBindingUnbindCallsPlatform(t *testing.T) {
 	stub := newBindingPlatformStub(t, pub)
 	cfg.P2P = config.P2PConfig{
 		ProductID: "mibeenvr", PeerID: "nvr-test-01",
-		ServerURL: "ws" + strings.TrimPrefix(stub.url, "http") + "/signal",
+		ServerURL:     "ws" + strings.TrimPrefix(stub.url, "http") + "/signal",
 		DeviceKeyPath: keyPath,
 	}
 	r := h.Routes()

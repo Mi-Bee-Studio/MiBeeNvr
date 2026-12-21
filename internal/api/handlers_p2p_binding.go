@@ -39,18 +39,18 @@ type p2pBindingEntryView struct {
 }
 
 type p2pBindingView struct {
-	ProductID     string                 `json:"product_id"`
-	DeviceID      string                 `json:"device_id"`
-	NvrAccount    string                 `json:"nvr_account"`
-	QrPayload     string                 `json:"qr_payload"`
-	QrExpiresAt   string                 `json:"qr_expires_at"`
-	Enrolled      bool                   `json:"enrolled"`
-	PlatformOK    bool                   `json:"platform_ok"`
-	PlatformError string                 `json:"platform_error,omitempty"`
-	Bindings      []p2pBindingEntryView  `json:"bindings"`
-	BoundCount    int                    `json:"bound_count"`
-	Quota         int                    `json:"quota"`
-	Remaining     int                    `json:"remaining"`
+	ProductID     string                `json:"product_id"`
+	DeviceID      string                `json:"device_id"`
+	NvrAccount    string                `json:"nvr_account"`
+	QrPayload     string                `json:"qr_payload"`
+	QrExpiresAt   string                `json:"qr_expires_at"`
+	Enrolled      bool                  `json:"enrolled"`
+	PlatformOK    bool                  `json:"platform_ok"`
+	PlatformError string                `json:"platform_error,omitempty"`
+	Bindings      []p2pBindingEntryView `json:"bindings"`
+	BoundCount    int                   `json:"bound_count"`
+	Quota         int                   `json:"quota"`
+	Remaining     int                   `json:"remaining"`
 }
 
 func (h *Handler) p2pBindingSettings() (productID, serverURL, peerID, keyPath string) {
@@ -148,7 +148,7 @@ func (h *Handler) serveP2PBindingView(w http.ResponseWriter, r *http.Request, wi
 
 func fetchPlatformBindings(ctx context.Context, base, access string) ([]p2pBindingEntryView, int, error) {
 	var lastErr error
-	for attempt := 0; attempt < p2pBindingPlatformTries; attempt++ {
+	for range p2pBindingPlatformTries {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/device/bindings", nil)
 		if err != nil {
 			return nil, 0, err
@@ -256,4 +256,3 @@ func (h *Handler) handleUnbindP2PBinding(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
-

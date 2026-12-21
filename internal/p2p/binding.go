@@ -24,13 +24,13 @@ import (
 )
 
 const (
-	bindingQRScheme        = "mibee"
-	bindingQRHost          = "bind"
-	bindingQRVersion       = "1"
-	bindingQRSignPrefix    = "mibee-bind-qr:v1"
-	bindingQRDefaultTTL    = 5 * time.Minute
-	bindingQRMaxLifetime   = 24 * time.Hour
-	reEnrollSignPrefix     = "mibee-re-enroll:v1"
+	bindingQRScheme      = "mibee"
+	bindingQRHost        = "bind"
+	bindingQRVersion     = "1"
+	bindingQRSignPrefix  = "mibee-bind-qr:v1"
+	bindingQRDefaultTTL  = 5 * time.Minute
+	bindingQRMaxLifetime = 24 * time.Hour
+	reEnrollSignPrefix   = "mibee-re-enroll:v1"
 )
 
 // BindingQRPayload mirrors the platform's BindQRPayload.
@@ -129,7 +129,8 @@ func StableDeviceID(preferred string, priv ed25519.PrivateKey) string {
 
 // BuildBindingQR signs a fresh QR payload for (device, NVR local account).
 func BuildBindingQR(priv ed25519.PrivateKey, productID, deviceID, nvrAccount string,
-	ttl time.Duration) (string, int64, error) {
+	ttl time.Duration,
+) (string, int64, error) {
 	if ttl <= 0 || ttl > bindingQRMaxLifetime {
 		ttl = bindingQRDefaultTTL
 	}
