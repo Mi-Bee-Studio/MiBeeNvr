@@ -161,9 +161,11 @@
   let destructiveMessages = $state<string[]>([]);
   let showNavGuard = $state(false);
   let pendingHash = $state('');
+  let showResetConfirm = $state(false);
 
   // Reactive dirty state from coordinator
   let isDirty = $derived(settingsForm.isAnyDirty);
+  let dirtySections = $derived(visibleGroups.flatMap((group) => group.items).filter((item) => settingsForm.isDirty(item.id)).length);
 
   async function handleSave() {
     // Check for destructive changes first
@@ -198,6 +200,11 @@
   }
 
   function handleReset() {
+    showResetConfirm = true;
+  }
+
+  function confirmReset() {
+    showResetConfirm = false;
     settingsForm.resetAll();
   }
 
@@ -232,20 +239,36 @@
       });
 
     const onHashChange = () => {
-      if (window.location.hash.startsWith('#/settings')) {
-        // Section switches never unmount panels, so they cannot lose edits.
-        const section = sectionFromHash();
-        if (section && section !== activeCategory) selectCategory(section, false);
-        return;
-      }
-      // Leaving Settings with unsaved edits (preserved from the old shell).
-      if (isDirty && !showNavGuard) {
-        pendingHash = window.location.hash;
-        showNavGuard = true;
-      }
+      // Section switches never unmount panels, so they cannot lose edits.
+      const section = sectionFromHash();
+      if (section && section !== activeCategory) selectCategory(section, false);
+    };
+    // hashchange cannot be cancelled, so guard the click that causes it.
+    // beforeunload covers refresh/close; browser back/forward with unsaved
+    // edits remains unguardable in this SPA shell.
+    const onClick = (e: MouseEvent) => {
+      if (!isDirty || showNavGuard) return;
+      const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]');
+      const href = anchor?.getAttribute('href') ?? '';
+      if (!href.startsWith('#/') || href.startsWith('#/settings')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pendingHash = href;
+      showNavGuard = true;
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!isDirty) return;
+      e.preventDefault();
+      e.returnValue = '';
     };
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
   });
 </script>
 
@@ -287,7 +310,10 @@
                       : 'th-text-secondary hover:th-bg-hover'}"
                   >
                     <Icon size={16} />
-                    {t(item.labelKey)}
+                    <span class="flex-1">{t(item.labelKey)}</span>
+                    {#if settingsForm.isDirty(item.id)}
+                      <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-label={t('settings.unsavedChanges')}></span>
+                    {/if}
                   </a>
                 {/each}
               {/each}
@@ -317,6 +343,9 @@
                     >
                       <Icon size={18} />
                       <span>{t(item.labelKey)}</span>
+                      {#if settingsForm.isDirty(item.id)}
+                        <span class="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-label={t('settings.unsavedChanges')}></span>
+                      {/if}
                     </a>
                   {/each}
                 </div>
@@ -362,7 +391,7 @@
           {#if saving}
             {t('settings.saving')}
           {:else}
-            {t('settings.unsavedChanges')}
+            {t('settings.unsavedCount', { count: dirtySections })}
           {/if}
         </span>
         <div class="flex items-center gap-3">
@@ -392,6 +421,18 @@
     confirmText={t('settings.confirmSave')}
     onconfirm={confirmDestructiveSave}
     oncancel={cancelDestructiveSave}
+    variant="danger"
+  />
+{/if}
+
+<!-- Reset-all confirmation -->
+{#if showResetConfirm}
+  <ConfirmDialog
+    title={t('settings.resetTitle')}
+    message={t('settings.resetMessage')}
+    confirmText={t('settings.reset')}
+    onconfirm={confirmReset}
+    oncancel={() => (showResetConfirm = false)}
     variant="danger"
   />
 {/if}
