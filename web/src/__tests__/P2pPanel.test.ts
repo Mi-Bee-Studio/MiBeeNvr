@@ -29,6 +29,10 @@ const mockUpdateP2pSettings = vi.hoisted(() => vi.fn());
 const mockGetP2pStatus = vi.hoisted(() => vi.fn());
 const mockGetLicense = vi.hoisted(() => vi.fn());
 const mockInstallLicense = vi.hoisted(() => vi.fn());
+const mockGetP2pBinding = vi.hoisted(() => vi.fn());
+const mockGetP2pBindingStatus = vi.hoisted(() => vi.fn());
+const mockRefreshP2pBindingQr = vi.hoisted(() => vi.fn());
+const mockUnbindP2pBinding = vi.hoisted(() => vi.fn());
 
 vi.mock('$lib/api', async () => {
   const actual = await vi.importActual('$lib/api');
@@ -39,6 +43,10 @@ vi.mock('$lib/api', async () => {
     getP2pStatus: mockGetP2pStatus,
     getLicense: mockGetLicense,
     installLicense: mockInstallLicense,
+    getP2pBinding: mockGetP2pBinding,
+    getP2pBindingStatus: mockGetP2pBindingStatus,
+    refreshP2pBindingQr: mockRefreshP2pBindingQr,
+    unbindP2pBinding: mockUnbindP2pBinding,
   };
 });
 
@@ -99,6 +107,32 @@ describe('P2pPanel', () => {
   beforeEach(() => {
     settingsForm.clear();
     vi.clearAllMocks();
+    mockGetP2pBinding.mockResolvedValue({
+      product_id: 'mibeenvr',
+      device_id: 'nvr-fixture-0001',
+      nvr_account: 'admin',
+      qr_payload: 'mibee://bind?v=1&d=nvr-fixture-0001',
+      qr_expires_at: new Date(Date.now() + 300_000).toISOString(),
+      enrolled: true,
+      platform_ok: true,
+      bindings: [],
+      bound_count: 0,
+      quota: 3,
+      remaining: 3,
+    });
+    mockGetP2pBindingStatus.mockResolvedValue({
+      product_id: 'mibeenvr',
+      device_id: 'nvr-fixture-0001',
+      nvr_account: 'admin',
+      qr_payload: '',
+      qr_expires_at: '',
+      enrolled: true,
+      platform_ok: true,
+      bindings: [],
+      bound_count: 0,
+      quota: 3,
+      remaining: 3,
+    });
   });
 
   afterEach(() => {

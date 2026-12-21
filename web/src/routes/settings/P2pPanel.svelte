@@ -15,6 +15,7 @@
     type P2pAssociationState,
   } from '$lib/api';
   import SettingsCard from '$lib/components/SettingsCard.svelte';
+  import P2pBindingCard from './P2pBindingCard.svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { settingsForm } from '$lib/settings/settings-form.svelte';
@@ -312,6 +313,9 @@
       {/if}
     </div>
   </SettingsCard>
+
+  <!-- #178 手机扫码绑定（账号绑定 + 名额 + NVR 侧解绑） -->
+  <P2pBindingCard />
 
   <!-- 状态卡 -->
   <SettingsCard title={t('settings.p2p.statusTitle')} defaultOpen>
