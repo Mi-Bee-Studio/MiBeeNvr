@@ -2229,6 +2229,8 @@
   "visionMonitor.noData": "Нет данных",
   "settings.mibeevision.instances.title": "Экземпляры-потребители",
   "settings.mibeevision.instances.add": "Добавить экземпляр",
+  "settings.mibeevision.instances.cleanup": "Очистить неверные ({count})",
+  "settings.mibeevision.instances.cleanupHint": "Удаляет пустые, не-HTTP и дублирующиеся экземпляры; применится после сохранения.",
   "settings.mibeevision.instances.hint": "Каждый экземпляр — независимый бэкенд анализа ИИ (может использовать другую модель); камеры без явного маршрутизатора отправляют данные на все включённые экземпляры. API-ключ экземпляра привязывает heartbeat/события/отчёты статуса.",
   "settings.mibeevision.instances.empty": "Экземпляры не настроены — одноконтурная установка использует устаревший адрес выше (подразумеваемый экземпляр «default»).",
   "settings.mibeevision.instances.name": "Имя экземпляра",

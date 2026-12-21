@@ -9,6 +9,7 @@
   import { formatRelativeTime } from '$lib/format';
   import type { Camera, Zone, PerCameraAiState, AiModelInfo } from '$lib/api';
   import { COCO_CLASSES } from '$lib/ai-detection/inference';
+  import { cleanVisionInstances as cleanInvalidInstances, invalidVisionInstanceIndexes } from '$lib/vision-instances';
   import { t } from '$lib/i18n';
   import { Plus, Trash2, X, Copy, Check, ChevronDown } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
@@ -119,6 +120,7 @@
   const visionInstancesDirty = $derived(
     visionInstancesLoaded && JSON.stringify(visionInstances) !== originalVisionInstances
   );
+  const invalidVisionInstanceCount = $derived(invalidVisionInstanceIndexes(visionInstances).length);
 
   function addVisionInstance() {
     visionInstances = [
@@ -129,6 +131,10 @@
 
   function removeVisionInstance(idx: number) {
     visionInstances = visionInstances.filter((_, i) => i !== idx);
+  }
+
+  function cleanInvalidVisionInstances() {
+    visionInstances = cleanInvalidInstances(visionInstances);
   }
 
   function updateVisionInstance(idx: number, patch: Partial<VisionInstanceConfig>) {
@@ -770,10 +776,23 @@
       <div class="space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-sm font-medium th-text-primary">{t('settings.mibeevision.instances.title')}</span>
-          <button type="button" class="btn btn-ghost btn-sm" onclick={addVisionInstance}>
-            <Plus size={14} />
-            {t('settings.mibeevision.instances.add')}
-          </button>
+          <div class="flex items-center gap-1">
+            {#if invalidVisionInstanceCount > 0}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm th-color-danger"
+                onclick={cleanInvalidVisionInstances}
+                title={t('settings.mibeevision.instances.cleanupHint')}
+              >
+                <Trash2 size={14} />
+                {t('settings.mibeevision.instances.cleanup', { count: invalidVisionInstanceCount })}
+              </button>
+            {/if}
+            <button type="button" class="btn btn-ghost btn-sm" onclick={addVisionInstance}>
+              <Plus size={14} />
+              {t('settings.mibeevision.instances.add')}
+            </button>
+          </div>
         </div>
         <p class="text-xs th-text-tertiary">{t('settings.mibeevision.instances.hint')}</p>
         {#if visionInstances.length === 0}

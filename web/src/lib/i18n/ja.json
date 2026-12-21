@@ -2245,6 +2245,8 @@
   "visionMonitor.noData": "データなし",
   "settings.mibeevision.instances.title": "解析インスタンス",
   "settings.mibeevision.instances.add": "インスタンスを追加",
+  "settings.mibeevision.instances.cleanup": "無効な項目を整理 ({count})",
+  "settings.mibeevision.instances.cleanupHint": "空の名前・URL、HTTP 以外、重複したインスタンスを削除します。保存後に反映されます。",
   "settings.mibeevision.instances.hint": "各インスタンスは独立した AI 解析バックエンドです (異なるモデルを使用できます)。送信先を指定していないカメラは、有効なすべてのインスタンスに送信します。ハートビート、イベント、状態の報告は、インスタンスの API キーで識別します。",
   "settings.mibeevision.instances.empty": "インスタンスが設定されていません。1 台構成の場合は、上の従来のアドレスを使用します (暗黙の「default」インスタンス)。",
   "settings.mibeevision.instances.name": "インスタンス名",
