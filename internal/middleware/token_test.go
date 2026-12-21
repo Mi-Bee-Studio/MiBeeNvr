@@ -251,6 +251,12 @@ func TestAuthMiddlewareRenewsExpiringToken(t *testing.T) {
 	renewed := w.Header().Get(RenewedTokenHeader)
 	require.NotEmpty(t, renewed, "expiring token must trigger a renewal header")
 
+	expHeader := w.Header().Get(RenewedTokenExpiresHeader)
+	require.NotEmpty(t, expHeader, "renewal must advertise the new expiry")
+	exp, expErr := time.Parse(time.RFC3339, expHeader)
+	require.NoError(t, expErr)
+	require.WithinDuration(t, time.Now().Add(TokenTTL), exp, 5*time.Second)
+
 	// The renewed token must validate under the same hash.
 	_, err := VerifySessionToken(renewed, hash, time.Now())
 	require.NoError(t, err, "renewed token must be valid")

@@ -58,6 +58,11 @@ const RenewThreshold = 15 * time.Minute
 // sliding renewal.
 const RenewedTokenHeader = "X-Renewed-Token"
 
+// RenewedTokenExpiresHeader carries the absolute expiry (RFC3339) of the token
+// in RenewedTokenHeader. Without it the browser kept the OLD expiry and purged
+// a still-valid renewed token once the original 2h window elapsed.
+const RenewedTokenExpiresHeader = "X-Renewed-Token-Expires-At"
+
 // pepper is a per-process random key mixed into the HMAC signing key. It is
 // generated once at startup and never persisted, so restarting the binary
 // invalidates every outstanding token. This is intentional: the only "state"
