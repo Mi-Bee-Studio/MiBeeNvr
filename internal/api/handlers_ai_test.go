@@ -437,7 +437,7 @@ func TestAI_BrowserEvent_RateLimited(t *testing.T) {
 	t.Parallel()
 	h, routes := browserTestHandler(t)
 	ctx := context.Background()
-	for i := 0; i < browserAIEventsPerMinute; i++ {
+	for range browserAIEventsPerMinute {
 		_, err := h.db.InsertAIEvent(ctx, &storage.AIEvent{
 			CameraID: "cam-browser", EventType: "object_detected", Severity: "info",
 			ClassName: "person", Source: storage.AIEventSourceBrowser,
