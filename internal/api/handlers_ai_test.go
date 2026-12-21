@@ -15,6 +15,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // withAPIKey wraps a handler so the request context carries an authenticated
@@ -290,4 +291,159 @@ func itoa(n int64) string {
 		buf[i] = '-'
 	}
 	return string(buf[i:])
+}
+
+// ─── Browser-side AI feedback (POST /api/ai/events/browser) ──────────────────
+
+// browserTestHandler builds a Handler with real BasicAuth (no API key), so the
+// browser endpoint's session-authenticated path is exercised end to end.
+func browserTestHandler(t *testing.T) (*Handler, http.Handler) {
+	t.Helper()
+	db, store := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	hash, err := bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost)
+	require.NoError(t, err)
+	h := testHandlerWithAuth(db, store, "admin", string(hash))
+	return h, h.Routes()
+}
+
+// browserEventPayload builds a valid browser detection report. Overrides let
+// each test break exactly one field.
+func browserEventPayload(t *testing.T, overrides map[string]interface{}) []byte {
+	t.Helper()
+	start := time.Now().Add(-10 * time.Second).UTC().Truncate(time.Millisecond)
+	payload := map[string]interface{}{
+		"camera_id":  "cam-browser",
+		"class_name": "person",
+		"confidence": 0.82,
+		"bbox":       []float64{0.1, 0.2, 0.3, 0.4},
+		"started_at": start.Format(time.RFC3339Nano),
+		"ended_at":   start.Add(5 * time.Second).Format(time.RFC3339Nano),
+		"client_id":  "tab-1",
+		"model":      "yolo11n.onnx",
+		"backend":    "WebGPU",
+	}
+	for k, v := range overrides {
+		payload[k] = v
+	}
+	b, err := json.Marshal(payload)
+	require.NoError(t, err)
+	return b
+}
+
+func TestAI_BrowserEvent_StoresWithBrowserSource(t *testing.T) {
+	t.Parallel()
+	h, routes := browserTestHandler(t)
+
+	rr := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(browserEventPayload(t, nil)), "admin", "p")
+	require.Equal(t, http.StatusCreated, rr.Code, "body=%s", rr.Body.String())
+
+	var resp struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	parseJSON(t, rr, &resp)
+	require.Equal(t, "stored", resp.Status)
+	require.Positive(t, resp.ID)
+
+	events, total, err := h.db.ListAIEvents(context.Background(), storage.AIEventFilter{Source: storage.AIEventSourceBrowser, Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Equal(t, storage.AIEventSourceBrowser, events[0].Source)
+	require.Equal(t, "object_detected", events[0].EventType, "browser events are always object detections")
+	require.Equal(t, "person", events[0].ClassName)
+	require.Equal(t, "info", events[0].Severity)
+	require.NotEmpty(t, events[0].EndedAt, "browser events are stored closed (start=end for point reports)")
+	require.Contains(t, events[0].Metadata, "client_id")
+	require.Contains(t, events[0].Metadata, "admin", "the session identity is recorded in metadata")
+}
+
+// The browser endpoint is for the SPA session; an API key must not be able to
+// write browser-attributed events (or use it to bypass the Vision endpoint).
+func TestAI_BrowserEvent_RejectsAPIKey(t *testing.T) {
+	t.Parallel()
+	_, routes := aiTestHandler(t, "admin", "p", "vision")
+	rr := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(browserEventPayload(t, nil)), "admin", "p")
+	require.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestAI_BrowserEvent_Validation(t *testing.T) {
+	t.Parallel()
+	_, routes := browserTestHandler(t)
+	start := time.Now().Add(-time.Minute).UTC().Truncate(time.Millisecond)
+	cases := map[string]map[string]interface{}{
+		"missing camera":    {"camera_id": ""},
+		"missing class":     {"class_name": "  "},
+		"bad confidence":    {"confidence": 1.5},
+		"bad bbox length":   {"bbox": []float64{0.1, 0.2, 0.3}},
+		"bbox out of range": {"bbox": []float64{0.1, 0.2, 0.3, 1.4}},
+		"bad start":         {"started_at": "yesterday"},
+		"end before start":  {"started_at": start.Format(time.RFC3339Nano), "ended_at": start.Add(-time.Second).Format(time.RFC3339Nano)},
+		"duration too long": {"started_at": start.Format(time.RFC3339Nano), "ended_at": start.Add(time.Hour).Format(time.RFC3339Nano)},
+		"vision event type": {"event_type": "zone_intrusion"},
+	}
+	for name, overrides := range cases {
+		t.Run(name, func(t *testing.T) {
+			rr := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(browserEventPayload(t, overrides)), "admin", "p")
+			require.Equal(t, http.StatusBadRequest, rr.Code, "body=%s", rr.Body.String())
+		})
+	}
+}
+
+func TestAI_BrowserEvent_DedupsSameAppearance(t *testing.T) {
+	t.Parallel()
+	h, routes := browserTestHandler(t)
+	start := time.Now().Add(-30 * time.Second).UTC().Truncate(time.Millisecond)
+	mk := func(end time.Time, confidence float64) []byte {
+		return browserEventPayload(t, map[string]interface{}{
+			"started_at": start.Format(time.RFC3339Nano),
+			"ended_at":   end.Format(time.RFC3339Nano),
+			"confidence": confidence,
+		})
+	}
+
+	rr1 := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(mk(start.Add(5*time.Second), 0.6)), "admin", "p")
+	require.Equal(t, http.StatusCreated, rr1.Code)
+	var first struct {
+		ID int64 `json:"id"`
+	}
+	parseJSON(t, rr1, &first)
+
+	// A second tab / wall reporting the same appearance (same start timestamp)
+	// must not create a duplicate row.
+	rr2 := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(mk(start.Add(9*time.Second), 0.9)), "admin", "p")
+	require.Equal(t, http.StatusOK, rr2.Code)
+	var second struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	parseJSON(t, rr2, &second)
+	require.Equal(t, first.ID, second.ID)
+	require.Equal(t, "deduped", second.Status)
+
+	// The duplicate report enriches the existing row instead of being dropped:
+	// longer end wins, higher confidence wins.
+	evt, err := h.db.GetAIEvent(context.Background(), first.ID)
+	require.NoError(t, err)
+	require.Equal(t, 0.9, evt.Confidence)
+	created, err := time.Parse(time.RFC3339Nano, evt.CreatedAt)
+	require.NoError(t, err)
+	ended, err := time.Parse(time.RFC3339Nano, evt.EndedAt)
+	require.NoError(t, err)
+	require.Equal(t, 9*time.Second, ended.Sub(created))
+}
+
+func TestAI_BrowserEvent_RateLimited(t *testing.T) {
+	t.Parallel()
+	h, routes := browserTestHandler(t)
+	ctx := context.Background()
+	for range browserAIEventsPerMinute {
+		_, err := h.db.InsertAIEvent(ctx, &storage.AIEvent{
+			CameraID: "cam-browser", EventType: "object_detected", Severity: "info",
+			ClassName: "person", Source: storage.AIEventSourceBrowser,
+		})
+		require.NoError(t, err)
+	}
+	rr := doRequest(t, routes, "POST", "/api/ai/events/browser", bytes.NewReader(browserEventPayload(t, nil)), "admin", "p")
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
 }

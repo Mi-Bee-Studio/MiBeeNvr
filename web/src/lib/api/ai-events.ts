@@ -44,6 +44,52 @@ export function aiEventDurationSec(e: { created_at: string; ended_at?: string })
   return (end - start) / 1000;
 }
 
+/**
+ * Reserved `source` value for events written by the in-browser ONNX detector
+ * (the monitoring wall's WasmPlayer) instead of a MiBeeVision instance. The
+ * backend forces it on `POST /api/ai/events/browser`, so the UI can tell the
+ * two origins apart without a schema change.
+ *
+ * Keep in sync with `storage.AIEventSourceBrowser` (internal/storage/db_ai.go).
+ */
+export const BROWSER_AI_SOURCE = 'browser';
+
+/** Payload accepted by POST /api/ai/events/browser (session auth only). */
+export interface BrowserAIEventPayload {
+  camera_id: string;
+  /** Always object_detected today; the backend rejects Vision-only types. */
+  event_type?: 'object_detected';
+  class_name: string;
+  confidence: number;
+  /** Normalized [x1, y1, x2, y2] against the decoded frame size. */
+  bbox?: [number, number, number, number];
+  zone_name?: string;
+  started_at: string;
+  ended_at: string;
+  /** Random per-tab id so the backend can attribute/dedup reports. */
+  client_id?: string;
+  model?: string;
+  backend?: string;
+}
+
+export interface BrowserAIEventResponse {
+  id: number;
+  status: 'stored' | 'deduped';
+}
+
+/**
+ * Report one aggregated browser-side detection to the NVR.
+ *
+ * The backend authenticates the browser session (never an API key) and forces
+ * source="browser", so these events can never masquerade as Vision events.
+ */
+export async function reportBrowserAIEvent(payload: BrowserAIEventPayload): Promise<BrowserAIEventResponse> {
+  return apiRequest<BrowserAIEventResponse>('/ai/events/browser', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface AIEventListResponse {
   events: AIEvent[];
   total: number;

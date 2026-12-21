@@ -390,15 +390,14 @@ interface Detection {
 
 ## 后端 AI API
 
-> **后端不执行任何 AI 推理，也不提供推理/事件 API。** 检测完全在浏览器端运行（见 `web/src/lib/ai-detection/`）。Go 后端与 AI 相关的职责仅限于 (a) 持久化配置与 ROI 区域，(b) 提供模型文件。
-
-后端 AI 相关 API **仅为配置**：
+> **后端不执行任何 AI 推理。** 检测完全在浏览器端运行（见 `web/src/lib/ai-detection/`）。Go 后端与 AI 相关的职责是 (a) 持久化配置与 ROI 区域，(b) 提供模型文件，(c) 保存播放器回传的聚合检测事件。
 
 | 端点 | 用途 |
 |------|------|
 | `GET /api/ai/status` | 读取全局 AI 配置 |
 | `PUT /api/ai/config` | 更新配置（启用、阈值、模型 URL） |
 | `GET`/`POST`/`PUT`/`DELETE /api/ai/zones[/{id}]` | ROI 区域增删改查 |
+| `POST /api/ai/events/browser` | 保存浏览器端的聚合检测事件（会话认证，`source=browser`） |
 | `GET /models/{filename}` | 向浏览器提供 `.onnx` 模型（**公开**，无需认证） |
 
 **不存在** `POST /api/ai/enable`、`POST /api/ai/disable` 或 `GET /api/ai/events` SSE 端点。完整的请求/响应契约见 [AI 检测 API](api/ai-detection.md)。

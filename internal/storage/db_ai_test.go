@@ -266,3 +266,64 @@ func TestEnsureAIEventsEndedAtColumn(t *testing.T) {
 	require.Equal(t, 1, n)
 	require.NoError(t, db.Init(ctx), "idempotent on a current database")
 }
+
+// Browser feedback helpers: the ingest endpoint's per-camera rate limit and
+// multi-tab dedup rely on these two queries.
+func TestAIEventBrowserHelpers(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	start := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+
+	id, err := db.InsertAIEvent(ctx, &AIEvent{
+		CameraID: "cam-b", EventType: "object_detected", Severity: "info",
+		ClassName: "person", Source: AIEventSourceBrowser, StartedAt: &start,
+		EndedAt: FormatAIEventTime(start.Add(3 * time.Second)),
+	})
+	require.NoError(t, err)
+
+	n, err := db.CountAIEventsSince(ctx, "cam-b", AIEventSourceBrowser, start.Add(-time.Second))
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	n, err = db.CountAIEventsSince(ctx, "cam-b", AIEventSourceBrowser, start.Add(time.Second))
+	require.NoError(t, err)
+	require.Equal(t, 0, n, "rows before the window must not count")
+	n, err = db.CountAIEventsSince(ctx, "cam-b", "jetson", start.Add(-time.Second))
+	require.NoError(t, err)
+	require.Equal(t, 0, n, "other sources must not count")
+
+	// A second report of the same appearance is absorbed, extending the end and
+	// raising the confidence instead of inserting a duplicate.
+	id2, deduped, err := db.InsertBrowserAIEventDeduped(ctx, &AIEvent{
+		CameraID: "cam-b", EventType: "object_detected", Severity: "info",
+		ClassName: "person", Source: AIEventSourceBrowser, StartedAt: &start,
+		EndedAt: FormatAIEventTime(start.Add(8 * time.Second)), Confidence: 0.95,
+	}, time.Second)
+	require.NoError(t, err)
+	require.True(t, deduped)
+	require.Equal(t, id, id2)
+
+	merged, err := db.GetAIEvent(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, FormatAIEventTimeRFC3339(start.Add(8*time.Second)), merged.EndedAt)
+	require.Equal(t, 0.95, merged.Confidence)
+
+	// A different class (or a start outside the window) is a new row.
+	id3, deduped, err := db.InsertBrowserAIEventDeduped(ctx, &AIEvent{
+		CameraID: "cam-b", EventType: "object_detected", Severity: "info",
+		ClassName: "car", Source: AIEventSourceBrowser, StartedAt: &start,
+		EndedAt: FormatAIEventTime(start.Add(2 * time.Second)),
+	}, time.Second)
+	require.NoError(t, err)
+	require.False(t, deduped)
+	require.NotEqual(t, id, id3)
+
+	late := start.Add(time.Minute)
+	id4, deduped, err := db.InsertBrowserAIEventDeduped(ctx, &AIEvent{
+		CameraID: "cam-b", EventType: "object_detected", Severity: "info",
+		ClassName: "person", Source: AIEventSourceBrowser, StartedAt: &late,
+		EndedAt: FormatAIEventTime(late.Add(2 * time.Second)),
+	}, time.Second)
+	require.NoError(t, err)
+	require.False(t, deduped)
+	require.NotEqual(t, id, id4)
+}

@@ -504,6 +504,7 @@ function handlePresetGenerated() {
         ended_at: e.ended_at,
         event_type: e.event_type,
         severity: e.severity,
+        source: e.source,
         class_name: e.class_name,
         confidence: e.confidence,
         recording_id: e.recording_id,

@@ -70,6 +70,8 @@ interface ColorableEvent {
   severity?: string;
   class_name?: string;
   event_type?: string;
+  /** ai_events.source; 'browser' = in-browser ONNX detector (not Vision). */
+  source?: string;
 }
 
 const VEHICLES = ['car', 'vehicle', 'truck', 'bus', 'motorcycle', 'bicycle'];
@@ -83,6 +85,9 @@ const ANIMALS = ['cat', 'dog', 'animal', 'bird', 'horse'];
 export function eventColor(evt: ColorableEvent): string {
   if (evt.severity === 'critical') return '#dc2626'; // red-600
   if (evt.severity === 'warning') return '#eab308'; // yellow-500
+  // Browser-side AI gets its own hue so a local ONNX detection never reads as
+  // a MiBeeVision event on the timeline (same reserved source the API uses).
+  if (evt.source === 'browser') return '#0891b2'; // cyan-600
   const cn = (evt.class_name || '').toLowerCase();
   if (cn === 'person') return '#ea580c'; // orange-600
   if (VEHICLES.includes(cn)) return '#2563eb'; // blue-600

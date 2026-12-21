@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer mbv_xxx" http://localhost:9090/api/recordings
 | 实时流 | `GET /api/cameras/{id}/stream.flv`、HLS / WebRTC / MJPEG 端点 | 拉流（FLV 需 BasicAuth） |
 | 录像 | `GET /api/recordings` | 列表 / 筛选 / 分页 |
 | 回放 | `GET /api/cameras/{id}/playback/playlist.m3u8` | 按录像回放 |
-| AI 事件 | `POST /api/ai/events`、`POST /api/ai/events/{id}/end`、`GET /api/ai/events`、`GET /api/ai/events/{id}`、`GET /api/ai/events/{id}/snapshot` | 外部 AI 后端写入（Bearer）与查询统计；事件快照图片 |
+| AI 事件 | `POST /api/ai/events`、`POST /api/ai/events/{id}/end`、`POST /api/ai/events/browser`、`GET /api/ai/events`、`GET /api/ai/events/{id}`、`GET /api/ai/events/{id}/snapshot` | 外部 AI 后端写入（Bearer）与查询统计；浏览器端检测回传（会话认证，source=browser）；事件快照图片 |
 | 触发 | `POST /api/trigger/webhook/{camera_id}` | HMAC 签名 webhook 触发录像 / 停止 / 抓拍（完整文档见 [Webhook 集成](webhook-integration.md)） |
 | 设置 | `GET/PUT /api/settings`、`POST /api/settings/api-keys`、`POST /api/settings/api-keys/cleanup` | 运行配置与密钥 |
 | 存储 | `GET /api/storage`、`GET/POST/DELETE /api/storage/candidates`、`POST /api/storage/migrate` | 存储统计、候选卷管理、批量迁移（[存储管理](storage-management.md)） |

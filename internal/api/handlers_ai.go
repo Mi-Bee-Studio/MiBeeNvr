@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -180,6 +181,203 @@ func (h *Handler) handleCreateAIEvent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
 		"id":     id,
 		"status": "stored",
+	})
+}
+
+// Browser-side AI feedback limits. The in-browser ONNX detector reports one
+// event per object appearance (aggregated in the SPA), so these are generous
+// guards against a misbehaving tab rather than a throughput budget.
+const (
+	browserAIEventType        = "object_detected"
+	browserAIEventMaxBody     = 16 << 10
+	browserAIEventsPerMinute  = 60
+	browserAIEventMaxDuration = 5 * time.Minute
+	browserAIEventDedupWindow = 2 * time.Second
+)
+
+// handleCreateBrowserAIEvent accepts detection events from the in-browser ONNX
+// detector running in the monitoring wall (POST /api/ai/events/browser).
+//
+// Unlike POST /api/ai/events (external MiBeeVision backends authenticated by API
+// key), this endpoint serves the SPA's own session-authenticated player. It
+// never trusts the writer's identity: the source is forced to
+// storage.AIEventSourceBrowser so a browser event can never masquerade as a
+// Vision instance, and API-key callers are rejected. Events land as closed
+// duration events in the same ai_events table, so list/timeline/stats keep
+// working; the UI distinguishes them by the reserved source value.
+func (h *Handler) handleCreateBrowserAIEvent(w http.ResponseWriter, r *http.Request) {
+	if h.db == nil {
+		WriteError(w, http.StatusInternalServerError, "database not available")
+		return
+	}
+	if middleware.IsAPIKeyAuthenticated(r.Context()) {
+		WriteError(w, http.StatusForbidden, "browser endpoint requires a browser session, not an API key")
+		return
+	}
+
+	var body struct {
+		CameraID   string    `json:"camera_id"`
+		EventType  string    `json:"event_type"`
+		ClassName  string    `json:"class_name"`
+		Confidence float64   `json:"confidence"`
+		BBox       []float64 `json:"bbox"`
+		ZoneName   string    `json:"zone_name"`
+		StartedAt  string    `json:"started_at"`
+		EndedAt    string    `json:"ended_at"`
+		ClientID   string    `json:"client_id"`
+		Model      string    `json:"model"`
+		Backend    string    `json:"backend"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, browserAIEventMaxBody)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	body.CameraID = strings.TrimSpace(body.CameraID)
+	body.ClassName = strings.TrimSpace(body.ClassName)
+	body.ZoneName = strings.TrimSpace(body.ZoneName)
+	if body.CameraID == "" || body.ClassName == "" {
+		WriteError(w, http.StatusBadRequest, "camera_id and class_name are required")
+		return
+	}
+	if len(body.ClassName) > 64 || len(body.ZoneName) > 128 {
+		WriteError(w, http.StatusBadRequest, "class_name or zone_name too long")
+		return
+	}
+	// Only object detections come from the browser model; semantic event types
+	// (zone_intrusion, line_crossing, …) belong to MiBeeVision's analysis.
+	if body.EventType != "" && body.EventType != browserAIEventType {
+		WriteError(w, http.StatusBadRequest, "event_type must be "+browserAIEventType)
+		return
+	}
+	if body.Confidence < 0 || body.Confidence > 1 || math.IsNaN(body.Confidence) {
+		WriteError(w, http.StatusBadRequest, "confidence must be within [0,1]")
+		return
+	}
+
+	var bboxStr string
+	if len(body.BBox) > 0 {
+		if len(body.BBox) != 4 {
+			WriteError(w, http.StatusBadRequest, "bbox must have 4 values")
+			return
+		}
+		for _, v := range body.BBox {
+			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+				WriteError(w, http.StatusBadRequest, "bbox values must be normalized to [0,1]")
+				return
+			}
+		}
+		bboxStr = storage.MarshalBBox([4]float64{body.BBox[0], body.BBox[1], body.BBox[2], body.BBox[3]})
+	}
+
+	now := time.Now().UTC()
+	startedAt := now
+	if body.StartedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, body.StartedAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "started_at must be RFC3339")
+			return
+		}
+		startedAt = t.UTC()
+	}
+	endedAt := startedAt
+	if body.EndedAt != "" {
+		t, err := time.Parse(time.RFC3339Nano, body.EndedAt)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "ended_at must be RFC3339")
+			return
+		}
+		endedAt = t.UTC()
+	}
+	// Validate the reported span BEFORE clamping: a negative or absurd
+	// duration is a client bug, not clock skew.
+	if endedAt.Before(startedAt) {
+		WriteError(w, http.StatusBadRequest, "ended_at must not be before started_at")
+		return
+	}
+	if endedAt.Sub(startedAt) > browserAIEventMaxDuration {
+		WriteError(w, http.StatusBadRequest, "event duration too long")
+		return
+	}
+	// Clamp browser clock skew instead of discarding the event: a future start
+	// would hide the row from lists until that time arrives.
+	if startedAt.After(now) {
+		startedAt = now
+	}
+	if endedAt.After(now) {
+		endedAt = now
+	}
+	if endedAt.Before(startedAt) {
+		endedAt = startedAt
+	}
+
+	// Per-camera rate limit: fail open on a DB error (the write below reports
+	// the real failure), but stop a runaway tab from flooding the writer.
+	if n, err := h.db.CountAIEventsSince(r.Context(), body.CameraID, storage.AIEventSourceBrowser, now.Add(-time.Minute)); err == nil && n >= browserAIEventsPerMinute {
+		WriteError(w, http.StatusTooManyRequests, "browser AI event rate limit exceeded")
+		return
+	}
+
+	meta := map[string]string{}
+	for k, v := range map[string]string{"client_id": body.ClientID, "model": body.Model, "backend": body.Backend} {
+		if v = strings.TrimSpace(v); v != "" {
+			if len(v) > 128 {
+				v = v[:128]
+			}
+			meta[k] = v
+		}
+	}
+	if identity, ok := middleware.IdentityFrom(r.Context()); ok && identity.Username != "" {
+		meta["username"] = identity.Username
+	}
+	var metadataStr string
+	if len(meta) > 0 {
+		if b, err := json.Marshal(meta); err == nil {
+			metadataStr = string(b)
+		}
+	}
+
+	aiEvent := &storage.AIEvent{
+		CameraID:   body.CameraID,
+		EventType:  browserAIEventType,
+		Severity:   "info",
+		ZoneName:   body.ZoneName,
+		ClassName:  body.ClassName,
+		Confidence: body.Confidence,
+		BBox:       bboxStr,
+		Metadata:   metadataStr,
+		Source:     storage.AIEventSourceBrowser,
+		StartedAt:  &startedAt,
+		EndedAt:    storage.FormatAIEventTime(endedAt),
+	}
+	// Atomic multi-tab / multi-wall idempotency: the same appearance inferred by
+	// several tabs collapses into one row (end extended, confidence raised)
+	// inside the writer transaction, so concurrent reports cannot both insert.
+	id, deduped, err := h.db.InsertBrowserAIEventDeduped(r.Context(), aiEvent, browserAIEventDedupWindow)
+	if err != nil {
+		if m := currentAPIMetrics(); m != nil {
+			m.AIEventsErrorsTotal.Inc()
+		}
+		logger.Error("failed to store browser AI event", "error", err, "path", r.URL.Path)
+		WriteError(w, http.StatusInternalServerError, "failed to store AI event")
+		return
+	}
+	if !deduped {
+		if m := currentAPIMetrics(); m != nil {
+			m.AIEventsReceivedTotal.WithLabelValues(body.CameraID, browserAIEventType).Inc()
+		}
+	}
+	// Deliberately no ai.event.created publish: that topic drives outbound
+	// notifications, and per-appearance browser detections would spam them.
+
+	status, code := "stored", http.StatusCreated
+	if deduped {
+		status, code = "deduped", http.StatusOK
+	}
+	writeJSON(w, code, map[string]interface{}{
+		"id":     id,
+		"status": status,
 	})
 }
 
@@ -566,6 +764,9 @@ func (h *Handler) registerAIRoutes(r chi.Router) {
 	// AI event endpoints (MiBeeVision collaboration)
 	// POST /api/ai/events requires API Key auth (checked inside handler)
 	r.Post("/api/ai/events", h.handleCreateAIEvent)
+	// Browser-side ONNX feedback from the monitoring wall: session auth only;
+	// the handler forces source="browser" so it cannot impersonate Vision.
+	r.Post("/api/ai/events/browser", h.handleCreateBrowserAIEvent)
 	// Close a duration event (API key, like creation).
 	r.Post("/api/ai/events/{id}/end", h.handleEndAIEvent)
 	// GET endpoints are user-authenticated (behind the group's authMW)
