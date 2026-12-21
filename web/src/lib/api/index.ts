@@ -457,6 +457,10 @@ export {
   getP2pAssociation,
   confirmP2pAssociation,
   cancelP2pAssociation,
+  getP2pBinding,
+  getP2pBindingStatus,
+  refreshP2pBindingQr,
+  unbindP2pBinding,
 } from './p2p';
 
 export type {
@@ -470,6 +474,9 @@ export type {
   LicenseDocumentInfo,
   P2pAssociationEntry,
   P2pAssociationState,
+  P2pBindingEntry,
+  P2pBindingState,
+  P2pBindingUnbindResult,
 } from './p2p';
 
 export * from './diagnostics'

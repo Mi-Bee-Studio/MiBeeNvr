@@ -430,6 +430,11 @@ func (h *Handler) Routes() http.Handler {
 		r.Post("/api/p2p/association/enroll", h.handleEnrollP2PAssociation)
 		r.Post("/api/p2p/association/unbind", h.handleUnbindP2PAssociation)
 		r.Post("/api/p2p/association/cancel", h.handleCancelP2PAssociation)
+		// #178 QR binding management (admin role via RBAC on /api/p2p*).
+		r.Get("/api/p2p/binding", h.handleGetP2PBinding)
+		r.Get("/api/p2p/binding/status", h.handleGetP2PBindingStatus)
+		r.Post("/api/p2p/binding/qr", h.handleRefreshP2PBindingQR)
+		r.Post("/api/p2p/binding/unbind", h.handleUnbindP2PBinding)
 		r.Get("/api/update/check", h.handleUpdateCheck)
 		r.Post("/api/update/check", h.handleUpdateCheck)
 		r.Post("/api/update/apply", h.handleUpdateApply)

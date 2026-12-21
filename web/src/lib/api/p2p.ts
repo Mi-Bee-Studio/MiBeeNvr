@@ -212,3 +212,60 @@ export interface P2pLinkEvent {
 export async function getP2pViewer(signal?: AbortSignal): Promise<P2pViewerStatus> {
   return apiRequest<P2pViewerStatus>('/p2p/viewer', { signal });
 }
+
+// --- Device binding (multi-account, #178) ---
+// The NVR admin shows a signed QR code (mibee://bind?...); the App scans it
+// and binds to the logged-in NVR local account. Unbind happens here on the
+// NVR (platform device-token authenticated) and frees the local-account slot.
+
+export interface P2pBindingEntry {
+  nvr_local_account: string;
+  app_account_id: string;
+  authorized_by?: string;
+  created_at?: string;
+}
+
+export interface P2pBindingState {
+  product_id: string;
+  device_id: string;
+  nvr_account: string;
+  qr_payload: string;
+  qr_expires_at: string;
+  enrolled: boolean;
+  platform_ok: boolean;
+  platform_error?: string;
+  bindings: P2pBindingEntry[];
+  bound_count: number;
+  quota: number;
+  remaining: number;
+}
+
+export async function getP2pBinding(signal?: AbortSignal): Promise<P2pBindingState> {
+  return apiRequest<P2pBindingState>('/p2p/binding', { signal });
+}
+
+/** Poll bindings/quota without rotating the QR currently displayed. */
+export async function getP2pBindingStatus(signal?: AbortSignal): Promise<P2pBindingState> {
+  return apiRequest<P2pBindingState>('/p2p/binding/status', { signal });
+}
+
+export async function refreshP2pBindingQr(): Promise<P2pBindingState> {
+  return apiRequest<P2pBindingState>('/p2p/binding/qr', {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export interface P2pBindingUnbindResult {
+  unbound: boolean;
+  nvr_account: string;
+  remaining: number;
+  device_removed: boolean;
+}
+
+export async function unbindP2pBinding(nvrAccount: string): Promise<P2pBindingUnbindResult> {
+  return apiRequest<P2pBindingUnbindResult>('/p2p/binding/unbind', {
+    method: 'POST',
+    body: JSON.stringify({ nvr_account: nvrAccount }),
+  });
+}
