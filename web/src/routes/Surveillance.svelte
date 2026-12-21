@@ -4,7 +4,7 @@
   import type { Camera, ProtocolInfo, CameraProtocolsResponse } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
-  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus } from 'lucide-svelte';
+  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus, GripVertical } from 'lucide-svelte';
   import PtzControl from '$lib/components/PtzControl.svelte';
   import CameraPickerPanel from '$lib/components/surveillance/CameraPickerPanel.svelte';
   import CameraPlayer from '$lib/components/CameraPlayer.svelte';
@@ -1044,6 +1044,15 @@
             ondrop={(e: DragEvent) => handleDrop(index, e)}
             ondragend={handleDragEnd}
           >
+            {#if cameras.length > 1 && !expandedCameraId}
+              <!-- Drag affordance: the whole tile is draggable, but nothing said so. -->
+              <div
+                class="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded bg-black/40 p-0.5 text-white/80 opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden="true"
+              >
+                <GripVertical size={14} />
+              </div>
+            {/if}
             {#if mode === 'snapshot'}
               <!-- Snapshot thumbnail mode (HTTP_JPEG cameras) -->
               {#if snapshotLoading[camera.id] && !snapshotUrls[camera.id]}
@@ -1184,6 +1193,13 @@
 
   /* Drop target highlight during drag — outline, not fill, so it stays visible
      over any video content. */
+  .camera-grid-cell[draggable='true'] {
+    cursor: grab;
+  }
+  .camera-grid-cell[draggable='true']:active {
+    cursor: grabbing;
+  }
+
   .camera-grid-cell.cell-drop-target {
     outline: 2px dashed var(--color-primary, #8b5cf6);
     outline-offset: -4px;
@@ -1210,69 +1226,6 @@
       opacity: 1;
       transform: scale(1);
     }
-  }
-
-  /* Option chips (capacity / rotation) — in-page replacements for native
-     <select>, see the comment at the markup for why. */
-  .opt-chip {
-    padding: 2px 8px;
-    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
-    border-radius: var(--radius-md, 6px);
-    background: transparent;
-    font-size: 11px;
-    line-height: 1.4;
-    cursor: pointer;
-    transition: border-color var(--duration-fast, 120ms) ease;
-  }
-  .opt-chip:hover:not(:disabled) {
-    border-color: var(--color-primary, #8b5cf6);
-  }
-  .opt-chip:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-  .opt-chip-active {
-    border-color: var(--color-primary, #8b5cf6);
-    background: color-mix(in srgb, var(--color-primary, #8b5cf6) 14%, transparent);
-  }
-
-  /* Wall layout template chips: live mini previews. The mini grid uses the
-     same dense-flow + span math as the real wall, so the chip previews are
-     exact (holes included). */
-  .wall-tpl-chip {
-    padding: 4px;
-    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
-    border-radius: var(--radius-md, 6px);
-    background: transparent;
-    cursor: pointer;
-    line-height: 0;
-    transition: border-color var(--duration-fast, 120ms) ease;
-  }
-  .wall-tpl-chip:hover:not(:disabled) {
-    border-color: var(--color-primary, #8b5cf6);
-  }
-  .wall-tpl-chip:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-  .wall-tpl-chip-active {
-    border-color: var(--color-primary, #8b5cf6);
-    box-shadow: 0 0 0 1px var(--color-primary, #8b5cf6);
-  }
-  .wall-tpl-preview {
-    display: grid;
-    grid-auto-flow: dense;
-    grid-auto-rows: 6px;
-    gap: 1px;
-    width: 54px;
-  }
-  .wall-tpl-cell {
-    background: var(--color-text-muted, rgba(150, 150, 150, 0.55));
-    border-radius: 1px;
-    min-width: 0;
-  }
-  .wall-tpl-featured {
-    background: var(--color-primary, #8b5cf6);
   }
 
 </style>

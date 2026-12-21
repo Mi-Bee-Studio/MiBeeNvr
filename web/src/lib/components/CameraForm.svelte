@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from 'svelte';
     import { t } from '$lib/i18n';
   import { parseSubnetHints, profileOptionLabel } from '$lib/camera-form-helpers';
   import RecordingPolicyFields from '$lib/components/camera-form/RecordingPolicyFields.svelte';
@@ -55,6 +56,10 @@
     /** Existing tag labels (the legacy group field) for the tag input's
      * datalist suggestions — free-form, single tag per device. */
     groupSuggestions?: string[];
+    /** Protocol preselected by the add-device wizard (create mode only). */
+    initialProtocol?: string;
+    /** Drop the outer card + heading when embedded in a wizard step. */
+    embedded?: boolean;
   }
 
   let {
@@ -68,6 +73,8 @@
     oncancel,
     onbackfillneeded,
     groupSuggestions = [],
+    initialProtocol = 'rtsp',
+    embedded = false,
   }: Props = $props();
 
   // Unique suffix for this form instance's datalist id — the Cameras page can
@@ -77,7 +84,7 @@
 
   // Form state
   let formName = $state('');
-  let formProtocol = $state('rtsp');
+  let formProtocol = $state(untrack(() => initialProtocol));
   let formEncoding = $state('h264');
   let formUrl = $state('');
   let formUsername = $state('');
@@ -319,7 +326,7 @@ let validationErrors = $state<Record<string, string>>({});
 
   function resetFormFields() {
     formName = '';
-    formProtocol = 'rtsp';
+    formProtocol = initialProtocol;
     formEncoding = 'h264';
     formUrl = '';
     formUsername = '';
@@ -812,10 +819,12 @@ async function performCameraSave() {
     }
 }
 </script>
-<div class="card p-6 border th-border">
-  <h3 class="text-lg font-semibold th-text-primary mb-4">
-    {editingCamera ? t('cameras.editCamera') : t('cameras.addCamera')}
-  </h3>
+<div class={embedded ? '' : 'card p-6 border th-border'}>
+  {#if !embedded}
+    <h3 class="text-lg font-semibold th-text-primary mb-4">
+      {editingCamera ? t('cameras.editCamera') : t('cameras.addCamera')}
+    </h3>
+  {/if}
 
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
     <!-- Name -->
