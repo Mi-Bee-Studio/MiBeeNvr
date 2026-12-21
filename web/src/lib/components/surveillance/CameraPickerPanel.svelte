@@ -399,6 +399,54 @@
     <span class="text-[11px] th-text-muted">{t('dashboard.layoutSourceHint')}</span>
   </div>
 
+  {#if pendingCameraIds.length >= effectiveMax}
+    <p class="mb-2 text-[11px] text-amber-500">{t('dashboard.selectionFull', { max: effectiveMax })}</p>
+  {/if}
+
+  <!-- Grouped, filtered camera list -->
+  <div class="space-y-0.5 max-h-[50vh] overflow-y-auto mb-4">
+    {#each pickerSections as sec (sec.name)}
+      <div class="pt-1.5">
+        <div class="flex items-center gap-2 px-2 py-1 sticky top-0 bg-[var(--bg-elevated)] z-[1]">
+          <span class="text-[11px] font-semibold th-text-secondary tracking-wide">{sec.name || t('cameras.groupUngrouped')}</span>
+          <span class="text-[11px] th-text-muted">{sec.cameras.length}</span>
+          <div class="flex-1 border-t th-border opacity-50"></div>
+          <button
+            type="button"
+            class="inline-flex items-center gap-0.5 text-[11px] hover:underline disabled:opacity-40 disabled:no-underline"
+            style="color: var(--color-primary);"
+            disabled={pendingCameraIds.length >= effectiveMax}
+            onclick={() => addGroupToSelection(sec.name)}
+            title={pendingCameraIds.length >= effectiveMax
+              ? t('dashboard.selectionFull', { max: effectiveMax })
+              : t('dashboard.addGroupHint')}
+          >
+            <Plus size={11} />
+            {t('dashboard.addGroup')}
+          </button>
+        </div>
+        {#each sec.cameras as camera (camera.id)}
+          {@const online = isCameraOnline(camera)}
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--bg-tertiary)] cursor-pointer transition-colors">
+            <input
+              type="checkbox"
+              checked={pendingCameraIds.includes(camera.id)}
+              onchange={() => toggleCameraSelection(camera.id)}
+              disabled={!pendingCameraIds.includes(camera.id) && pendingCameraIds.length >= effectiveMax}
+              class="accent-[var(--color-primary)]"
+            />
+            <span class="w-1.5 h-1.5 rounded-full shrink-0 {online ? 'bg-emerald-500' : 'bg-gray-400'}"
+              title={online ? t('cameras.statusRecording') : t('cameras.statusStopped')}></span>
+            <span class="text-sm th-text-primary truncate">{camera.name || camera.id}</span>
+            <span class="text-xs th-text-muted ml-auto shrink-0">{camera.protocol}</span>
+          </label>
+        {/each}
+      </div>
+    {:else}
+      <p class="text-xs th-text-muted px-2 py-6 text-center">{t('dashboard.noMatch')}</p>
+    {/each}
+  </div>
+
   <!-- Saved wall combinations (max 3): one-click switch between named
        presets. Saving captures the pending selection + the current wall
        settings; loading hands the snapshot to the parent to apply. -->
@@ -452,54 +500,6 @@
     {/if}
   </div>
 
-  {#if pendingCameraIds.length >= effectiveMax}
-    <p class="mb-2 text-[11px] text-amber-500">{t('dashboard.selectionFull', { max: effectiveMax })}</p>
-  {/if}
-
-  <!-- Grouped, filtered camera list -->
-  <div class="space-y-0.5 max-h-[50vh] overflow-y-auto mb-4">
-    {#each pickerSections as sec (sec.name)}
-      <div class="pt-1.5">
-        <div class="flex items-center gap-2 px-2 py-1 sticky top-0 bg-[var(--bg-elevated)] z-[1]">
-          <span class="text-[11px] font-semibold th-text-secondary tracking-wide">{sec.name || t('cameras.groupUngrouped')}</span>
-          <span class="text-[11px] th-text-muted">{sec.cameras.length}</span>
-          <div class="flex-1 border-t th-border opacity-50"></div>
-          <button
-            type="button"
-            class="inline-flex items-center gap-0.5 text-[11px] hover:underline disabled:opacity-40 disabled:no-underline"
-            style="color: var(--color-primary);"
-            disabled={pendingCameraIds.length >= effectiveMax}
-            onclick={() => addGroupToSelection(sec.name)}
-            title={pendingCameraIds.length >= effectiveMax
-              ? t('dashboard.selectionFull', { max: effectiveMax })
-              : t('dashboard.addGroupHint')}
-          >
-            <Plus size={11} />
-            {t('dashboard.addGroup')}
-          </button>
-        </div>
-        {#each sec.cameras as camera (camera.id)}
-          {@const online = isCameraOnline(camera)}
-          <label class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--bg-tertiary)] cursor-pointer transition-colors">
-            <input
-              type="checkbox"
-              checked={pendingCameraIds.includes(camera.id)}
-              onchange={() => toggleCameraSelection(camera.id)}
-              disabled={!pendingCameraIds.includes(camera.id) && pendingCameraIds.length >= effectiveMax}
-              class="accent-[var(--color-primary)]"
-            />
-            <span class="w-1.5 h-1.5 rounded-full shrink-0 {online ? 'bg-emerald-500' : 'bg-gray-400'}"
-              title={online ? t('cameras.statusRecording') : t('cameras.statusStopped')}></span>
-            <span class="text-sm th-text-primary truncate">{camera.name || camera.id}</span>
-            <span class="text-xs th-text-muted ml-auto shrink-0">{camera.protocol}</span>
-          </label>
-        {/each}
-      </div>
-    {:else}
-      <p class="text-xs th-text-muted px-2 py-6 text-center">{t('dashboard.noMatch')}</p>
-    {/each}
-  </div>
-
   <div class="flex justify-end gap-2">
     <button
       class="btn btn-ghost text-sm px-3 py-1.5"
@@ -515,3 +515,67 @@
     </button>
   </div>
 </div>
+
+<style>
+  /* In-page replacements for native <select>: embedded webviews render the
+     native popup outside the page, where its click targets drift. These rules
+     must live in THIS component (Svelte scopes styles per component, so the
+     old copies in Surveillance.svelte never applied here). */
+  .opt-chip {
+    padding: 2px 8px;
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
+    border-radius: var(--radius-md, 6px);
+    background: transparent;
+    font-size: 11px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color var(--duration-fast, 120ms) ease;
+  }
+  .opt-chip:hover:not(:disabled) {
+    border-color: var(--color-primary, #8b5cf6);
+  }
+  .opt-chip:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .opt-chip-active {
+    border-color: var(--color-primary, #8b5cf6);
+    background: color-mix(in srgb, var(--color-primary, #8b5cf6) 14%, transparent);
+    font-weight: 600;
+  }
+  .wall-tpl-chip {
+    padding: 4px;
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
+    border-radius: var(--radius-md, 6px);
+    background: transparent;
+    cursor: pointer;
+    line-height: 0;
+    transition: border-color var(--duration-fast, 120ms) ease;
+  }
+  .wall-tpl-chip:hover:not(:disabled) {
+    border-color: var(--color-primary, #8b5cf6);
+  }
+  .wall-tpl-chip:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .wall-tpl-chip-active {
+    border-color: var(--color-primary, #8b5cf6);
+    box-shadow: 0 0 0 1px var(--color-primary, #8b5cf6);
+  }
+  .wall-tpl-preview {
+    display: grid;
+    grid-auto-flow: dense;
+    grid-auto-rows: 6px;
+    gap: 1px;
+    width: 54px;
+  }
+  .wall-tpl-cell {
+    background: var(--color-text-muted, rgba(150, 150, 150, 0.55));
+    border-radius: 1px;
+    min-width: 0;
+  }
+  .wall-tpl-featured {
+    background: var(--color-primary, #8b5cf6);
+  }
+</style>

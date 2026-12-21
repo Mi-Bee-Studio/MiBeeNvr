@@ -457,7 +457,7 @@
   "dashboard.healthSummary": "Статус камер",
   "dashboard.live": "Эфир",
   "dashboard.loadingWasmPlayer": "Загрузка плеера WebCodecs...",
-  "dashboard.budgetHint": "Уровни выше {budget} требуют сначала повысить бюджет предпросмотра HLS в «Настройки → Трансляция» (применяется после перезагрузки)",
+  "dashboard.budgetHint": "Для каналов больше {budget} увеличьте бюджет HLS-просмотра в Настройки → Потоковая передача (применяется сразу).",
   "dashboard.gridCapacity": "Число каналов",
   "dashboard.displaySection": "Отображение",
   "dashboard.capacityHint": "Одновременных просмотров: не больше бюджета устройства ({budget})",

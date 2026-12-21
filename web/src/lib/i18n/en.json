@@ -457,7 +457,7 @@
   "dashboard.audioDevices": "Audio Devices",
   "dashboard.live": "Live",
   "dashboard.loadingWasmPlayer": "Loading WebCodecs player...",
-  "dashboard.budgetHint": "Tiers above {budget} require raising the HLS preview budget in Settings → Streaming first (applies after restart)",
+  "dashboard.budgetHint": "Tiers above {budget} need a higher HLS preview budget in Settings → Streaming (applies immediately).",
   "dashboard.gridCapacity": "Preview count",
   "dashboard.displaySection": "Display",
   "dashboard.capacityHint": "Concurrent previews, capped by the device budget ({budget})",

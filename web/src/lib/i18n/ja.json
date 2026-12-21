@@ -457,7 +457,7 @@
   "dashboard.audioDevices": "音声デバイス",
   "dashboard.live": "ライブ",
   "dashboard.loadingWasmPlayer": "WebCodecs プレーヤーを読み込み中...",
-  "dashboard.budgetHint": "{budget} を超える表示数を使うには、先に 設定 → ストリーミング で HLS プレビューの上限を上げてください (再起動後に反映)",
+  "dashboard.budgetHint": "設定 → ストリーミング で HLS プレビュー予算を {budget} より大きくしてください（即時反映）。",
   "dashboard.gridCapacity": "表示数",
   "dashboard.displaySection": "表示設定",
   "dashboard.capacityHint": "同時プレビュー数（端末予算 {budget} まで）",
