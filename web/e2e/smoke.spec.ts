@@ -121,9 +121,9 @@ test.describe('SPA console smoke', () => {
       await settle(page, 400);
     }
 
-    // All panels mount simultaneously on first open — the first sweep is
+    // Panels mount lazily on first visit — the first sweep is
     // where a throwing $derived or broken fetch would show.
-    const sidebar = page.locator('nav .md\\:flex > button');
+    const sidebar = page.locator('nav a[data-settings-id]');
     const count = await sidebar.count();
     expect(count, 'settings sidebar categories must exist').toBeGreaterThan(5);
 
