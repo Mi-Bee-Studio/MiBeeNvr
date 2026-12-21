@@ -25,6 +25,10 @@
    onactivate?: (camera: Camera, credentials: { username: string; password: string }) => Promise<void>;
    /** Enable drag-to-regroup (device management page, v37). */
    groupDraggable?: boolean;
+   /** Batch-selection checkbox rendered in the header (device management page). */
+   selectable?: boolean;
+   selected?: boolean;
+   onselect?: (id: string) => void;
  }
 
   let {
@@ -44,6 +48,9 @@
    onrediscover,
    onactivate,
    groupDraggable = false,
+   selectable = false,
+   selected = false,
+   onselect,
  }: Props = $props();
 
   let menuOpen = $state(false);
@@ -215,8 +222,17 @@ let healthShowWarningIcon = $derived(
     e.dataTransfer.effectAllowed = 'move';
   } : undefined}
 >
-  <!-- Top: Name + Status -->
-  <div class="flex items-start justify-between gap-2 mb-3">
+  <!-- Top: selection + Name + Status -->
+  <div class="flex items-start gap-2 mb-3">
+    {#if selectable}
+      <input
+        type="checkbox"
+        class="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-primary)]"
+        checked={selected}
+        onchange={() => onselect?.(camera.id)}
+        aria-label={t('cameras.batch.selectOne')}
+      />
+    {/if}
     <div class="min-w-0 flex-1">
       {#if editingName}
         <input
@@ -240,7 +256,7 @@ let healthShowWarningIcon = $derived(
         </button>
       {/if}
     </div>
-    <div class="shrink-0 flex items-center gap-1.5">
+    <div class="shrink-0 flex flex-wrap justify-end items-center gap-1.5 max-w-[55%]">
       {#if health}
         <div class="relative group" title={health.last_event?.message || health.status}>
           <span class="inline-flex items-center gap-0.5">
@@ -417,7 +433,7 @@ let healthShowWarningIcon = $derived(
     </div>
 
     <!-- Action buttons (right) -->
-    <div class="flex items-center gap-1">
+    <div class="flex flex-wrap items-center justify-end gap-1">
 
         {#if camera.status === 'recording' || camera.status === 'error' || camera.status === 'reconnecting'}
           <button

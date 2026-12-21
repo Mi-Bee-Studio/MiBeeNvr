@@ -6,16 +6,17 @@
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
   import { cameraAddedNotice, type CameraAddedEvent } from '$lib/camera-added-event';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown, Search, X } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import { createPoll } from '$lib/poll';
-  import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
+  import AddDeviceFlow from '$lib/components/AddDeviceFlow.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
   import CameraListRow from '$lib/components/CameraListRow.svelte';
   import { countDeviceTypes, matchesDeviceTypeFilter, type DeviceTypeFilter } from '$lib/device-type-filter';
   import { getCamerasViewMode, setCamerasViewMode, type CamerasViewMode } from '$lib/cameras-view';
   import { loadCollapsedGroups, saveCollapsedGroups, toggleCollapsedGroup, collapseAllGroups, expandAllGroups, areAllGroupsCollapsed } from '$lib/group-collapse';
+  import { matchesCameraSearch } from '$lib/camera-search';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import ArchiveConfirmDialog from '$lib/components/ArchiveConfirmDialog.svelte';
   import OnboardingOverlay from '$lib/components/OnboardingOverlay.svelte';
@@ -69,11 +70,15 @@
   // neither pickups nor thermal channels, so a plain install keeps its
   // pre-audio look.
   let typeFilter = $state<DeviceTypeFilter>('all');
+  let searchQuery = $state('');
   const deviceCounts = $derived(countDeviceTypes(cameras));
   const audioCount = $derived(deviceCounts.audio);
   const thermalCount = $derived(deviceCounts.thermal);
   const cameraCount = $derived(deviceCounts.camera);
   const filteredCameras = $derived(cameras.filter((c) => matchesDeviceTypeFilter(c, typeFilter)));
+  const searchedCameras = $derived(
+    searchQuery.trim() ? filteredCameras.filter((c) => matchesCameraSearch(c, searchQuery)) : filteredCameras,
+  );
 
   // Card/list toggle (user request 2026-11-30): cards keep the rich status
   // tiles; the list renders dense rows for scanning a large fleet. Preference
@@ -159,12 +164,12 @@
   // drop target).
   const groupedSections = $derived.by(() => {
     const map = new Map<string, Camera[]>();
-    for (const c of filteredCameras) {
+    for (const c of searchedCameras) {
       const g = (c.group || '').trim();
       if (!map.has(g)) map.set(g, []);
       map.get(g)!.push(c);
     }
-    const filtering = typeFilter !== 'all';
+    const filtering = typeFilter !== 'all' || searchQuery.trim() !== '';
     const sections: { name: string; cameras: Camera[] }[] = [];
     for (const name of knownGroups) {
       const members = map.get(name) ?? [];
@@ -348,10 +353,9 @@
     await loadGroups();
   }
 
-  // Discovery panel
-  let discoveryPanel: ReturnType<typeof DiscoveryPanel> | null = $state(null);
-  let activeDiscoveryProtocol = $state<string | null>(null);
-  let showDiscoveryMenu = $state(false);
+  // Add-device flow (#1348-adjacent P1): the header menu opens the guided flow.
+  let showAddMenu = $state(false);
+  let addFlowInitialMode = $state<'mode' | 'scan' | 'manual'>('mode');
 
   let discoverableProtocols = $derived(protocols.filter(p => p.capabilities.discovery));
 
@@ -467,8 +471,9 @@
     }
   }
 
-  function openAddForm() {
+  function openAddForm(mode: 'mode' | 'scan' | 'manual' = 'mode') {
     editingCamera = null;
+    addFlowInitialMode = mode;
     showForm = true;
   }
 
@@ -697,68 +702,124 @@
 <div class="min-h-screen th-bg-primary pt-[68px]">
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
-      <h2 class="text-2xl font-bold th-text-primary">{t('cameras.title')}</h2>
-      <div class="flex gap-3">
-        <!-- Card/list view toggle (2026-11-30) -->
-        <div class="type-seg" role="group" aria-label={t('cameras.viewAria')}>
-          <button type="button" class="type-seg-btn {viewMode === 'card' ? 'type-seg-btn--active' : ''}"
-            aria-pressed={viewMode === 'card'} title={t('cameras.viewCard')} aria-label={t('cameras.viewCard')}
-            onclick={() => changeViewMode('card')}>
-            <LayoutGrid size={16} />
-          </button>
-          <button type="button" class="type-seg-btn {viewMode === 'list' ? 'type-seg-btn--active' : ''}"
-            aria-pressed={viewMode === 'list'} title={t('cameras.viewList')} aria-label={t('cameras.viewList')}
-            onclick={() => changeViewMode('list')}>
-            <List size={16} />
-          </button>
+    <div class="flex flex-col gap-4 mb-6">
+      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div>
+          <h2 class="text-2xl font-bold th-text-primary">{t('cameras.title')}</h2>
+          <p class="mt-1 text-sm th-text-secondary">
+            {t('cameras.headerStats', { active: cameras.length, archived: archiveCount })}
+          </p>
         </div>
-        {#if hasGroups}
-          <!-- Single toggle: collapse all ↔ expand all (user request 2026-11-30) -->
-          <button type="button" class="btn btn-ghost p-2"
-            title={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
-            aria-label={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
-            aria-pressed={allGroupsCollapsed}
-            onclick={toggleAllSections}>
-            {#if allGroupsCollapsed}
-              <ChevronsUp size={16} />
-            {:else}
-              <ChevronsDown size={16} />
-            {/if}
-          </button>
-        {/if}
-        {#if discoverableProtocols.length > 0}
-          <div class="relative">
-            <button onclick={() => {
-              if (discoverableProtocols.length === 1) {
-                activeDiscoveryProtocol = discoverableProtocols[0].id;
-              } else {
-                showDiscoveryMenu = !showDiscoveryMenu;
-              }
-            }} class="btn btn-ghost">
-              {t('discovery.scanDevices')}
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Card/list view toggle (2026-11-30) -->
+          <div class="type-seg" role="group" aria-label={t('cameras.viewAria')}>
+            <button type="button" class="type-seg-btn {viewMode === 'card' ? 'type-seg-btn--active' : ''}"
+              aria-pressed={viewMode === 'card'} title={t('cameras.viewCard')} aria-label={t('cameras.viewCard')}
+              onclick={() => changeViewMode('card')}>
+              <LayoutGrid size={16} />
             </button>
-            {#if showDiscoveryMenu && discoverableProtocols.length > 1}
-              <div class="absolute right-0 top-full mt-1 card border th-border rounded-md shadow-lg z-10 py-1 min-w-[140px]">
-                {#each discoverableProtocols as proto}
+            <button type="button" class="type-seg-btn {viewMode === 'list' ? 'type-seg-btn--active' : ''}"
+              aria-pressed={viewMode === 'list'} title={t('cameras.viewList')} aria-label={t('cameras.viewList')}
+              onclick={() => changeViewMode('list')}>
+              <List size={16} />
+            </button>
+          </div>
+          {#if hasGroups}
+            <!-- Single toggle: collapse all / expand all (user request 2026-11-30) -->
+            <button type="button" class="btn btn-ghost p-2"
+              title={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
+              aria-label={allGroupsCollapsed ? t('cameras.expandAllGroups') : t('cameras.collapseAllGroups')}
+              aria-pressed={allGroupsCollapsed}
+              onclick={toggleAllSections}>
+              {#if allGroupsCollapsed}
+                <ChevronsUp size={16} />
+              {:else}
+                <ChevronsDown size={16} />
+              {/if}
+            </button>
+          {/if}
+          <!-- One primary action: discovery, manual add and group creation live here -->
+          <div class="relative">
+            <button
+              type="button"
+              class="btn btn-primary"
+              aria-haspopup="menu"
+              aria-expanded={showAddMenu}
+              onclick={() => (showAddMenu = !showAddMenu)}
+            >
+              <Plus size={16} />
+              {t('cameras.addCamera')}
+              <ChevronDown size={14} />
+            </button>
+            {#if showAddMenu}
+              <div class="fixed inset-0 z-10" onclick={() => (showAddMenu = false)} aria-hidden="true"></div>
+              <div class="absolute right-0 top-full mt-1 z-20 card border th-border rounded-lg shadow-lg py-1 min-w-[210px]" role="menu">
+                {#if discoverableProtocols.length > 0}
                   <button
-                    class="w-full text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
-                    onclick={() => { activeDiscoveryProtocol = proto.id; showDiscoveryMenu = false; }}
+                    type="button"
+                    role="menuitem"
+                    class="w-full flex items-center gap-2 text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
+                    onclick={() => {
+                      showAddMenu = false;
+                      openAddForm('scan');
+                    }}
                   >
-                    {proto.label}
+                    <Search size={15} />
+                    {t('discovery.scanDevices')}
                   </button>
-                {/each}
+                {/if}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="w-full flex items-center gap-2 text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
+                  onclick={() => {
+                    showAddMenu = false;
+                    openAddForm('manual');
+                  }}
+                >
+                  <Plus size={15} />
+                  {t('cameras.addManually')}
+                </button>
+                <div class="my-1 border-t th-border"></div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="w-full flex items-center gap-2 text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
+                  onclick={() => {
+                    showAddMenu = false;
+                    showNewGroup = true;
+                  }}
+                >
+                  <Folder size={15} />
+                  {t('cameras.createGroup')}
+                </button>
               </div>
             {/if}
           </div>
-        {/if}
-        <button onclick={() => { showNewGroup = true; }} class="btn btn-ghost">
-          {t('cameras.createGroup')}
-        </button>
-        <button onclick={openAddForm} class="btn btn-primary">
-          + {t('cameras.addCamera')}
-        </button>
+        </div>
       </div>
+      {#if activeTab === 'active'}
+      <div class="relative w-full sm:max-w-md">
+        <Search size={16} class="absolute left-3 top-1/2 -translate-y-1/2 th-text-muted pointer-events-none" />
+        <input
+          type="text"
+          class="input pl-9 pr-9"
+          placeholder={t('cameras.searchPlaceholder')}
+          aria-label={t('cameras.searchPlaceholder')}
+          bind:value={searchQuery}
+        />
+        {#if searchQuery}
+          <button
+            type="button"
+            class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded th-text-muted hover:th-text-primary"
+            aria-label={t('cameras.searchClear')}
+            onclick={() => (searchQuery = '')}
+          >
+            <X size={14} />
+          </button>
+        {/if}
+      </div>
+      {/if}
     </div>
 
     <!-- Tab Bar -->
@@ -824,29 +885,20 @@
     {:else}
       <!-- Active Tab -->
       {#if activeTab === 'active'}
-        <!-- Discovery Panel -->
-        {#if activeDiscoveryProtocol}
-          <DiscoveryPanel
-            bind:this={discoveryPanel}
-            protocol={activeDiscoveryProtocol}
-            {cameras}
-            oncameraadded={loadCameras}
-          />
-        {/if}
 
-        <!-- Add Form (only for new camera) -->
+        <!-- Guided add flow (only for a new camera; edit stays inline) -->
         {#if showForm && !editingCamera}
-          <CameraForm
-            editingCamera={null}
+          <AddDeviceFlow
             {protocols}
             {protocolsMap}
+            {cameras}
             {xiaomiDeviceList}
-            globalTranscodingEnabled={globalTranscodingEnabled}
-            h265Available={h265Available}
+            {globalTranscodingEnabled}
+            {h265Available}
             groupSuggestions={knownGroups}
-            onsave={handleFormSave}
-            oncancel={handleFormCancel}
-            onbackfillneeded={handleBackfillNeeded}
+            initialMode={addFlowInitialMode}
+            onclose={handleFormCancel}
+            onsaved={loadCameras}
           />
         {/if}
 
@@ -872,7 +924,7 @@
             </div>
             <h3 class="text-lg font-medium th-text-primary mb-2">{t('cameras.noCameras')}</h3>
             <p class="text-sm th-text-muted mb-4">{t('cameras.noCamerasHint')}</p>
-            <button onclick={openAddForm} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
+            <button onclick={() => openAddForm()} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
           </div>
         {:else}
           <!-- Device type filter (v46, thermal added 2026-11-30): groups organize
@@ -910,6 +962,13 @@
           {#if filteredCameras.length === 0}
             <div class="card border th-border p-8 text-center mt-4 text-sm th-text-muted">
               {t('cameras.filter.empty')}
+            </div>
+          {:else if searchedCameras.length === 0}
+            <div class="card border th-border p-8 text-center mt-4 text-sm th-text-muted">
+              <p>{t('cameras.searchEmpty')}</p>
+              <button type="button" class="btn btn-ghost btn-sm mt-3" onclick={() => (searchQuery = '')}>
+                {t('cameras.searchClear')}
+              </button>
             </div>
           {:else}
             <!-- Grouped device grid (v37/v46): named group sections with
@@ -1032,19 +1091,14 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
                         <div class="relative">
-                          <label class="absolute top-2 left-2 z-20 cursor-pointer rounded bg-black/30 p-1">
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.has(camera.id)}
-                              onchange={() => toggleSelected(camera.id)}
-                              aria-label={t('cameras.batch.selectOne')}
-                            />
-                          </label>
                         <CameraCard
                           {camera}
                           {protocolsMap}
                           health={healthData[camera.id]}
                           groupDraggable={true}
+                          selectable={true}
+                          selected={selectedIds.has(camera.id)}
+                          onselect={toggleSelected}
                           onedit={openEditForm}
                           ondelete={openArchiveConfirm}
                           onstart={handleStartCamera}
