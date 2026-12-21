@@ -103,6 +103,9 @@ func (d *Demuxer) NextChunk() (*Chunk, error) {
 		// If we encounter a non-data chunk, we've likely hit the end.
 		switch ckID {
 		case fccLIST:
+			if ckSize < 4 {
+				return nil, fmt.Errorf("avi: LIST chunk too small: %d bytes", ckSize)
+			}
 			// Could be a 'rec ' list. Read list type and skip.
 			var listType [4]byte
 			if _, err := io.ReadFull(d.r, listType[:]); err != nil {
@@ -111,6 +114,9 @@ func (d *Demuxer) NextChunk() (*Chunk, error) {
 			// If it's 'rec ', skip the entire list recursively.
 			// Subtract 4 from ckSize since we already read listType.
 			remaining := int64(ckSize) - 4
+			if ckSize%2 == 1 {
+				remaining++
+			}
 			if _, err := d.r.Seek(remaining, io.SeekCurrent); err != nil {
 				return nil, fmt.Errorf("avi: seek past rec list: %w", err)
 			}
@@ -214,8 +220,14 @@ func (d *Demuxer) VideoFrameIndex() ([]VideoFrameEntry, error) {
 			break
 		}
 		if ckID == fccLIST {
+			if ckSize < 4 {
+				return nil, fmt.Errorf("avi: index LIST chunk too small: %d bytes", ckSize)
+			}
 			// 'rec ' list: skip type + payload.
-			skip := int64(ckSize) - 4 + 4
+			skip := int64(ckSize)
+			if skip%2 == 1 {
+				skip++
+			}
 			if _, err := d.r.Seek(skip, io.SeekCurrent); err != nil {
 				return nil, fmt.Errorf("avi: index skip list: %w", err)
 			}
@@ -283,6 +295,9 @@ func (d *Demuxer) parseHdrl() error {
 
 		switch ckID {
 		case fccLIST:
+			if ckSize < 4 {
+				return fmt.Errorf("avi: LIST chunk too small: %d bytes", ckSize)
+			}
 			var listType [4]byte
 			if _, err := io.ReadFull(d.r, listType[:]); err != nil {
 				return fmt.Errorf("avi: read list type: %w", err)
@@ -382,6 +397,9 @@ func (d *Demuxer) parseHdrlChildren(size uint32) error {
 			}
 
 		case fccLIST:
+			if ckSize < 4 {
+				return fmt.Errorf("avi: hdrl LIST chunk too small: %d bytes", ckSize)
+			}
 			var listType [4]byte
 			if _, err := io.ReadFull(d.r, listType[:]); err != nil {
 				return fmt.Errorf("avi: read hdrl list type: %w", err)
@@ -521,6 +539,9 @@ func (d *Demuxer) enterMovi() error {
 
 		switch ckID {
 		case fccLIST:
+			if ckSize < 4 {
+				return fmt.Errorf("avi: LIST chunk too small in enterMovi: %d bytes", ckSize)
+			}
 			var listType [4]byte
 			if _, err := io.ReadFull(d.r, listType[:]); err != nil {
 				return fmt.Errorf("avi: read list type in enterMovi: %w", err)
