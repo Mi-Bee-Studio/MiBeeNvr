@@ -51,11 +51,16 @@ func Cut(ctx context.Context, src, outPath string, start, end time.Duration) (Re
 			total += time.Duration(float64(s.Duration) / float64(info.Timescale) * float64(time.Second))
 		}
 	}
-	if end > total+time.Second {
-		return Result{}, fmt.Errorf("clip: end %s exceeds recording duration %s", end, total)
-	}
+	// The media is the authority: a requested end past the last sample is
+	// clamped, not rejected. The catalogued duration can be longer than the
+	// file actually is (rolling merge consumes source segments), so the old
+	// hard reject turned "clip the last minute" into an error whenever the
+	// media had shrunk underneath the row. The result reports the real span.
 	if end > total {
 		end = total
+	}
+	if start >= end {
+		return Result{}, fmt.Errorf("clip: empty range after clamping: start %s beyond media duration %s", start, total)
 	}
 
 	// Expand the head to the nearest IDR at or before start.
@@ -223,11 +228,14 @@ func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart b
 		return nil, 0, 0, errors.New("source has no video samples")
 	}
 	total := fileDuration(info)
-	if end > total+time.Second {
-		return nil, 0, 0, fmt.Errorf("end %s exceeds recording duration %s", end, total)
-	}
+	// Same clamp-as-authority rule as Cut: an end past the last sample clips
+	// to the media end instead of erroring (rolling merge can leave the file
+	// shorter than the catalogued duration).
 	if end > total {
 		end = total
+	}
+	if start >= end {
+		return nil, 0, 0, fmt.Errorf("empty range: start %s beyond media duration %s", start, total)
 	}
 	idx := 0
 	var actualStart, cursor time.Duration

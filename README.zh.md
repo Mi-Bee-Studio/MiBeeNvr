@@ -1,7 +1,7 @@
-# MiBee NVR
+# 蜂录（MiBee NVR）
 
 <p align="center">
-  <img src="docs/brand/logo-package.svg" width="140" alt="MiBee NVR logo" />
+  <img src="docs/brand/logo-package.svg" width="140" alt="蜂录 logo" />
 </p>
 
 [![GitHub Release](https://img.shields.io/github/v/release/Mi-Bee-Studio/MiBeeNvr?style=flat&label=Release)](https://github.com/Mi-Bee-Studio/MiBeeNvr/releases)
@@ -92,7 +92,7 @@ cd MiBeeNvr && make build
 
 每台相机可获得：**摄像头实体**（H.264/H.265 走内置 RTSP 输出；MJPEG/JPEG 走直通）、**connectivity** 与 **recording** 两个二进制传感器、一个 **recording** 开关。MQTT 触发、低延迟卡片等见[集成指南](docs/zh/home-assistant.md)。
 
-## 为什么选 MiBee NVR？
+## 为什么选蜂录？
 
 - **单二进制**：零依赖、内嵌 Svelte 5 SPA、`CGO_ENABLED=0`
 - **低功耗 ARM 就绪**：1GB 内存可跑，512MB 内存预算（以树莓派 3B 为最低基线验证）
@@ -184,7 +184,7 @@ cd MiBeeNvr && make build
 
 [AGPL-3.0-only](LICENSE) © Mi&Bee Studio，附 [`pkg/` 链接例外](LICENSE.pkg-linking-exception)：
 
-- **使用 MiBee NVR**（运行、录像、看流）：无任何义务——自由使用，包括商用。
+- **使用蜂录**（运行、录像、看流）：无任何义务——自由使用，包括商用。
 - **修改并分发**：修改版须以 AGPL-3.0 发布。
 - **基于 `pkg/` 构建自己的程序**：链接例外允许，你的程序许可自选。
 - **通过 HTTP/WebSocket API 与运行中的 NVR 交互的独立程序**：从不受该许可证影响。

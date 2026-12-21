@@ -1,6 +1,6 @@
 # HTTPS 部署指南
 
-> 目标：让浏览器以**安全上下文（Secure Context）**打开 MiBee NVR。这一页覆盖「内置 TLS」与「反向代理」两种形态、证书从哪里来、各客户端怎么信任，以及只有 HTTPS 才能解锁的能力。
+> 目标：让浏览器以**安全上下文（Secure Context）**打开蜂录。这一页覆盖「内置 TLS」与「反向代理」两种形态、证书从哪里来、各客户端怎么信任，以及只有 HTTPS 才能解锁的能力。
 
 ## 1. 为什么值得配 HTTPS
 
@@ -80,7 +80,7 @@ journalctl -u mibee-nvr -n 20 | grep -i https   # 应出现 "MiBee NVR HTTPS lis
 | Windows | 双击 `nvr.crt` → 安装证书 → **本地计算机** → 「受信任的根证书颁发机构」；或管理员执行 `certutil -addstore -f ROOT nvr.crt` |
 | macOS | 钥匙串访问 → 系统 → 导入 `nvr.crt` → 双击 → 信任 → 「始终信任」 |
 | Linux（系统库） | `sudo cp nvr.crt /usr/local/share/ca-certificates/mibee-nvr.crt && sudo update-ca-certificates` |
-| Linux（Chrome / Chromium） | 走 NSS 库：`certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "MiBee NVR" -i nvr.crt` |
+| Linux（Chrome / Chromium） | 走 NSS 库：`certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "蜂录" -i nvr.crt` |
 | Android | 设置 → 安全 → 加密与凭据 → 安装证书 → **CA 证书**（属于用户证书；部分 App 只信系统证书） |
 | iOS / iPadOS | 传 `.crt` 到设备 → 设置 → 通用 → VPN 与设备管理 → 安装描述文件 → **再**到 设置 → 通用 → 关于本机 → 证书信任设置 → 打开「完全信任」 |
 | 智能电视 / 机顶盒 | 通常无法导入 → 改用形态 C（正式证书） |

@@ -1,6 +1,6 @@
 # 自动升级（Docker）
 
-> 如何保持 MiBee NVR 的 Docker 镜像为最新。应用内置的版本检测（**感知**层，[设置 → 关于](../zh/configuration.md)）告诉你有新版本；本指南覆盖**执行**层——真正替换镜像。可选择手动（录像关键场景推荐）或用 Watchtower 可选自动升级。
+> 如何保持蜂录的 Docker 镜像为最新。应用内置的版本检测（**感知**层，[设置 → 关于](../zh/configuration.md)）告诉你有新版本；本指南覆盖**执行**层——真正替换镜像。可选择手动（录像关键场景推荐）或用 Watchtower 可选自动升级。
 
 ## 两层设计，刻意分离
 
@@ -54,7 +54,7 @@ docker compose --profile auto-update up -d
 
 ### 这样配置为什么安全
 
-- **只管 MiBee NVR。** `WATCHTOWER_LABEL_ENABLE=true` + NVR 服务上的 `com.centurylinklabs.watchtower.enable=true` label，意味着 Watchtower 忽略宿主上的其它容器。
+- **只管蜂录。** `WATCHTOWER_LABEL_ENABLE=true` + NVR 服务上的 `com.centurylinklabs.watchtower.enable=true` label，意味着 Watchtower 忽略宿主上的其它容器。
 - **保留旧镜像。** `WATCHTOWER_CLEANUP=false` 把上一个镜像留在磁盘上以便回滚。想要回滚能力就别开 cleanup。
 - **避开高峰。** `WATCHTOWER_SCHEDULE=0 0 4 * * *`（6 字段 cron）在 04:00 执行，避开活跃录像时段。
 - **数据绝不动。** 只替换镜像；`./data` 持久保留。

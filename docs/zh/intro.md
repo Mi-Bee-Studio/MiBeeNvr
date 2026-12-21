@@ -2,7 +2,7 @@
 
 > 适用于 MiBeeNvr v0.16.0
 
-MiBee NVR 是一个用 Go 语言编写的轻量级、自托管网络视频录像机（NVR）。它将 IP 摄像头的视频流录制为 MP4 片段并保存到磁盘，提供现代化 Web 界面用于查看录像、管理摄像头和访问录制内容。
+蜂录是一个用 Go 语言编写的轻量级、自托管网络视频录像机（NVR）。它将 IP 摄像头的视频流录制为 MP4 片段并保存到磁盘，提供现代化 Web 界面用于查看录像、管理摄像头和访问录制内容。
 
 ![监控大屏](images/surveillance.webp)
 
@@ -58,9 +58,9 @@ flowchart LR
 
 > **品牌兼容性**：参阅[摄像头品牌兼容指南](https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/docs/zh/camera-guide.md)获取海康、大华、宇视、Axis、Reolink 等 20+ 品牌的详细配置。
 
-## 为什么选择 MiBee NVR
+## 为什么选择蜂录
 
-| 对比项 | MiBee NVR | 商业 NVR |
+| 对比项 | 蜂录 | 商业 NVR |
 |--------|-----------|----------|
 | 部署方式 | 单二进制 / Docker / NAS 一键包 | 专用硬件或封闭软件 |
 | 协议支持 | 9 种（含 GB/T 28181） | 通常 2-3 种 |

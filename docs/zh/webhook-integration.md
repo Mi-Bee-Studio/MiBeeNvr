@@ -1,6 +1,6 @@
 # Webhook 触发集成
 
-MiBee NVR 提供一个 HMAC 签名的 HTTP 触发端点，是 [MQTT 触发](mqtt-integration.md)的对等物：传感器、自动化平台、IoT 网关等外部系统不需要 MQTT 代理，直接 POST 一个签名请求即可启动 / 停止录像或抓拍。
+蜂录提供一个 HMAC 签名的 HTTP 触发端点，是 [MQTT 触发](mqtt-integration.md)的对等物：传感器、自动化平台、IoT 网关等外部系统不需要 MQTT 代理，直接 POST 一个签名请求即可启动 / 停止录像或抓拍。
 
 ## 概述
 

@@ -2,7 +2,7 @@
 
 > 适用于 MiBeeNvr v0.16.0
 
-MiBee NVR 支持通过 libcamera 直接连接树莓派 CSI 摄像头，也支持网络 RTSP / ONVIF 摄像头。
+蜂录支持通过 libcamera 直接连接树莓派 CSI 摄像头，也支持网络 RTSP / ONVIF 摄像头。
 
 ## 支持的摄像头
 
@@ -17,7 +17,7 @@ MiBee NVR 支持通过 libcamera 直接连接树莓派 CSI 摄像头，也支持
 
 ### 配置 libcamera
 
-MiBee NVR 使用 libcamera 系统库连接 CSI 摄像头。
+蜂录使用 libcamera 系统库连接 CSI 摄像头。
 
 ```yaml
 cameras:

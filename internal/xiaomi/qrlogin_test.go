@@ -10,6 +10,7 @@ package xiaomi
 import (
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +51,12 @@ func newQRStub(t *testing.T, script ...string) *qrStub {
 		gone:     make(chan struct{}, 8),
 	}
 	mux := http.NewServeMux()
+	// QR image route: QRLoginImage fetches this for a live session. Served as
+	// a real PNG so the proxy path is exercised end to end against the stub.
+	mux.HandleFunc("/qr.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A})
+	})
 	mux.HandleFunc("/longPolling/loginUrl", func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("User-Agent"); !strings.HasPrefix(got, "APP/com.xiaomi.mihome") {
 			t.Errorf("loginUrl UA = %q, want Mi Home passport UA", got)
@@ -94,7 +101,7 @@ func newQRStub(t *testing.T, script ...string) *qrStub {
 		stubJSON(w, step)
 	})
 	mux.HandleFunc("/sts", func(w http.ResponseWriter, r *http.Request) {
-		sign := sha1.Sum([]byte("nonce=abc&" + stubSsecurity))
+		sign := sha1.Sum([]byte("nonce=1234567890&" + stubSsecurity))
 		want := base64.StdEncoding.EncodeToString(sign[:])
 		if got := r.URL.Query().Get("clientSign"); got != want {
 			t.Errorf("clientSign = %q, want %q", got, want)
@@ -146,7 +153,7 @@ func sessionOf(t *testing.T, id string) *qrSession {
 	return s
 }
 
-const confirmedBody = `{"code":0,"passToken":"ptoken","userId":12345,"nonce":"abc","ssecurity":"` + stubSsecurity + `","location":"%s/sts?uid=12345"}`
+const confirmedBody = `{"code":0,"passToken":"ptoken","userId":12345,"nonce":1234567890,"ssecurity":"` + stubSsecurity + `","location":"%s/sts?uid=12345"}`
 
 func TestQRLoginStartShowsQRAndParksOneHold(t *testing.T) {
 	q := newQRStub(t)
@@ -367,4 +374,30 @@ func (q *qrStub) push(step string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.script = append(q.script, step)
+}
+
+// QRLoginImage streams the session's QR image from the stub: a live session
+// gets the PNG bytes, an unknown id reports ErrQRSessionUnknown. This is the
+// fetch half of the /api/xiaomi/qr/image proxy (the SPA CSP pins img-src to
+// same-origin, so the image URL can never be handed to the browser).
+func TestQRLoginImageFetchesLiveSessionQR(t *testing.T) {
+	q := newQRStub(t, "")
+	q.use(t)
+	start, err := StartQRLogin("cn")
+	if err != nil {
+		t.Fatalf("StartQRLogin: %v", err)
+	}
+	defer DropQRLogin(start.SessionID)
+
+	img, err := QRLoginImage(start.SessionID)
+	if err != nil {
+		t.Fatalf("QRLoginImage: %v", err)
+	}
+	if len(img) == 0 {
+		t.Fatal("QRLoginImage returned empty image")
+	}
+
+	if _, err := QRLoginImage("nosuchsession"); !errors.Is(err, ErrQRSessionUnknown) {
+		t.Fatalf("unknown session err = %v, want ErrQRSessionUnknown", err)
+	}
 }

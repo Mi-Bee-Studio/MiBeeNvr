@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/xiaomi"
 )
 
 // --- Xiaomi cloud endpoints ---
@@ -339,13 +341,56 @@ func (s *server) handleXiaomiQRPoll(w http.ResponseWriter, r *http.Request) {
 	if poll.Status == QRStatusSuccess && poll.Result != nil {
 		s.saveXiaomiToken(poll.Result)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
+			// Success reads as the SAME vocabulary the other statuses use —
+			// the SPA's poll loop matches literally on "success" (the API
+			// type documents 'waiting'/'scanned'/'expired'/'success'), and an
+			// off-vocabulary value made it miss the login, keep polling the
+			// now-deleted session, and flip the UI to "expired" right after a
+			// fully successful scan.
+			"status":  QRStatusSuccess,
 			"user_id": poll.Result.UserID,
 		})
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"status": poll.Status})
+}
+
+// handleXiaomiQRImage streams the QR login image for a live session. The QR
+// URL points at account.xiaomi.com, which the SPA's CSP (img-src 'self')
+// blocks in the browser — the bytes must flow same-origin. The URL is
+// resolved server-side from the session, so the query carries only the
+// random session id (no redirect/SSRf surface). <img> tags cannot set the
+// Authorization header, so this endpoint honors the same ?token= query the
+// auth middleware already accepts for WS/stream URLs.
+func (s *server) handleXiaomiQRImage(w http.ResponseWriter, r *http.Request) {
+	if s.deps.CloudProxy == nil {
+		WriteError(w, http.StatusServiceUnavailable, "xiaomi cloud not available")
+		return
+	}
+
+	sessionID := r.URL.Query().Get("session_id")
+	if sessionID == "" {
+		WriteError(w, http.StatusBadRequest, "session_id parameter required")
+		return
+	}
+
+	png, err := s.deps.CloudProxy.QRLoginImage(r.Context(), sessionID)
+	if err != nil {
+		if errors.Is(err, xiaomi.ErrQRSessionUnknown) {
+			// Unknown/expired session: 404, not 401/502 — the NVR session is
+			// fine and the poll loop reports expiry through its own status.
+			WriteError(w, http.StatusNotFound, "qr login session not found or expired")
+			return
+		}
+		WriteError(w, http.StatusBadGateway, fmt.Sprintf("qr image fetch failed: %v", err))
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(png)
 }
 
 // saveXiaomiToken persists auth result to config file.

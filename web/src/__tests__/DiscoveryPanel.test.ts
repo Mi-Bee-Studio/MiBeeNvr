@@ -250,9 +250,12 @@ describe('DiscoveryPanel Xiaomi QR login', () => {
     mockXiaomiQRPoll.mockResolvedValueOnce({ status: 'scanned' });
     const screen = render(DiscoveryPanel, { props: qrProps });
     await openQR(screen);
-    expect((screen.container.querySelector('[data-qr-state] img') as HTMLImageElement).src).toBe(
-      'https://account.example/qr.png',
-    );
+    // The <img> loads the QR through the same-origin proxy (/api/xiaomi/qr/image),
+    // never the raw account.xiaomi.com URL — the CSP pins img-src to 'self', so
+    // the external URL rendered as a permanently broken image in the browser.
+    const qrSrc = (screen.container.querySelector('[data-qr-state] img') as HTMLImageElement).src;
+    expect(qrSrc).toContain('/api/xiaomi/qr/image?session_id=sess-1');
+    expect(qrSrc).not.toContain('account.example');
 
     await waitFor(() => expect(screen.container.querySelector('[data-qr-state="scanned"]')).toBeTruthy());
     expect(screen.getByText('xiaomi.qrScanned')).toBeTruthy();

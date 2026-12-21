@@ -7,6 +7,7 @@ package camerasapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/xiaomi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,6 +26,9 @@ type stubQRProxy struct {
 	pollErr     error
 	startCalls  int
 	pollCalls   int
+	image       []byte
+	imageErr    error
+	imageCalls  int
 }
 
 func (p *stubQRProxy) SetCloudConfig(context.Context, string, string, string) error { return nil }
@@ -58,6 +63,14 @@ func (p *stubQRProxy) PollQRLogin(context.Context, string) (*QRLoginPoll, error)
 	return p.poll, nil
 }
 
+func (p *stubQRProxy) QRLoginImage(context.Context, string) ([]byte, error) {
+	p.imageCalls++
+	if p.imageErr != nil {
+		return nil, p.imageErr
+	}
+	return p.image, nil
+}
+
 func qrTestServer(t *testing.T, proxy CloudAuthProxy) *httptest.Server {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
@@ -70,6 +83,8 @@ func qrTestServer(t *testing.T, proxy CloudAuthProxy) *httptest.Server {
 			s.handleXiaomiQRStart(w, r)
 		case strings.HasSuffix(r.URL.Path, "/qr/poll"):
 			s.handleXiaomiQRPoll(w, r)
+		case strings.HasSuffix(r.URL.Path, "/qr/image"):
+			s.handleXiaomiQRImage(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -154,7 +169,10 @@ func TestXiaomiQRPollHandler(t *testing.T) {
 	require.Equal(t, http.StatusOK, res3.StatusCode)
 	var ok map[string]string
 	require.NoError(t, json.NewDecoder(res3.Body).Decode(&ok))
-	require.Equal(t, "ok", ok["status"])
+	// Success uses the same status vocabulary as waiting/scanned/expired —
+	// the SPA poll loop matches literally on "success"; any other spelling
+	// made it miss the login and show "expired" after a successful scan.
+	require.Equal(t, QRStatusSuccess, ok["status"])
 	require.Equal(t, "777", ok["user_id"])
 	require.Equal(t, "tok", cfg.Xiaomi.Token)
 	require.Equal(t, "777", cfg.Xiaomi.UserID)
@@ -163,6 +181,49 @@ func TestXiaomiQRPollHandler(t *testing.T) {
 	proxy3 := &stubQRProxy{pollErr: context.DeadlineExceeded}
 	srv3 := qrTestServer(t, proxy3)
 	res4, err := http.Get(srv3.URL + "/api/xiaomi/qr/poll?session_id=sess-1")
+	require.NoError(t, err)
+	defer res4.Body.Close()
+	require.Equal(t, http.StatusBadGateway, res4.StatusCode)
+}
+
+// The QR image proxy streams the session's QR code same-origin: the SPA CSP
+// pins img-src to 'self', so the browser cannot load account.xiaomi.com
+// directly (#82 follow-up — the scan page shipped with a permanently broken
+// image). Unknown/expired sessions answer 404, upstream trouble 502.
+func TestXiaomiQRImageHandler(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A}
+
+	proxy := &stubQRProxy{image: png}
+	srv := qrTestServer(t, proxy)
+	res, err := http.Get(srv.URL + "/api/xiaomi/qr/image?session_id=sess-1")
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, "image/png", res.Header.Get("Content-Type"))
+	require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Equal(t, png, body)
+	require.Equal(t, 1, proxy.imageCalls)
+
+	// Missing session_id → 400.
+	res2, err := http.Get(srv.URL + "/api/xiaomi/qr/image")
+	require.NoError(t, err)
+	defer res2.Body.Close()
+	require.Equal(t, http.StatusBadRequest, res2.StatusCode)
+
+	// Unknown/expired session → 404 (not 401 — the NVR session is fine).
+	proxy2 := &stubQRProxy{imageErr: xiaomi.ErrQRSessionUnknown}
+	srv2 := qrTestServer(t, proxy2)
+	res3, err := http.Get(srv2.URL + "/api/xiaomi/qr/image?session_id=sess-1")
+	require.NoError(t, err)
+	defer res3.Body.Close()
+	require.Equal(t, http.StatusNotFound, res3.StatusCode)
+
+	// Upstream fetch trouble → 502.
+	proxy3 := &stubQRProxy{imageErr: context.DeadlineExceeded}
+	srv3 := qrTestServer(t, proxy3)
+	res4, err := http.Get(srv3.URL + "/api/xiaomi/qr/image?session_id=sess-1")
 	require.NoError(t, err)
 	defer res4.Body.Close()
 	require.Equal(t, http.StatusBadGateway, res4.StatusCode)

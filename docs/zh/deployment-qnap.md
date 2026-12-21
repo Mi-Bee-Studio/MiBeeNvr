@@ -1,6 +1,6 @@
 # 在威联通 QNAP QTS / QuTShero 上部署
 
-> 通过 **Container Station → 应用程序**（docker-compose）在 QNAP 上以 Docker 运行 MiBee NVR。Container Station 3.x 在 compose 中支持 `network_mode: host`，正是 ONVIF 摄像头自动发现所需要的。
+> 通过 **Container Station → 应用程序**（docker-compose）在 QNAP 上以 Docker 运行蜂录。Container Station 3.x 在 compose 中支持 `network_mode: host`，正是 ONVIF 摄像头自动发现所需要的。
 
 ## 为什么用 host 网络
 
@@ -65,7 +65,7 @@ docker compose up -d
 
 ## 端口冲突
 
-QNAP QTS 自身用 `8080`（HTTP 管理）/ `443`（HTTPS）/ `80`（Web Server，若启用）。这些与 MiBee NVR 的 `9090`（Web）或 `2121`（FTP）不冲突。若某个 QNAP 服务占用了你需要的端口，请在 QTS **控制面板 → 网络**里改该服务的端口，不要重映射 NVR。
+QNAP QTS 自身用 `8080`（HTTP 管理）/ `443`（HTTPS）/ `80`（Web Server，若启用）。这些与蜂录的 `9090`（Web）或 `2121`（FTP）不冲突。若某个 QNAP 服务占用了你需要的端口，请在 QTS **控制面板 → 网络**里改该服务的端口，不要重映射 NVR。
 
 若要改 NVR 自己的端口（如 `9090`/`2121` 被其它容器占用），编辑 `mibee-nvr.yaml`：
 ```yaml

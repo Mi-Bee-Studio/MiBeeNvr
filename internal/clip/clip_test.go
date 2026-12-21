@@ -64,11 +64,29 @@ func TestCutRejectsBadRangesAndCodecs(t *testing.T) {
 
 	_, err := Cut(context.Background(), src, out, 500*time.Millisecond, 400*time.Millisecond)
 	require.Error(t, err)
-	_, err = Cut(context.Background(), src, out, 0, time.Hour)
-	require.Error(t, err)
 	_, err = Cut(context.Background(), src, out, 0, 0)
 	require.Error(t, err)
 	assert.NoFileExists(t, out)
+}
+
+// An end past the media clamps to the real media duration instead of
+// erroring: the catalogued duration can exceed the file after a rolling
+// merge consumed the source, and the old hard reject turned "clip the last
+// minute" into "end exceeds recording duration" for exactly those rows.
+func TestCutClampsEndBeyondMedia(t *testing.T) {
+	dir := t.TempDir()
+	src := buildH265(t, dir, 30, 10) // 30 samples × 33ms ≈ 990ms
+	out := filepath.Join(dir, "tail.mp4")
+	res, err := Cut(context.Background(), src, out, 0, time.Hour)
+	require.NoError(t, err)
+	assert.Greater(t, res.Size, int64(0))
+	assert.InDelta(t, 990, float64(res.Duration.Milliseconds()), 60, "clipped clip should span the whole media")
+
+	// start beyond the media leaves nothing to clip — still an error.
+	out2 := filepath.Join(dir, "empty.mp4")
+	_, err = Cut(context.Background(), src, out2, 2*time.Hour, 3*time.Hour)
+	require.Error(t, err)
+	assert.NoFileExists(t, out2)
 }
 
 func TestCutRejectsBeforeFirstKeyframe(t *testing.T) {

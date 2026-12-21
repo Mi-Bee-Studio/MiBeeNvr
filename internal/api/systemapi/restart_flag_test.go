@@ -159,6 +159,20 @@ func TestSettingsPutFlagsRestartRequiredSections(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, code)
 	})
 
+	t.Run("invalid webdav prefix rejects the whole save before any section applies", func(t *testing.T) {
+		// The settings PUT mutates s.deps.Config in place and persists only at
+		// the end, so a mid-handler 400 used to leave memory and disk diverging:
+		// cleanup (applied earlier in the handler) stuck in memory while yaml
+		// stayed untouched. The empty prefix the storage panel round-tripped was
+		// the live case — every settings-page save 400'd after cleanup had
+		// already mutated memory.
+		s := newFlagTestServer(t)
+		prevRetention := s.deps.Config.Cleanup.RetentionDays
+		code, _ := putSettingsStatus(t, s, `{"cleanup":{"retention_days":14},"webdav":{"path_prefix":""}}`)
+		require.Equal(t, http.StatusBadRequest, code)
+		require.Equal(t, prevRetention, s.deps.Config.Cleanup.RetentionDays, "cleanup must not be applied when a later section fails pre-validation")
+	})
+
 	t.Run("server listen resolves GetListenChange lazily", func(t *testing.T) {
 		s := newFlagTestServer(t)
 		var hook func(string) error

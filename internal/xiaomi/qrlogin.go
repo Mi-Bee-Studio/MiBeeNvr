@@ -19,14 +19,29 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
 )
+
+// ErrQRSessionUnknown reports a session id that no longer maps to a live QR
+// login (never existed, cancelled, expired, or swept). The API maps it to 404.
+var ErrQRSessionUnknown = errors.New("xiaomi: qr login: unknown or expired session")
+
+// qrLogger carries the session timeline (opened / scan seen / terminal state
+// with the failing branch) — every failure below collapses to "expired" for
+// the UI, so without this log a real-device scan failure is undiagnosable.
+// Never log tickets, passTokens, cookies, or the Xiaomi userId here.
+var qrLogger = slogx.Component("xiaomi-qr")
 
 // accountBaseURL is overridable in tests (httptest stubs the Xiaomi side).
 var accountBaseURL = "https://account.xiaomi.com"
@@ -59,10 +74,12 @@ const (
 	qrReholdLimit = 20
 )
 
-// qrSession holds one pending QR login. lp is server-only.
+// qrSession holds one pending QR login. lp and qr are server-only.
 type qrSession struct {
 	// Immutable after construction.
+	id      string // random session id — safe to log, no credential material
 	lp      string
+	qr      string // QR image URL on account.xiaomi.com; fetched on demand for the API image proxy
 	ua      string
 	cookies string
 	region  string
@@ -158,8 +175,10 @@ func StartQRLogin(region string) (*QRLoginStart, error) {
 
 	lifetime := qrSessionLifetime(v.Timeout)
 
+	id := randString(16)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &qrSession{
+		id:        id,
 		lp:        v.LP,
 		ua:        miHomeUA,
 		cookies:   "sdkVersion=accountsdk-18.8.15; deviceId=" + deviceID,
@@ -169,9 +188,9 @@ func StartQRLogin(region string) (*QRLoginStart, error) {
 		ctx:       ctx,
 		cancel:    cancel,
 		done:      make(chan struct{}),
+		qr:        v.QR,
 	}
 
-	id := randString(16)
 	qrSessionsMu.Lock()
 	sweepQRSessionsLocked(time.Now())
 	qrSessions[id] = s
@@ -179,6 +198,7 @@ func StartQRLogin(region string) (*QRLoginStart, error) {
 
 	go s.hold()
 
+	qrLogger.Info("qr login session opened", "session_id", id, "lifetime_s", int(lifetime/time.Second), "region", region)
 	return &QRLoginStart{SessionID: id, QR: v.QR, ExpiresIn: int(lifetime / time.Second)}, nil
 }
 
@@ -230,6 +250,54 @@ func (s *qrSession) expiredBefore(t time.Time) bool {
 	return s.expiresAt.Before(t)
 }
 
+// qrImageMaxBytes bounds the proxied QR image (Xiaomi serves a ~15KB PNG at
+// 480px; anything larger is rejected rather than buffered).
+const qrImageMaxBytes = 1 << 20
+
+// QRLoginImage fetches the QR code image for a live session from Xiaomi and
+// returns the PNG bytes. The image URL never left the server — the SPA's CSP
+// pins img-src to same-origin, so the browser cannot load account.xiaomi.com
+// directly and the UI proxies through here. The query carries only the random
+// session id; the URL is resolved server-side, leaving no redirect surface.
+func QRLoginImage(sessionID string) ([]byte, error) {
+	qrSessionsMu.Lock()
+	s := qrSessions[sessionID]
+	if s != nil && s.expiredBefore(time.Now()) {
+		delete(qrSessions, sessionID)
+		s = nil
+	}
+	qrSessionsMu.Unlock()
+	if s == nil {
+		return nil, ErrQRSessionUnknown
+	}
+	if s.qr == "" {
+		return nil, ErrQRSessionUnknown
+	}
+
+	req, err := http.NewRequest(http.MethodGet, s.qr, nil)
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image request: %w", err)
+	}
+	req.Header.Set("User-Agent", miHomeUA)
+	client := &http.Client{Timeout: 10 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image fetch: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("xiaomi: qr image fetch: status %d", res.StatusCode)
+	}
+	img, err := io.ReadAll(io.LimitReader(res.Body, qrImageMaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("xiaomi: qr image read: %w", err)
+	}
+	if len(img) > qrImageMaxBytes {
+		return nil, fmt.Errorf("xiaomi: qr image exceeds %d bytes", qrImageMaxBytes)
+	}
+	return img, nil
+}
+
 // deadline is the latest the hold may run: the nominal lifetime plus the grace.
 func (s *qrSession) deadline() time.Time {
 	s.mu.Lock()
@@ -261,15 +329,43 @@ func sweepQRSessionsLocked(now time.Time) {
 	}
 }
 
-// qrHoldPayload is Xiaomi's answer to the lp hold.
+// qrHoldPayload is Xiaomi's answer to the lp hold. Every field stays
+// json.RawMessage: the shapes drift across passport flows — the real-device
+// confirmations of 2026-12-20 carried the nonce as a JSON NUMBER, and a
+// typed string field failed to unmarshal the whole answer, ending every
+// real scan as "expired" while the phone happily reported success. The
+// envelope must decode no matter what types Xiaomi picked; accessors then
+// render the wire bytes verbatim where a signature needs them.
 type qrHoldPayload struct {
-	Code      int    `json:"code"`
-	PassToken string `json:"passToken"`
-	UserID    any    `json:"userId"`
-	Nonce     string `json:"nonce"`
-	Security  string `json:"ssecurity"`
-	Location  string `json:"location"`
-	LP        string `json:"lp"`
+	Code      json.RawMessage `json:"code"`
+	PassToken json.RawMessage `json:"passToken"`
+	UserID    json.RawMessage `json:"userId"`
+	Nonce     json.RawMessage `json:"nonce"`
+	Security  json.RawMessage `json:"ssecurity"`
+	Location  json.RawMessage `json:"location"`
+	LP        json.RawMessage `json:"lp"`
+}
+
+// rawText renders a JSON scalar as the literal text Xiaomi put on the wire:
+// quoted strings lose their quotes, numbers keep every digit verbatim —
+// a float64 round-trip would mangle large nonces and break the clientSign
+// signature. Absent fields read as the empty string.
+func rawText(raw json.RawMessage) string {
+	t := strings.TrimSpace(string(raw))
+	if len(t) >= 2 && t[0] == '"' && t[len(t)-1] == '"' {
+		var s string
+		if json.Unmarshal([]byte(t), &s) == nil {
+			return s
+		}
+	}
+	return t
+}
+
+// rawInt reads a JSON number (or numeric string) as an int, 0 when absent
+// or unparsable — code 0 is the "no error" value, so absent ≙ 0.
+func rawInt(raw json.RawMessage) int {
+	n, _ := strconv.Atoi(rawText(raw))
+	return n
 }
 
 // hold keeps one request open on the lp URL until Xiaomi answers, following
@@ -288,7 +384,7 @@ func (s *qrSession) hold() {
 		req, err := http.NewRequestWithContext(hctx, http.MethodGet, lp, nil)
 		if err != nil {
 			cancel()
-			s.finish(QRStatusExpired, nil, nil)
+			s.finishExpired("request_build_failed", nil)
 			return
 		}
 		req.Header.Set("User-Agent", s.ua)
@@ -296,26 +392,42 @@ func (s *qrSession) hold() {
 
 		res, err := client.Do(req)
 		if err != nil {
-			// Dropped, or past the session's deadline.
+			// Dropped (user cancel), or past the session's deadline.
 			cancel()
-			s.finish(QRStatusExpired, nil, nil)
+			if s.ctx.Err() == context.Canceled {
+				s.finishExpired("cancelled", nil)
+			} else {
+				s.finishExpired("deadline_reached", nil)
+			}
 			return
 		}
 		var v qrHoldPayload
-		body, perr := readLoginResponse(res.Body, &v)
+		_, perr := readLoginResponse(res.Body, &v)
 		cancel()
 		// Xiaomi's own page treats anything but a code-0 answer as the end of
 		// the QR: refused (403), a non-zero code, or an unreadable body.
-		if res.StatusCode != http.StatusOK || perr != nil || v.Code != 0 {
-			s.finish(QRStatusExpired, nil, nil)
+		if res.StatusCode != http.StatusOK || perr != nil || rawInt(v.Code) != 0 {
+			switch {
+			case res.StatusCode != http.StatusOK:
+				s.finishExpired("lp_answer_status", fmt.Errorf("http %d", res.StatusCode))
+			case perr != nil:
+				s.finishExpired("lp_answer_unreadable", perr)
+			default:
+				s.finishExpired("lp_answer_code", fmt.Errorf("code %d", rawInt(v.Code)))
+			}
 			return
 		}
-		if v.PassToken != "" {
-			session, err := confirmQRLogin(s, v, body)
+		if rawText(v.PassToken) != "" {
+			session, err := confirmQRLogin(s, v)
 			if err != nil {
+				// Shipped semantics: the confirm error travels to the poll
+				// caller (502) so the raw reason reaches the operator, while
+				// every other branch reads as plain expired in the UI.
+				qrLogger.Warn("qr login session expired", "session_id", s.id, "reason", "confirm_failed", "detail", err.Error())
 				s.finish(QRStatusExpired, nil, err)
 				return
 			}
+			qrLogger.Info("qr login confirmed", "session_id", s.id)
 			s.finish(QRStatusSuccess, session, nil)
 			return
 		}
@@ -323,24 +435,43 @@ func (s *qrSession) hold() {
 		// Answered without a result: the scan was seen and the confirmation
 		// on the phone is still pending. Keep holding — on the rotated URL
 		// when one is given — bounded so a chatty endpoint cannot spin.
-		reholds++
-		if reholds > qrReholdLimit {
-			s.finish(QRStatusExpired, nil, nil)
-			return
-		}
 		s.mu.Lock()
+		first := !s.scanned
 		s.scanned = true
 		s.mu.Unlock()
-		if v.LP != "" {
-			lp = v.LP
+		if first {
+			qrLogger.Info("qr scan seen, waiting for phone confirmation", "session_id", s.id)
+		}
+		reholds++
+		if reholds > qrReholdLimit {
+			s.finishExpired("rehold_limit", nil)
+			return
+		}
+		if lpNext := rawText(v.LP); lpNext != "" {
+			lp = lpNext
 		}
 		select {
 		case <-s.ctx.Done():
-			s.finish(QRStatusExpired, nil, nil)
+			s.finishExpired("cancelled", nil)
 			return
 		case <-time.After(qrReholdPause):
 		}
 	}
+}
+
+// finishExpired records the terminal expired state and logs WHICH branch
+// ended the session — the UI shows plain "expired" for every failure, so
+// this tag is the only diagnostic surface for a real-device scan. The err
+// argument is log-only detail: the session always finishes as a plain
+// expired status so the UI keeps its regenerate flow (the shipped contract;
+// only confirm_failed carries its error to the caller).
+func (s *qrSession) finishExpired(reason string, err error) {
+	if err != nil {
+		qrLogger.Warn("qr login session expired", "session_id", s.id, "reason", reason, "detail", err.Error())
+	} else {
+		qrLogger.Info("qr login session expired", "session_id", s.id, "reason", reason)
+	}
+	s.finish(QRStatusExpired, nil, nil)
 }
 
 func (s *qrSession) finish(status string, session *CloudSession, err error) {
@@ -351,18 +482,25 @@ func (s *qrSession) finish(status string, session *CloudSession, err error) {
 
 // confirmQRLogin completes a confirmed scan: the clientSign location
 // exchange that yields the xiaomiio service token.
-func confirmQRLogin(s *qrSession, v qrHoldPayload, body []byte) (*CloudSession, error) {
-	userID := strings.TrimSpace(fmt.Sprintf("%v", v.UserID))
-	if userID == "" || v.Location == "" || v.Security == "" {
-		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete: %s", body)
+func confirmQRLogin(s *qrSession, v qrHoldPayload) (*CloudSession, error) {
+	userID := strings.TrimSpace(rawText(v.UserID))
+	security := rawText(v.Security)
+	location0 := rawText(v.Location)
+	if userID == "" || location0 == "" || security == "" {
+		// Field presence only — the raw payload carries the passToken, and
+		// this error string reaches the UI toast and the log verbatim.
+		return nil, fmt.Errorf("xiaomi: qr login confirmation incomplete (userId=%t location=%t ssecurity=%t)", userID != "", location0 != "", security != "")
 	}
 
-	nsec := "nonce=" + v.Nonce + "&" + v.Security
+	// The signature covers the nonce EXACTLY as Xiaomi wrote it on the wire
+	// (rawText keeps numeric nonces verbatim — a float round-trip would add
+	// an exponent and the sha1 would never match).
+	nsec := "nonce=" + rawText(v.Nonce) + "&" + security
 	sign := sha1.Sum([]byte(nsec))
 	clientSign := base64.StdEncoding.EncodeToString(sign[:])
-	location := v.Location + "&clientSign=" + url.QueryEscape(clientSign)
+	location := location0 + "&clientSign=" + url.QueryEscape(clientSign)
 
-	securityBytes, err := base64.StdEncoding.DecodeString(v.Security)
+	securityBytes, err := base64.StdEncoding.DecodeString(security)
 	if err != nil {
 		return nil, fmt.Errorf("xiaomi: qr login ssecurity: %w", err)
 	}
@@ -372,11 +510,16 @@ func confirmQRLogin(s *qrSession, v qrHoldPayload, body []byte) (*CloudSession, 
 		sid:       "xiaomiio",
 		region:    s.region,
 		userID:    userID,
-		passToken: v.PassToken,
+		passToken: rawText(v.PassToken),
 		ssecurity: securityBytes,
 	}
 	if err := c.finishAuth(location); err != nil {
 		return nil, fmt.Errorf("xiaomi: qr login service token: %w", err)
+	}
+	// finishAuth only walks redirects/cookies; an exchange that ends without
+	// the serviceToken cookie is a failed confirmation, not a usable session.
+	if !c.hasServiceToken() {
+		return nil, errors.New("xiaomi: qr login service token missing after confirmation exchange")
 	}
 
 	return &CloudSession{

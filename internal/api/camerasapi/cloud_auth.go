@@ -66,6 +66,13 @@ type CloudAuthProxy interface {
 	// expired / success — without waiting on Xiaomi: the hold on Xiaomi
 	// runs server-side for the whole session. Result is set only on success.
 	PollQRLogin(ctx context.Context, sessionID string) (*QRLoginPoll, error)
+
+	// QRLoginImage fetches the QR code image bytes for a live session from
+	// Xiaomi. The image URL never leaves the server — the SPA's CSP pins
+	// img-src to same-origin, so the browser cannot load account.xiaomi.com
+	// directly and the UI proxies through /api/xiaomi/qr/image. Unknown or
+	// expired sessions report xiaomi.ErrQRSessionUnknown.
+	QRLoginImage(ctx context.Context, sessionID string) ([]byte, error)
 }
 
 // QRLoginStart is a freshly opened QR login session.

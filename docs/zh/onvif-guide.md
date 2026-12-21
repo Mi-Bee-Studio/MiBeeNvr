@@ -1,23 +1,23 @@
-# MiBee NVR ONVIF 指南
+# 蜂录 ONVIF 指南
 
-本指南介绍 MiBee NVR 与 ONVIF（开放网络视频接口论坛）的集成，包括摄像头发现、管理、PTZ 控制和故障排除。
+本指南介绍蜂录与 ONVIF（开放网络视频接口论坛）的集成，包括摄像头发现、管理、PTZ 控制和故障排除。
 
 ![支持云台的摄像头直播页](images/live-ptz.webp)
 
 ## 什么是 ONVIF 和 Profile S 概述
 
-ONVIF 是网络视频产品的开放行业标准，使不同制造商的 IP 摄像头能够协同工作。MiBee NVR 主要实现 ONVIF Profile S，专注于核心视频流功能：
+ONVIF 是网络视频产品的开放行业标准，使不同制造商的 IP 摄像头能够协同工作。蜂录主要实现 ONVIF Profile S，专注于核心视频流功能：
 
 - **Profile S**：视频流、PTZ 控制、设备管理
 - **Profile T**：安全增强功能（访问控制事件）
 - **Profile G**：分析和元数据
 - **Profile Q**：高级 PTZ 控制
 
-MiBee NVR 主要支持 Profile S 功能，设备管理和事件监控取决于摄像头固件。
+蜂录主要支持 Profile S 功能，设备管理和事件监控取决于摄像头固件。
 
 ## 支持的 ONVIF 服务
 
-MiBee NVR 提供以下 ONVIF 服务集成：
+蜂录提供以下 ONVIF 服务集成：
 
 ### 设备服务
 - 设备信息和功能
@@ -56,7 +56,7 @@ MiBee NVR 提供以下 ONVIF 服务集成：
 
 ## 摄像头发现
 
-MiBee NVR 支持两种摄像头发现方法：
+蜂录支持两种摄像头发现方法：
 
 ### 自动发现（后台，推荐）
 
@@ -117,7 +117,7 @@ cameras:
 
 ### 方法 1：Web UI 发现（推荐）
 
-1. 打开 MiBee NVR Web 界面
+1. 打开蜂录 Web 界面
 2. 导航到 **摄像头** → **添加摄像头**
 3. 从协议下拉菜单中选择 **ONVIF**
 4. 点击 **发现摄像头**
@@ -345,7 +345,7 @@ curl -X GET http://localhost:9090/api/cameras/{id}/snapshot \
 - **格式**：摄像头原生格式（通常是 JPEG）
 - **浏览器兼容性**：大多数浏览器支持 JPEG 快照
 - **分辨率**：原生摄像头分辨率（可能无法在所有浏览器中查看）
-- **缓存**：MiBee NVR 缓存快照 5 秒以减少负载
+- **缓存**：蜂录缓存快照 5 秒以减少负载
 - **替代方案**：使用 RTSP/HTTP JPEG 流获得一致的格式
 
 ### Web UI 快照
@@ -693,13 +693,13 @@ services:
 ## 支持资源
 
 ### 文档
-- [MiBee NVR 入门指南](./getting-started.md)
-- [MiBee NVR 配置指南](./configuration.md)
-- [MiBee NVR API 参考](./api/README.md)
+- [蜂录入门指南](./getting-started.md)
+- [蜂录配置指南](./configuration.md)
+- [蜂录 API 参考](./api/README.md)
 
 ### 社区支持
-- GitHub Issues：[MiBee NVR Issues](https://github.com/Mi-Bee-Studio/MiBeeNvr/issues)
-- 讨论区：[MiBee NVR Discussions](https://github.com/Mi-Bee-Studio/MiBeeNvr/discussions)
+- GitHub Issues：[蜂录 Issues](https://github.com/Mi-Bee-Studio/MiBeeNvr/issues)
+- 讨论区：[蜂录 Discussions](https://github.com/Mi-Bee-Studio/MiBeeNvr/discussions)
 
 ### ONVIF 资源
 - ONVIF 官方网站：https://www.onvif.org/
@@ -708,4 +708,4 @@ services:
 
 ---
 
-本指南提供了 MiBee NVR ONVIF 集成的全面覆盖。对于特定摄像头型号，请查阅制造商文档了解 ONVIF 功能和限制。
+本指南提供了蜂录 ONVIF 集成的全面覆盖。对于特定摄像头型号，请查阅制造商文档了解 ONVIF 功能和限制。

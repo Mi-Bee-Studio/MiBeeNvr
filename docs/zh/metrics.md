@@ -1,6 +1,6 @@
 # Prometheus 指标
 
-MiBee NVR 在 `/metrics` HTTP 端点暴露了一整套 Prometheus 指标，可用于监控、告警和仪表盘展示。
+蜂录在 `/metrics` HTTP 端点暴露了一整套 Prometheus 指标，可用于监控、告警和仪表盘展示。
 
 ## 访问指标
 

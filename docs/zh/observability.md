@@ -1,6 +1,6 @@
 # 可观测性手册
 
-MiBee NVR 内置一整套排障与监控能力：链路（Flow）页、端到端延迟显示、健康稳定性数据、按相机帧追踪采样、Prometheus 指标与 Grafana 面板、OpenTelemetry 分布式追踪与远程日志。本文是这些能力的总入口；Prometheus 指标明细另见 [metrics.md](metrics.md)。
+蜂录内置一整套排障与监控能力：链路（Flow）页、端到端延迟显示、健康稳定性数据、按相机帧追踪采样、Prometheus 指标与 Grafana 面板、OpenTelemetry 分布式追踪与远程日志。本文是这些能力的总入口；Prometheus 指标明细另见 [metrics.md](metrics.md)。
 
 ## 链路（Flow）页
 

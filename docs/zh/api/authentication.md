@@ -1,6 +1,6 @@
 # 身份验证
 
-MiBee NVR 支持双重认证：外部服务（MiBeeVision）使用 **API Key 认证**，浏览器用户使用 **HTTP Basic Authentication**。当请求携带 Bearer token 时，优先尝试 API Key 认证，否则使用 BasicAuth。
+蜂录支持双重认证：外部服务（MiBeeVision）使用 **API Key 认证**，浏览器用户使用 **HTTP Basic Authentication**。当请求携带 Bearer token 时，优先尝试 API Key 认证，否则使用 BasicAuth。
 
 ### 如何使用 Basic Auth
 
