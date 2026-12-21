@@ -7,7 +7,7 @@ const camera = {
   name: '工作室-东',
   protocol: 'rtsp',
   encoding: 'h264',
-  url: 'rtsp://192.168.63.30:554/stream',
+  url: 'rtsp://192.0.2.10:554/stream',
   group: '工作室',
   location: '7楼',
   brand: 'Hikvision',
@@ -30,7 +30,7 @@ describe('matchesCameraSearch', () => {
     ['location', '7楼'],
     ['brand', 'hikvision'],
     ['model', 'ds-2cd'],
-    ['url', '192.168.63.30'],
+    ['url', '192.0.2.10'],
     ['protocol', 'rtsp'],
     ['encoding', 'h264'],
   ])('matches the %s field', (_field, query) => {

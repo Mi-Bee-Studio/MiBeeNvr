@@ -20,8 +20,20 @@ vi.mock('$lib/components/CameraForm.svelte', () => stubPanel());
 vi.mock('$lib/components/DiscoveryPanel.svelte', () => stubPanel());
 
 const protocols = [
-  { id: 'rtsp', label: 'RTSP', encodings: ['h264'], builtIn: true, capabilities: { hls: true, ptz: false, snapshot: false, discovery: false, auth: true } },
-  { id: 'onvif', label: 'ONVIF', encodings: ['h264'], builtIn: true, capabilities: { hls: true, ptz: true, snapshot: true, discovery: true, auth: false } },
+  {
+    id: 'rtsp',
+    label: 'RTSP',
+    encodings: ['h264'],
+    builtIn: true,
+    capabilities: { hls: true, ptz: false, snapshot: false, discovery: false, auth: true },
+  },
+  {
+    id: 'onvif',
+    label: 'ONVIF',
+    encodings: ['h264'],
+    builtIn: true,
+    capabilities: { hls: true, ptz: true, snapshot: true, discovery: true, auth: false },
+  },
 ] as ProtocolInfo[];
 
 function props(overrides: Record<string, unknown> = {}) {

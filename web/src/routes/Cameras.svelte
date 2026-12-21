@@ -1091,19 +1091,14 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 {hasGroups ? 'camera-group-members mt-2' : 'mt-6'}">
                       {#each grp.cameras as camera (camera.id)}
                         <div class="relative">
-                          <label class="absolute top-2 left-2 z-20 cursor-pointer rounded bg-black/30 p-1">
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.has(camera.id)}
-                              onchange={() => toggleSelected(camera.id)}
-                              aria-label={t('cameras.batch.selectOne')}
-                            />
-                          </label>
                         <CameraCard
                           {camera}
                           {protocolsMap}
                           health={healthData[camera.id]}
                           groupDraggable={true}
+                          selectable={true}
+                          selected={selectedIds.has(camera.id)}
+                          onselect={toggleSelected}
                           onedit={openEditForm}
                           ondelete={openArchiveConfirm}
                           onstart={handleStartCamera}
