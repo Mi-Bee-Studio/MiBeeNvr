@@ -64,7 +64,7 @@ curl -u username:password \
 
 **端点：** `GET /api/health/events`
 
-从数据库获取分页的健康事件。
+从数据库获取分页的健康事件。健康事件受「时间 + 条数」双上限约束：`health.events_retention`（默认 `720h`）与 `health.events_max_count`（默认 `10000`）；清理任务删除过期行，并按最旧优先裁剪超出条数上限的行。
 
 **查询参数：**
 

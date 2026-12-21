@@ -104,6 +104,8 @@ websocket:
   max_viewers: 10               # 最大并发 WebSocket 观众数
 health:
   enabled: false                 # 启用摄像头健康监控
+  events_retention: "720h"       # 健康事件保留时长（默认 720h / 30 天）
+  events_max_count: 10000        # 健康事件保留条数上限（时间 + 条数双上限）
 remote_log:
   enabled: false                 # 启用远程日志
   endpoint: ""                    # 日志投递的 HTTP 端点 URL
@@ -1437,6 +1439,13 @@ camera_onboarding:
 - **默认**: `"720h"`（30 天）
 - **描述**: 健康监控事件保留时长
 - **示例**: `"168h"`（7 天）, `"720h"`（30 天）
+
+### `health.events_max_count`
+- **类型**: integer
+- **默认**: `10000`
+- **范围**: 1–1000000
+- **描述**: 数据库保留的健康事件条数上限。健康事件采用「时间 + 条数」双上限：超过 `events_retention` 的旧事件会被清理，超出最新 `events_max_count` 条的旧事件在清理时按最旧优先裁剪
+- **示例**: `10000`, `5000`
 
 ### `health.goroutine_baseline`
 - **类型**: integer

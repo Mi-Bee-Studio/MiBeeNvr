@@ -177,3 +177,82 @@ func TestRevokeAPIKeyMarksAllDuplicates(t *testing.T) {
 	_, ok = keyStore.Lookup("mbv_" + strings.Repeat("b", 40))
 	require.False(t, ok, "second duplicate must stop authenticating")
 }
+
+// Cleanup purges revoked entries and active keys that were never used since
+// the store started, but keeps keys referenced by a configured consumer
+// instance so cleanup can never strand a live config.
+func TestCleanupAPIKeysRemovesRevokedAndUnused(t *testing.T) {
+	t.Parallel()
+	h, keyStore := setupAPIKeyTestHandler(t)
+
+	usedKey := "mbv_" + strings.Repeat("a", 40)
+	unusedKey := "mbv_" + strings.Repeat("b", 40)
+	referencedKey := "mbv_" + strings.Repeat("c", 40)
+	revokedKey := "mbv_" + strings.Repeat("d", 40)
+	revokedUsedKey := "mbv_" + strings.Repeat("e", 40)
+	h.config.APIKeys = []config.APIKeyConfig{
+		{Key: usedKey, Name: "used"},
+		{Key: unusedKey, Name: "unused"},
+		{Key: referencedKey, Name: "referenced"},
+		{Key: revokedKey, Name: "revoked", Revoked: true},
+		{Key: revokedUsedKey, Name: "revoked-used", Revoked: true},
+	}
+	h.config.Vision.Instances = []config.VisionInstance{
+		{Name: "consumer", URL: "http://127.0.0.1:9091", APIKeyName: "referenced"},
+	}
+	systemapi.SyncAPIKeyStore(systemDeps(h))
+	_, ok := keyStore.Lookup(usedKey)
+	require.True(t, ok, "used key should be in the live store")
+	require.NotZero(t, keyStore.LastUsed()["used"])
+
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/api-keys/cleanup", nil)
+	rec := httptest.NewRecorder()
+	systemapi.HandleCleanupAPIKeys(systemDeps(h), rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp struct {
+		Removed int      `json:"removed"`
+		Names   []string `json:"names"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Equal(t, 3, resp.Removed)
+	require.Equal(t, []string{"unused", "revoked", "revoked-used"}, resp.Names)
+
+	require.Len(t, h.config.APIKeys, 2)
+	require.Equal(t, []string{"used", "referenced"}, []string{h.config.APIKeys[0].Name, h.config.APIKeys[1].Name})
+
+	// Removed keys must stop authenticating immediately (no restart).
+	_, ok = keyStore.Lookup(unusedKey)
+	require.False(t, ok, "unused key must stop authenticating")
+	_, ok = keyStore.Lookup(usedKey)
+	require.True(t, ok, "used key must keep authenticating")
+	_, ok = keyStore.Lookup(referencedKey)
+	require.True(t, ok, "referenced key must keep authenticating")
+}
+
+// Without a live last-used store, only revoked entries are safe to purge —
+// never treat every active key as unused.
+func TestCleanupAPIKeysWithoutStoreOnlyRemovesRevoked(t *testing.T) {
+	t.Parallel()
+	h, _ := setupAPIKeyTestHandler(t)
+	h.SetAPIKeyStore(nil)
+	h.config.APIKeys = []config.APIKeyConfig{
+		{Key: "mbv_" + strings.Repeat("a", 40), Name: "active"},
+		{Key: "mbv_" + strings.Repeat("b", 40), Name: "revoked", Revoked: true},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/settings/api-keys/cleanup", nil)
+	rec := httptest.NewRecorder()
+	systemapi.HandleCleanupAPIKeys(systemDeps(h), rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp struct {
+		Removed int      `json:"removed"`
+		Names   []string `json:"names"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Equal(t, 1, resp.Removed)
+	require.Equal(t, []string{"revoked"}, resp.Names)
+	require.Len(t, h.config.APIKeys, 1)
+	require.Equal(t, "active", h.config.APIKeys[0].Name)
+}

@@ -4,7 +4,7 @@
   import type { StorageStats, Camera, HealthResponse, SystemStats, CameraHealthDetail, CameraStorageStats } from '$lib/api';
   import { t } from '$lib/i18n';
   import { formatFileSize } from '$lib/format';
-  import { Cpu, MemoryStick, HardDrive, Wifi, Activity, CircleCheck, AlertCircle, CirclePause, BarChart3, Loader2, Brain, AudioLines, RefreshCw } from 'lucide-svelte';
+  import { Cpu, MemoryStick, HardDrive, Wifi, Activity, CircleCheck, AlertCircle, CirclePause, BarChart3, Loader2, Brain, AudioLines, RefreshCw, ChevronDown, ChevronRight } from 'lucide-svelte';
   import TrendStackChart from '$lib/components/TrendStackChart.svelte';
   import Tab from '$lib/components/Tab.svelte';
   import CameraFlowTree from '$lib/components/CameraFlowTree.svelte';
@@ -82,6 +82,11 @@
   // is expanded we keep the order it had when the user clicked.
   let orderSnapshot = $state<string[] | null>(null);
   let healthOnlyProblems = $state(false);
+  let healthCollapsed = $state(localStorage.getItem('mibee_nvr_health_collapsed') === '1');
+  function toggleHealthCollapse(): void {
+    healthCollapsed = !healthCollapsed;
+    localStorage.setItem('mibee_nvr_health_collapsed', healthCollapsed ? '1' : '0');
+  }
   let lastUpdated = $state<Date | null>(null);
   let refreshing = $state(false);
 
@@ -650,6 +655,17 @@
           <span class="badge badge-error">{healthSummary.offline} {t('cameras.statusError')}</span>
         {/if}
         <div class="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-ghost p-1"
+            aria-expanded={!healthCollapsed}
+            aria-controls="dashboard-health-list"
+            title={healthCollapsed ? t('dashboard.expandCard') : t('dashboard.collapseCard')}
+            aria-label={healthCollapsed ? t('dashboard.expandCard') : t('dashboard.collapseCard')}
+            onclick={toggleHealthCollapse}
+          >
+            {#if healthCollapsed}<ChevronRight size={16} />{:else}<ChevronDown size={16} />{/if}
+          </button>
           {#if cameraStorageTotal > 0}
             <span class="text-xs font-normal th-text-muted tabular-nums" title={t('dashboard.storageByCamera')}>
               {t('dashboard.storageByCamera')} {formatFileSize(cameraStorageTotal)}
@@ -665,6 +681,7 @@
           </button>
         </div>
       </div>
+      {#if !healthCollapsed}
       {#if healthError}
         <div class="flex items-center gap-2 text-sm th-text-muted py-2">
           <AlertCircle size={14} class="th-text-secondary" />
@@ -764,6 +781,7 @@
             {/if}
           {/each}
         </div>
+      {/if}
       {/if}
     </div>
 

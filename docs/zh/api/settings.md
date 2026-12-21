@@ -256,6 +256,9 @@ curl -u username:password \
 
 `mibeevision.api_keys` 永远不会返回完整密钥（只有前缀）；`last_used`
 为该密钥最近一次被使用的 UTC 时间（每分钟粒度），从未使用过的密钥省略该字段。
+无用密钥可通过 `POST /api/settings/api-keys/cleanup` 批量清理（删除已吊销密钥
+以及未被消费端实例引用的从未使用密钥；返回 `{"removed": N, "names": [...]}`，
+立即生效）。
 
 ## MiBeeVision 集成状态
 

@@ -20,6 +20,10 @@
     onrestart: (camera: Camera) => void;
     onrediscover?: (camera: Camera) => void;
     onactivate?: (camera: Camera, credentials: { username: string; password: string }) => Promise<void>;
+    selectable?: boolean;
+    selected?: boolean;
+    onselect?: (id: string) => void;
+    onsaveName?: (camera: Camera, name: string) => void;
   }
 
   let {
@@ -32,6 +36,10 @@
     onrestart,
     onrediscover,
     onactivate,
+    selectable = false,
+    selected = false,
+    onselect,
+    onsaveName,
   }: Props = $props();
 
   const isAudio = $derived(camera.encoding === 'audio');
@@ -43,6 +51,24 @@
   let activatePass = $state('');
   let activateSubmitting = $state(false);
   let activateError = $state('');
+  let editingName = $state(false);
+  let nameInput = $state('');
+  $effect(() => {
+    nameInput = camera.name;
+  });
+  function startEditName(): void {
+    nameInput = camera.name;
+    editingName = true;
+  }
+  function saveName(): void {
+    const trimmed = nameInput.trim();
+    if (trimmed && trimmed !== camera.name) onsaveName?.(camera, trimmed);
+    editingName = false;
+  }
+  function cancelEditName(): void {
+    editingName = false;
+    nameInput = camera.name;
+  }
 
   async function submitActivate(): Promise<void> {
     if (!onactivate || activateSubmitting) return;
@@ -70,9 +96,39 @@
 </script>
 
 <div class="rounded-lg border th-border th-bg-secondary hover:th-bg-hover transition-colors px-4 py-2.5 flex items-center gap-3" data-camera-row={camera.id}>
+  {#if selectable}
+    <input
+      type="checkbox"
+      class="h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-primary)]"
+      checked={selected}
+      onchange={() => onselect?.(camera.id)}
+      aria-label={t('cameras.batch.selectOne')}
+    />
+  {/if}
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2 flex-wrap">
-      <span class="font-medium th-text-primary truncate">{camera.name}</span>
+      {#if editingName}
+        <input
+          type="text"
+          class="input h-7 max-w-[240px] px-2 py-0.5 text-sm"
+          bind:value={nameInput}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') saveName();
+            else if (e.key === 'Escape') cancelEditName();
+          }}
+          onblur={saveName}
+        />
+      {:else}
+        <button
+          type="button"
+          class="flex min-w-0 items-center gap-1 text-left font-medium th-text-primary hover:underline"
+          onclick={startEditName}
+          title={t('cameras.editName')}
+        >
+          <span class="truncate">{camera.name}</span>
+          <Pencil size={12} class="th-text-tertiary shrink-0" />
+        </button>
+      {/if}
       {#if camera.imaging_type === 'thermal'}
         <span class="badge badge-warning" title={t('cameras.thermalHint')}>{t('cameras.thermalBadge')}</span>
       {/if}
