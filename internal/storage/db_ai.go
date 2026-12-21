@@ -70,6 +70,82 @@ func (d *DB) EndAIEvent(ctx context.Context, id int64, endedAt time.Time) error 
 	return nil
 }
 
+// AIEventSourceBrowser marks AI events written by the in-browser ONNX
+// detector (the monitoring wall's WasmPlayer) rather than an external
+// MiBeeVision instance. The AI events UI renders it as a distinct badge and
+// source filter, so the value must stay stable; avoid using it as an API-key
+// instance name.
+const AIEventSourceBrowser = "browser"
+
+// CountAIEventsSince counts events for a camera written by source at or after
+// since. The browser ingest endpoint uses it as a cheap per-camera rate limit.
+func (d *DB) CountAIEventsSince(ctx context.Context, cameraID, source string, since time.Time) (int, error) {
+	var n int
+	q := `SELECT COUNT(*) FROM ai_events WHERE camera_id = ? AND source = ? AND created_at >= ?`
+	if err := d.readConn().QueryRowContext(ctx, q, cameraID, source, FormatAIEventTime(since)).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count ai events: %w", err)
+	}
+	return n, nil
+}
+
+// InsertBrowserAIEventDeduped stores a browser-written AI event, collapsing
+// the same appearance reported by several tabs or monitoring walls.
+//
+// A browser event for the same camera and class whose start is within window
+// absorbs the report instead of creating a duplicate row: ended_at is extended
+// to the later end and confidence rises to the higher value. The lookup, merge
+// and insert share one writer transaction, so concurrent reports cannot both
+// insert. Returns the row id and whether an existing row absorbed the report.
+func (d *DB) InsertBrowserAIEventDeduped(ctx context.Context, e *AIEvent, window time.Duration) (id int64, deduped bool, err error) {
+	defer d.observeTxn(ctx, "ai_event", time.Now())
+	start := time.Now()
+	if e.StartedAt != nil {
+		start = *e.StartedAt
+	}
+	endedAt := e.EndedAt
+	if endedAt == "" {
+		endedAt = FormatAIEventTime(start)
+	}
+
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, fmt.Errorf("begin ai event tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existing int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM ai_events
+		WHERE source = ? AND camera_id = ? AND class_name = ? AND created_at BETWEEN ? AND ?
+		ORDER BY id DESC LIMIT 1`,
+		AIEventSourceBrowser, e.CameraID, e.ClassName,
+		FormatAIEventTime(start.Add(-window)), FormatAIEventTime(start.Add(window)),
+	).Scan(&existing)
+	switch {
+	case err == nil:
+		if _, err := tx.ExecContext(ctx, `UPDATE ai_events
+			SET ended_at = CASE WHEN ended_at IS NULL OR ended_at < ? THEN ? ELSE ended_at END,
+			    confidence = CASE WHEN confidence IS NULL OR confidence < ? THEN ? ELSE confidence END
+			WHERE id = ?`, endedAt, endedAt, e.Confidence, e.Confidence, existing); err != nil {
+			return 0, false, fmt.Errorf("merge browser ai event: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, false, fmt.Errorf("commit browser ai event: %w", err)
+		}
+		return existing, true, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return 0, false, fmt.Errorf("find browser ai event: %w", err)
+	}
+
+	id, err = insertAIEvent(ctx, tx, e)
+	if err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, fmt.Errorf("commit browser ai event: %w", err)
+	}
+	return id, false, nil
+}
+
 // UpdateAIEventSnapshotPath backfills the storage-root-relative snapshot
 // path after an external AI backend uploaded the image bytes (PR: remote
 // deployments cannot write the NVR storage tree directly).
@@ -86,9 +162,14 @@ func (d *DB) UpdateAIEventSnapshotPath(ctx context.Context, id int64, snapshotPa
 	return nil
 }
 
-// InsertAIEvent stores a new AI event from MiBeeVision.
-func (d *DB) InsertAIEvent(ctx context.Context, e *AIEvent) (int64, error) {
-	defer d.observeTxn(ctx, "ai_event", time.Now())
+// execer is the subset of *sql.DB / *sql.Tx the AI event insert needs, so the
+// plain and deduped write paths share one statement.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// insertAIEvent runs the ai_events INSERT on ex (writer pool or a transaction).
+func insertAIEvent(ctx context.Context, ex execer, e *AIEvent) (int64, error) {
 	var startedAt, endedAt interface{}
 	if e.StartedAt != nil {
 		startedAt = FormatAIEventTime(*e.StartedAt)
@@ -98,7 +179,7 @@ func (d *DB) InsertAIEvent(ctx context.Context, e *AIEvent) (int64, error) {
 	}
 	q := `INSERT INTO ai_events (camera_id, recording_id, event_type, severity, zone_name, class_name, confidence, frame_idx, frame_timestamp, bbox, snapshot_path, metadata, source, created_at, ended_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?);`
-	result, err := d.db.ExecContext(
+	result, err := ex.ExecContext(
 		ctx, q,
 		e.CameraID, e.RecordingID, e.EventType, e.Severity,
 		e.ZoneName, e.ClassName, e.Confidence, e.FrameIdx,
@@ -114,6 +195,12 @@ func (d *DB) InsertAIEvent(ctx context.Context, e *AIEvent) (int64, error) {
 	}
 	e.ID = id
 	return id, nil
+}
+
+// InsertAIEvent stores a new AI event from MiBeeVision.
+func (d *DB) InsertAIEvent(ctx context.Context, e *AIEvent) (int64, error) {
+	defer d.observeTxn(ctx, "ai_event", time.Now())
+	return insertAIEvent(ctx, d.db, e)
 }
 
 // AIEventFilter holds query parameters for listing AI events.

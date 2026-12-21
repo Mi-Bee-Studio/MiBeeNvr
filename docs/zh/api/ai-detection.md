@@ -11,7 +11,7 @@
 - **(a) 持久化 AI 配置与 ROI 区域** —— 即下方所有 `/api/ai/*` 端点。
 - **(b) 向浏览器提供 `.onnx` 模型文件** —— 公开路由 [`GET /models/{filename}`](#提供模型文件)。
 
-浏览器端推理流水线位于 `web/src/lib/ai-detection/`（`runtime.ts` = ONNX Runtime Web 会话，`inference.ts` = YOLOv11-nano 预处理 / NMS / EMA 平滑）。**不存在** `POST /api/ai/enable`、`POST /api/ai/disable` 或 `GET /api/ai/events` SSE 端点——检测结果不会流经后端。
+浏览器端推理流水线位于 `web/src/lib/ai-detection/`（`runtime.ts` = ONNX Runtime Web 会话，`inference.ts` = YOLOv11-nano 预处理 / NMS / EMA 平滑）。原始视频帧和推理始终留在浏览器；播放器只把聚合成时长事件的检测结果通过 [`POST /api/ai/events/browser`](#浏览器检测事件回传) 回传（写入与 MiBeeVision 共用的 `ai_events` 表）。**不存在** `POST /api/ai/enable`、`POST /api/ai/disable` 或 `GET /api/ai/events` SSE 端点。
 
 > 所有 `/api/ai/*` 端点均需 HTTP Basic Auth。仅 [`GET /models/{filename}`](#提供模型文件) 为公开。
 
@@ -320,3 +320,60 @@ mibee-nvr download-model -config mibee-nvr.yaml
 | `400` | 请求错误（请求体无效、缺少必填字段） |
 | `404` | 区域未找到 |
 | `409` | 冲突（区域名重复） |
+
+---
+
+## 浏览器检测事件回传
+
+**端点：** `POST /api/ai/events/browser`
+
+监控大屏（`web/src/lib/components/WasmPlayer.svelte`）在浏览器端推理出目标后，会把同一目标的出现聚合成一条**已结束的时长事件**（`started_at`..`ended_at`）回传给 NVR，写入与 MiBeeVision 共用的 `ai_events` 表。原始视频帧和推理结果永远不会离开浏览器，只有聚合后的事件元数据（类别、最大置信度、归一化 bbox、时间范围）会上传。
+
+与 `POST /api/ai/events` 的区别：
+
+| | `POST /api/ai/events` | `POST /api/ai/events/browser` |
+|---|---|---|
+| 认证 | API Key（`mbv_`） | 浏览器会话（`mbs_` / Basic Auth） |
+| `source` | API Key 实例名 | 强制为 `browser` |
+| `event_type` | 任意 | 仅 `object_detected` |
+| 通知 | 发布 `ai.event.created`，可触发通知 | 不发布（避免每次目标出现都推送） |
+
+**请求字段：**
+
+| 字段 | 必填 | 说明 |
+|------|------|------|
+| `camera_id` | 是 | 摄像头 ID |
+| `class_name` | 是 | COCO 类别名（如 `person`、`car`），最长 64 |
+| `confidence` | 否 | `[0, 1]`，事件期间的最大置信度 |
+| `bbox` | 否 | 归一化 `[x1, y1, x2, y2]`，每个值 `[0, 1]` |
+| `started_at` / `ended_at` | 否 | RFC3339；缺省为服务器当前时间，时长上限 5 分钟 |
+| `zone_name` | 否 | ROI 区域名 |
+| `client_id` / `model` / `backend` | 否 | 写入 `metadata`，用于多标签页与模型归因 |
+
+**请求：**
+```bash
+curl -u admin:password -H "Content-Type: application/json" \
+  -d '{
+    "camera_id": "front-door",
+    "class_name": "person",
+    "confidence": 0.87,
+    "bbox": [0.12, 0.20, 0.45, 0.88],
+    "started_at": "2026-12-21T10:00:00Z",
+    "ended_at": "2026-12-21T10:00:05Z",
+    "client_id": "tab-7f3a",
+    "model": "/models/yolo11n.onnx",
+    "backend": "WebGPU"
+  }' \
+  "http://localhost:9090/api/ai/events/browser"
+```
+
+**响应：** `201 Created`
+```json
+{ "id": 7142, "status": "stored" }
+```
+
+多个标签页或监控大屏同时上报同一目标时，服务端在同一个写事务里按 `camera_id + class_name + started_at`（±2 秒）做幂等合并：已存在则返回 `200 OK`、相同 `id` 和 `"status": "deduped"`，并把 `ended_at` 延长到较晚者、`confidence` 取较大值；否则插入新行。查重与写入同事务，并发上报不会产生重复行。每相机每分钟最多 60 条，超出返回 `429`。
+
+> 事件按「相机 + 类别」聚合：同一画面里同类的多个目标会合并成一条时长事件（最大置信度、最新 bbox），而不是每个目标一条。需要逐目标区分时要先给推理加跟踪 ID。
+
+前端通过 `source` 区分来源：浏览器事件在 AI 事件页显示为「浏览器 AI」徽标，Vision 实例仍显示其 API Key 名称。

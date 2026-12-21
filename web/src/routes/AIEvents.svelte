@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listAIEvents, getAIEventStats, aiEventDurationSec } from '$lib/api/ai-events';
+  import { listAIEvents, getAIEventStats, aiEventDurationSec, BROWSER_AI_SOURCE } from '$lib/api/ai-events';
+  import { getAiStatus } from '$lib/api/ai';
   import type { AIEvent, AIEventStats } from '$lib/api/ai-events';
   import { listCameras, getRecordingsTimeline } from '$lib/api';
   import type { Camera } from '$lib/api';
@@ -22,6 +23,9 @@
   let cameraFilter = $state('');
   let eventTypeFilter = $state('');
   let sourceFilter = $state('');
+  // Browser-side AI: when enabled, events can come from the local ONNX
+  // detector even without MiBeeVision, so the page must not be gated on it.
+  let browserAiEnabled = $state(false);
   // Vision consumer instances (multi-instance): drives the per-instance
   // monitor panels and the source filter options.
   let visionInstanceNames = $state<string[]>([]);
@@ -182,13 +186,18 @@
 
   onMount(async () => {
     try {
+      browserAiEnabled = (await getAiStatus()).enabled;
+    } catch {
+      browserAiEnabled = false;
+    }
+    try {
       const vs = await getVisionStatus();
       visionInstanceNames = (vs.instances ?? []).map((i) => i.name);
     } catch {
       visionInstanceNames = [];
     }
     await refreshMiBeeVisionStatus();
-    if (!getMiBeeVisionConnected()) return;
+    if (!getMiBeeVisionConnected() && !browserAiEnabled) return;
     try {
       cameras = await listCameras();
     } catch { /* ignore */ }
@@ -198,7 +207,7 @@
 
 <div class="p-4 md:p-6 max-w-6xl mx-auto">
   <!-- Not connected guard -->
-  {#if miBeeVisionLoaded && !miBeeVisionConnected}
+  {#if miBeeVisionLoaded && !miBeeVisionConnected && !browserAiEnabled}
     <div class="flex flex-col items-center justify-center py-20 text-center">
       <Brain size={48} class="text-gray-400 mb-4 opacity-50" />
       <h2 class="text-lg font-semibold th-text-primary mb-2">{t('aiEvents.notConnectedTitle')}</h2>
@@ -224,12 +233,14 @@
   </div>
 
   <!-- Consumer monitor (heartbeat v2 metrics, #671) -->
-  {#if visionInstanceNames.length > 1}
-    {#each visionInstanceNames as insName (insName)}
-      <VisionMonitorPanel instance={insName} />
-    {/each}
-  {:else}
-    <VisionMonitorPanel />
+  {#if miBeeVisionConnected}
+    {#if visionInstanceNames.length > 1}
+      {#each visionInstanceNames as insName (insName)}
+        <VisionMonitorPanel instance={insName} />
+      {/each}
+    {:else}
+      <VisionMonitorPanel />
+    {/if}
   {/if}
 
   <!-- Filters -->
@@ -246,9 +257,12 @@
       {/each}
     </select>
 
-    {#if visionInstanceNames.length > 0}
+    {#if visionInstanceNames.length > 0 || browserAiEnabled}
       <select class="input" bind:value={sourceFilter} onchange={onFilterChange} aria-label={t('aiEvents.sourceFilter')}>
         <option value="">{t('aiEvents.allSources')}</option>
+        {#if browserAiEnabled}
+          <option value={BROWSER_AI_SOURCE}>{t('aiEvents.sourceBrowser')}</option>
+        {/if}
         {#each visionInstanceNames as n (n)}
           <option value={n}>{n}</option>
         {/each}
@@ -301,7 +315,12 @@
               <!-- Severity badge -->
               <span class="px-2 py-0.5 rounded text-xs font-medium border {severityColors[evt.severity] || severityColors.info}">
                 {severityLabel(evt.severity)}
-              </span> {#if evt.source}<span class="px-2 py-0.5 rounded text-xs th-bg-muted th-text-secondary" data-testid="ai-event-source">{evt.source}</span>{/if}
+              </span>
+              {#if evt.source === BROWSER_AI_SOURCE}
+                <span class="px-2 py-0.5 rounded text-xs font-medium border border-cyan-500/40 bg-cyan-500/10 text-cyan-400" data-testid="ai-event-source-browser">{t('aiEvents.sourceBrowser')}</span>
+              {:else if evt.source}
+                <span class="px-2 py-0.5 rounded text-xs th-bg-muted th-text-secondary" data-testid="ai-event-source">{evt.source}</span>
+              {/if}
               <!-- Event info -->
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2">

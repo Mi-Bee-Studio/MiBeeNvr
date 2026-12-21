@@ -83,7 +83,7 @@ Operations at a glance, organized into four tabs:
 - **Storage trend** (default): a stacked daily-write chart per camera (custom SVG) — **the legend doubles as a camera selector** (click to isolate / toggle / click again to restore), each bar independently sorted by that day's write volume, hover a segment for the day's breakdown, one click flips the sort direction; the "Camera Status" card below shows **segment count and storage usage per row** (sortable headers), plus a per-camera storage card (usage, segments, share bar)
 - **Health history**: camera health-event timeline
 - **Transcoding history**: transcode job log
-- **AI Events**: detection events pushed by the server-side AI backend (MiBeeVision integration) — filter by camera and event type (zone entry / line crossing / loitering / object detected); each event can **jump to the matching recording moment**. Visible only when an external AI backend is configured
+- **AI Events**: detection events from both the server-side MiBeeVision integration and the browser-side ONNX detector on the monitoring wall (the latter carries a distinct "Browser AI" badge) — filter by camera, event type and source; each event can **jump to the matching recording moment**. Visible when MiBeeVision is configured or browser AI detection is enabled
 
 > Each row of the camera-status card expands into a **link-diagnosis tree** (capture source → hub → recording / live consumers / health / relay / sub-stream) — green = active, gray = idle, orange = anomalous, red = heavy frame loss. See [Observability](observability.md).
 

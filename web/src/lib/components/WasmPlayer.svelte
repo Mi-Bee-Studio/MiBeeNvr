@@ -19,7 +19,8 @@ import { WebGPURenderer } from '$lib/webgpu-renderer';
   import AiOverlay from './AiOverlay.svelte';
   import { type Detection } from '$lib/ai-detection/inference';
   import { getInferenceClient } from '$lib/ai-detection/inference-client';
-  import { getAIZones, getAiStatus, resolveAiSettings, getPerCameraAiSettings, type AiDetectionSettings, type Zone } from '$lib/api/ai';
+  import { BrowserEventReporter } from '$lib/ai-detection/event-reporter';
+  import { getAIZones, getAiStatus, resolveAiSettings, getPerCameraAiSettings, detectAiBackend, type AiDetectionSettings, type Zone } from '$lib/api/ai';
 
   let {
     cameraId,
@@ -152,6 +153,9 @@ let webgpuRenderer: WebGPURenderer | null = null;
   let aiError: string | null = $state(null);
   let aiZones: Zone[] = $state([]);
   let aiEnabled = false;
+  // Aggregates per-frame detections into closed AI events posted back to the
+  // NVR (source="browser", distinct from MiBeeVision events).
+  let aiEventReporter: BrowserEventReporter | null = null;
   // Busy guard (#187): a per-camera in-flight detect is tracked inside the
   // client (inference-client.ts pending map), so this flag now guards against
   // re-entry from the worker.onmessage 'frame' branch before the client even
@@ -669,6 +673,12 @@ function handleWebGpuLost() {
       });
       aiRegistered = true;
       aiEnabled = true;
+      aiEventReporter?.dispose();
+      aiEventReporter = new BrowserEventReporter({
+        cameraId,
+        model: modelUrl,
+        backend: detectAiBackend(),
+      });
     } catch (e) {
       // AI is a non-fatal overlay — never abort the video. Common failures are
       // deployment issues (404 on model, corrupt model → ERROR_CODE 7), so log
@@ -726,7 +736,10 @@ function handleWebGpuLost() {
       const newDetections = await client.detect(cameraId, cloned);
       // cloned is closed inside the worker; do NOT close it here (it was
       // transferred and is no longer accessible on the main thread).
-      detections = filterDetectionsByZones(newDetections);
+      detections = filterDetectionsByZones(newDetections, aiZones, cameraId, canvasWidth, canvasHeight);
+      // Aggregate into AI events for the NVR. Uses the zone-filtered boxes and
+      // the decoded frame size (bbox normalization); non-fatal by design.
+      aiEventReporter?.observe(detections, canvasWidth, canvasHeight);
     } catch (e) {
       // Non-fatal — keep showing last detections
       if (import.meta.env.DEV) console.warn('[WasmPlayer] AI detection error:', e);
@@ -858,6 +871,8 @@ function handleWebGpuLost() {
         getInferenceClient().disposeCamera(cameraId);
         aiRegistered = false;
       }
+      aiEventReporter?.dispose();
+      aiEventReporter = null;
       aiBusy = false;
     };
   });
@@ -896,6 +911,8 @@ onDestroy(cancelWasmFrame); onDestroy(() => {
       getInferenceClient().disposeCamera(cameraId);
       aiRegistered = false;
     }
+    aiEventReporter?.dispose();
+    aiEventReporter = null;
   });
 
   // ─── Derived ───────────────────────────────────────────────────────────

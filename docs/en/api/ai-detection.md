@@ -11,7 +11,7 @@ The backend's role is limited to:
 - **(a) Persisting AI config + ROI zones** — the endpoints below (all under `/api/ai/*`).
 - **(b) Serving the `.onnx` model file** to the browser — the public [`GET /models/{filename}`](#serve-model-file) route.
 
-The browser-side inference pipeline lives in `web/src/lib/ai-detection/` (`runtime.ts` = ONNX Runtime Web session, `inference.ts` = YOLOv11-nano preprocessing / NMS / EMA smoothing). There is **no** `POST /api/ai/enable`, `POST /api/ai/disable`, or `GET /api/ai/events` SSE endpoint — detection never flows through the backend.
+The browser-side inference pipeline lives in `web/src/lib/ai-detection/` (`runtime.ts` = ONNX Runtime Web session, `inference.ts` = YOLOv11-nano preprocessing / NMS / EMA smoothing). Raw frames and inference stay in the browser; the player only reports aggregated duration events back through [`POST /api/ai/events/browser`](#browser-detection-event-feedback) (stored in the same `ai_events` table Vision writes to). There is **no** `POST /api/ai/enable`, `POST /api/ai/disable`, or `GET /api/ai/events` SSE endpoint.
 
 > All `/api/ai/*` endpoints require HTTP Basic Auth. Only [`GET /models/{filename}`](#serve-model-file) is public.
 
@@ -320,3 +320,60 @@ All errors use the standard helper shape:
 | `400` | Bad request (invalid body, missing required field) |
 | `404` | Zone not found |
 | `409` | Conflict (duplicate zone name) |
+
+---
+
+## Browser Detection Event Feedback
+
+**Endpoint:** `POST /api/ai/events/browser`
+
+After the monitoring wall (`web/src/lib/components/WasmPlayer.svelte`) infers objects in the browser, it aggregates each appearance into one **closed duration event** (`started_at`..`ended_at`) and reports it to the NVR, which stores it in the same `ai_events` table MiBeeVision writes to. Raw frames and inference results never leave the browser; only the aggregated event metadata (class, max confidence, normalized bbox, time range) is uploaded.
+
+Differences from `POST /api/ai/events`:
+
+| | `POST /api/ai/events` | `POST /api/ai/events/browser` |
+|---|---|---|
+| Auth | API key (`mbv_`) | Browser session (`mbs_` / Basic Auth) |
+| `source` | API-key instance name | Forced to `browser` |
+| `event_type` | Any | `object_detected` only |
+| Notifications | Publishes `ai.event.created` | Not published (avoids a push per appearance) |
+
+**Request fields:**
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `camera_id` | yes | Camera ID |
+| `class_name` | yes | COCO class name (e.g. `person`, `car`), max 64 |
+| `confidence` | no | `[0, 1]`, max confidence over the appearance |
+| `bbox` | no | Normalized `[x1, y1, x2, y2]`, each value in `[0, 1]` |
+| `started_at` / `ended_at` | no | RFC3339; defaults to server time, max duration 5 minutes |
+| `zone_name` | no | ROI zone name |
+| `client_id` / `model` / `backend` | no | Stored in `metadata` for multi-tab and model attribution |
+
+**Request:**
+```bash
+curl -u admin:password -H "Content-Type: application/json" \
+  -d '{
+    "camera_id": "front-door",
+    "class_name": "person",
+    "confidence": 0.87,
+    "bbox": [0.12, 0.20, 0.45, 0.88],
+    "started_at": "2026-12-21T10:00:00Z",
+    "ended_at": "2026-12-21T10:00:05Z",
+    "client_id": "tab-7f3a",
+    "model": "/models/yolo11n.onnx",
+    "backend": "WebGPU"
+  }' \
+  "http://localhost:9090/api/ai/events/browser"
+```
+
+**Response:** `201 Created`
+```json
+{ "id": 7142, "status": "stored" }
+```
+
+When several tabs or walls report the same appearance, the server idempotently merges them inside one writer transaction on `camera_id + class_name + started_at` (±2 seconds): an existing row is returned as `200 OK` with the same `id` and `"status": "deduped"`, its `ended_at` extended to the later end and its `confidence` raised to the higher value; otherwise a new row is inserted. Because the lookup and write share a transaction, concurrent reports cannot create duplicates. Each camera is limited to 60 events per minute (`429` beyond that).
+
+> Events aggregate per camera + class: several objects of the same class in one frame become a single duration event (max confidence, latest bbox), not one row each. Distinguishing individual objects would require track IDs from inference first.
+
+The UI tells the origins apart via `source`: browser events render a "Browser AI" badge, while Vision instances keep their API-key name.

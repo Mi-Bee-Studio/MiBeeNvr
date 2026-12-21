@@ -50,6 +50,8 @@ import { parseServerDate, formatMergeWindowLabel, formatFileSize, mergeDurationI
     created_at: string; // ISO timestamp
     ended_at?: string; // ISO timestamp — end of a duration event (v47)
     event_type: string;
+    /** ai_events.source: 'browser' for the in-browser ONNX detector. */
+    source?: string;
     severity: 'info' | 'warning' | 'critical';
     class_name?: string;
     confidence?: number;

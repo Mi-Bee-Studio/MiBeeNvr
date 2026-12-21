@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getStats, listCameras, healthCheck, getSystemStats, getHealthCameras, getStatsTrends, getStatsCameras } from '$lib/api';
+  import { getStats, listCameras, healthCheck, getSystemStats, getHealthCameras, getStatsTrends, getStatsCameras, getAiStatus } from '$lib/api';
   import type { StorageStats, Camera, HealthResponse, SystemStats, CameraHealthDetail, CameraStorageStats } from '$lib/api';
   import { t } from '$lib/i18n';
   import { formatFileSize } from '$lib/format';
@@ -29,16 +29,16 @@
     activeTab = initialTab;
   });
 
-  // The AI Events tab exists only when MiBeeVision is configured (same
-  // visibility rule the old top-level nav item had — the page itself is a
-  // dashboard sub-page now).
+  // The AI Events tab exists when either AI source can produce events:
+  // MiBeeVision is configured, or the browser-side ONNX detector is enabled.
   let miBeeVisionConnected = $derived(getMiBeeVisionConnected());
+  let browserAiEnabled = $state(false);
 
   let tabs = $derived([
     { id: 'storage', label: t('dashboard.tab.storage'), icon: HardDrive },
     { id: 'health', label: t('dashboard.tab.health'), icon: Activity },
     { id: 'transcoding', label: t('dashboard.tab.transcoding'), icon: Cpu },
-    ...(miBeeVisionConnected ? [{ id: 'ai', label: t('dashboard.tab.ai'), icon: Brain }] : []),
+    ...(miBeeVisionConnected || browserAiEnabled ? [{ id: 'ai', label: t('dashboard.tab.ai'), icon: Brain }] : []),
   ]);
 
   function handleTabChange(tabId: string) {
@@ -396,6 +396,11 @@
   let dashboardPoller: ReturnType<typeof createPoll> | null = null;
 
   onMount(() => {
+    // Warm the browser-AI flag that gates the AI Events tab. Non-fatal: on
+    // error the tab simply stays hidden unless MiBeeVision is connected.
+    void getAiStatus()
+      .then((s) => { browserAiEnabled = s.enabled; })
+      .catch(() => {});
     loading = true;
     Promise.all([
       loadStats(),

@@ -390,15 +390,14 @@ If backend inference is ever reconsidered, it must run as an **out-of-process** 
 
 ## Backend AI API
 
-> **The backend performs NO AI inference and exposes no inference/event API.** Detection runs entirely in the browser (see `web/src/lib/ai-detection/`). The Go backend's only AI-related duties are (a) persisting config + ROI zones and (b) serving the model file.
-
-The backend API for AI is **config-only**:
+> **The backend performs NO AI inference.** Detection runs entirely in the browser (see `web/src/lib/ai-detection/`). The Go backend's AI-related duties are (a) persisting config + ROI zones, (b) serving the model file, and (c) storing the aggregated detection events the player reports back.
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/ai/status` | Read global AI config |
 | `PUT /api/ai/config` | Update config (enabled, thresholds, model URL) |
 | `GET`/`POST`/`PUT`/`DELETE /api/ai/zones[/{id}]` | ROI zone CRUD |
+| `POST /api/ai/events/browser` | Store aggregated browser detections (session auth, `source=browser`) |
 | `GET /models/{filename}` | Serve the `.onnx` model to the browser (**public**, no auth) |
 
 There is **no** `POST /api/ai/enable`, `POST /api/ai/disable`, or `GET /api/ai/events` SSE endpoint. For the full request/response contract, see [AI Detection API](api/ai-detection.md).
