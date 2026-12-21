@@ -282,6 +282,7 @@ func (cm *CleanupManager) RunOnce(ctx context.Context) error {
 	if err := cm.timeBasedCleanup(ctx); err != nil {
 		logger.Error("time-based cleanup error", "error", err)
 	}
+	cm.timelapseMergeCleanup(ctx)
 	cm.archivedRetentionCleanup(ctx)
 	cm.darkSegmentCleanup(ctx)
 	if err := cm.diskThresholdCleanup(ctx); err != nil {

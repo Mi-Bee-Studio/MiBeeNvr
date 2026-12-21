@@ -161,6 +161,8 @@ CLI tool for reclaiming historical accumulation:
 mibee-nvr repair prune-intermediate-mp4 --camera=cam-id --before=2026-07-01 --execute
 ```
 
+Periodic-merge outputs themselves follow `cleanup.retention_days`: each cleanup sweep deletes completed `timelapse_merges` rows whose merge window ended more than N days ago together with their `.mp4` output file under `<storage root>/periodic-merge/` (a missing file does not block removing the stale row, and paths outside the storage root are never touched). Outputs can still be removed manually earlier via `DELETE /api/timelapse/merges/{id}`.
+
 ## Dual-Mode Timelapse
 
 Dual-mode timelapse allows any RTSP camera to generate timelapse recordings without additional hardware requirements.

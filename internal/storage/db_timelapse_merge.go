@@ -163,6 +163,28 @@ func (d *DB) CountTimelapseMerges(ctx context.Context, f TimelapseMergeFilter) (
 	return total, nil
 }
 
+// ListExpiredTimelapseMerges returns merge rows whose window ended strictly
+// before cutoff, oldest window first. Used by cleanup retention to reclaim
+// periodic-merge outputs and their DB rows; rows without a window_end are
+// skipped.
+func (d *DB) ListExpiredTimelapseMerges(ctx context.Context, cutoff time.Time) ([]model.TimelapseMerge, error) {
+	q := selectTimelapseMergeColumns + ` FROM timelapse_merges WHERE window_end IS NOT NULL AND window_end < ? ORDER BY window_end ASC, id ASC`
+	rows, err := d.readConn().QueryContext(ctx, q, timeToDB(cutoff))
+	if err != nil {
+		return nil, fmt.Errorf("list expired timelapse merges: %w", err)
+	}
+	defer rows.Close()
+	var out []model.TimelapseMerge
+	for rows.Next() {
+		m, err := scanTimelapseMerge(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan expired timelapse merge: %w", err)
+		}
+		out = append(out, *m)
+	}
+	return out, rows.Err()
+}
+
 // DeleteTimelapseMerge removes a single timelapse merge row by id.
 // Does NOT delete the output file on disk — the caller is responsible for that
 // (mirror the recordings delete pattern: DB-first, then os.Remove).

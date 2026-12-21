@@ -203,6 +203,44 @@ func TestListTimelapseMerges_StatusFilter(t *testing.T) {
 	require.Equal(t, model.TimelapseMergeStatusFailed, failed[0].Status)
 }
 
+// TestListExpiredTimelapseMerges verifies the retention query used by the
+// cleanup sweeper: rows whose window has ended before the cutoff are returned
+// (oldest first) regardless of status, while rows ending at/after the cutoff
+// and rows without a window_end are left alone.
+func TestListExpiredTimelapseMerges(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	cutoff := now.Add(-30 * 24 * time.Hour)
+
+	insert := func(cam string, windowEnd time.Time, status string) int64 {
+		t.Helper()
+		m := newTimelapseMerge(cam, windowEnd.Add(-24*time.Hour), "natural-day")
+		m.Status = status
+		if status == model.TimelapseMergeStatusCompleted {
+			m.CompletedAt = windowEnd
+		}
+		id, err := db.InsertTimelapseMerge(ctx, m)
+		require.NoError(t, err)
+		return id
+	}
+
+	oldCompleted := insert("cam-old", now.Add(-31*24*time.Hour), model.TimelapseMergeStatusCompleted)
+	oldFailed := insert("cam-old", now.Add(-40*24*time.Hour), model.TimelapseMergeStatusFailed)
+	// Ends exactly at the cutoff: not strictly older, must survive.
+	_ = insert("cam-edge", cutoff, model.TimelapseMergeStatusCompleted)
+	recent := insert("cam-recent", now.Add(-24*time.Hour), model.TimelapseMergeStatusCompleted)
+
+	expired, err := db.ListExpiredTimelapseMerges(ctx, cutoff)
+	require.NoError(t, err)
+	require.Len(t, expired, 2)
+	require.Equal(t, oldFailed, expired[0].ID, "oldest window must come first")
+	require.Equal(t, oldCompleted, expired[1].ID)
+	for _, m := range expired {
+		require.NotEqual(t, recent, m.ID)
+	}
+}
+
 func TestDeleteTimelapseMerge(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()

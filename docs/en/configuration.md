@@ -1139,7 +1139,7 @@ camera_onboarding:
 - **Type**: integer
 - **Default**: 30
 - **Range**: 1-3650
-- **Description**: Delete recordings older than N days
+- **Description**: Delete recordings older than N days. The same retention also prunes periodic-merge outputs (`timelapse_merges` rows and their `.mp4` files under `<storage root>/periodic-merge/`) whose merge window ended more than N days ago
 - **Example**: `7`, `30`, `90`
 
 ### `cleanup.check_interval`
