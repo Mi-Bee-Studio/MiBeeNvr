@@ -161,7 +161,8 @@
       if (q) {
         const name = (c.name || '').toLowerCase();
         const group = (c.group || '').trim().toLowerCase();
-        if (!name.includes(q) && !group.includes(q)) return false;
+        const protocol = (c.protocol || '').toLowerCase();
+        if (!name.includes(q) && !group.includes(q) && !protocol.includes(q)) return false;
       }
       // Online-only hides OFFLINE cameras, but a selected one stays visible
       // (so the user can always see and uncheck what's already in the grid).
@@ -212,12 +213,47 @@
 </script>
 
 <div class="card p-4 mb-4">
-  <div class="flex items-center justify-between mb-3">
+  <div class="mb-2 flex items-center justify-between gap-2">
     <h3 class="text-sm font-semibold th-text-primary">{t('dashboard.selectCameras')}</h3>
-    <span class="text-xs th-text-muted">{pendingCameraIds.length} / {effectiveMax} · {t('dashboard.maxCameras')}</span>
+    <span class="flex items-center gap-1.5 text-xs th-text-muted">
+      <span class="font-semibold {pendingCameraIds.length >= effectiveMax ? 'text-amber-500' : 'th-text-primary'}">{pendingCameraIds.length}</span>
+      / {effectiveMax}
+      {#if pendingCameraIds.length >= effectiveMax}
+        <span class="badge badge-warning">{t('dashboard.selectionFullShort')}</span>
+      {/if}
+    </span>
+  </div>
+  <div class="mb-3 h-1 overflow-hidden rounded-full th-bg-tertiary" aria-hidden="true">
+    <div class="h-full rounded-full bg-[var(--color-primary)] transition-all" style="width: {Math.min(100, (pendingCameraIds.length / Math.max(effectiveMax, 1)) * 100)}%"></div>
   </div>
 
-  <!-- Toolbar: search + online-only filter + clear -->
+  <!-- Selected chips (ordered — grid position order) -->
+  {#if pendingCameraIds.length > 0}
+    <div class="flex flex-wrap gap-1.5 mb-3">
+      {#each pendingCameraIds as id, i (id)}
+        {@const chipCam = allCameras.find(c => c.id === id)}
+        <span class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[var(--color-primary)] text-white text-xs">
+          <span class="opacity-70">{i + 1}.</span>
+          {chipCam?.name || id}
+          <button
+            type="button"
+            class="p-0.5 rounded-full hover:bg-white/20 transition-colors"
+            onclick={() => toggleCameraSelection(id)}
+            aria-label={t('dashboard.removeCamera')}
+            title={t('dashboard.removeCamera')}
+          >
+            <X size={12} />
+          </button>
+        </span>
+      {/each}
+    </div>
+  {/if}
+
+  {#if pendingCameraIds.length > 1}
+    <p class="mb-3 text-[11px] th-text-muted">{t('dashboard.dragHint')}</p>
+  {/if}
+
+  <!-- Selection toolbar: find cameras and manage the pending set -->
   <div class="flex flex-wrap items-center gap-2 mb-3">
     <div class="relative flex-1 min-w-[180px]">
       <Search size={14} class="absolute left-2.5 top-1/2 -translate-y-1/2 th-text-muted pointer-events-none" />
@@ -232,59 +268,73 @@
       <input type="checkbox" bind:checked={onlineOnly} class="accent-[var(--color-primary)]" />
       {t('dashboard.onlineOnly')}
     </label>
-    <!-- Wall capacity + photo-wall toggle (#1072): capacity is clamped by
-         the server's HLS preview budget; the photo wall only exists
-         above 4 tiles. -->
-    <!-- Capacity + rotation are in-page chip groups, NOT native <select>:
-         embedded-webview panes render the native popup outside the
-         page's control — it can drift past the window edge and its
-         click landing points shift, accidentally toggling neighboring
-         controls. -->
-    <div
-      class="flex items-center gap-1.5 text-xs th-text-secondary whitespace-nowrap select-none"
-      role="group"
-      aria-label={t('dashboard.gridCapacity')}
+    <button
+      class="btn btn-ghost text-xs px-2 py-1"
+      onclick={clearPendingSelection}
+      disabled={pendingCameraIds.length === 0}
     >
-      <span>{t('dashboard.gridCapacity')}</span>
-      <div class="flex items-center gap-1">
-        {#each MAX_GRID_CAMERAS_OPTIONS as n (n)}
-          {@const overBudget = n > Math.max(serverBudget, CLASSIC_GRID_SIZE)}
-          <button
-            type="button"
-            class="opt-chip {maxGridCameras === n ? 'opt-chip-active' : ''}"
-            disabled={overBudget}
-            aria-pressed={maxGridCameras === n}
-            title={overBudget ? t('dashboard.budgetHint', { budget: serverBudget }) : `${n}`}
-            onclick={() => onchangecapacity(n)}
-          >{n}</button>
-        {/each}
-      </div>
+      {t('dashboard.clearSelection')}
+    </button>
+  </div>
+
+  <!-- Display settings: preview count, photo wall, rotation and templates -->
+  <div class="mb-3 space-y-3 rounded-lg border th-border p-3">
+    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <h4 class="text-xs font-semibold th-text-primary">{t('dashboard.displaySection')}</h4>
+      <span class="text-[11px] th-text-muted">{t('dashboard.capacityHint', { budget: serverBudget })}</span>
     </div>
-    <label
-      class="flex items-center gap-1.5 text-xs th-text-secondary cursor-pointer whitespace-nowrap select-none {maxGridCameras > 4 ? '' : 'opacity-50 pointer-events-none'}"
-      title={t('dashboard.photoWallHint')}
-    >
-      <input type="checkbox" checked={photoWall} onchange={togglePhotoWall} disabled={maxGridCameras <= 4} class="accent-[var(--color-primary)]" />
-      {t('dashboard.photoWall')}
-    </label>
-    <div
-      class="flex items-center gap-1.5 text-xs th-text-secondary whitespace-nowrap select-none {photoWall && maxGridCameras > 4 ? '' : 'opacity-50 pointer-events-none'}"
-      role="group"
-      aria-label={t('dashboard.wallRotation')}
-      title={t('dashboard.wallRotationHint')}
-    >
-      <span>{t('dashboard.wallRotation')}</span>
-      <div class="flex items-center gap-1">
-        {#each WALL_ROTATION_OPTIONS as s (s)}
-          <button
-            type="button"
-            class="opt-chip {rotationSecs === s ? 'opt-chip-active' : ''}"
-            disabled={!(photoWall && maxGridCameras > 4)}
-            aria-pressed={rotationSecs === s}
-            onclick={() => changeWallRotation(s)}
-          >{s === 0 ? t('dashboard.wallRotation.off') : s === 300 ? '5min' : `${s}s`}</button>
-        {/each}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div
+        class="flex items-center gap-1.5 text-xs th-text-secondary whitespace-nowrap select-none"
+        role="group"
+        aria-label={t('dashboard.gridCapacity')}
+      >
+        <span>{t('dashboard.gridCapacity')}</span>
+        <div class="flex items-center gap-1">
+          {#each MAX_GRID_CAMERAS_OPTIONS as n (n)}
+            {@const overBudget = n > Math.max(serverBudget, CLASSIC_GRID_SIZE)}
+            <button
+              type="button"
+              class="opt-chip {maxGridCameras === n ? 'opt-chip-active' : ''}"
+              disabled={overBudget}
+              aria-pressed={maxGridCameras === n}
+              title={overBudget ? t('dashboard.budgetHint', { budget: serverBudget }) : `${n}`}
+              onclick={() => onchangecapacity(n)}
+            >{n}</button>
+          {/each}
+        </div>
       </div>
+      {#if maxGridCameras > 4}
+        <label
+          class="flex items-center gap-1.5 text-xs th-text-secondary cursor-pointer whitespace-nowrap select-none"
+          title={t('dashboard.photoWallHint')}
+        >
+          <input type="checkbox" checked={photoWall} onchange={togglePhotoWall} class="accent-[var(--color-primary)]" />
+          {t('dashboard.photoWall')}
+        </label>
+        {#if photoWall}
+          <div
+            class="flex items-center gap-1.5 text-xs th-text-secondary whitespace-nowrap select-none"
+            role="group"
+            aria-label={t('dashboard.wallRotation')}
+            title={t('dashboard.wallRotationHint')}
+          >
+            <span>{t('dashboard.wallRotation')}</span>
+            <div class="flex items-center gap-1">
+              {#each WALL_ROTATION_OPTIONS as secs (secs)}
+                <button
+                  type="button"
+                  class="opt-chip {rotationSecs === secs ? 'opt-chip-active' : ''}"
+                  aria-pressed={rotationSecs === secs}
+                  onclick={() => changeWallRotation(secs)}
+                >{secs === 0 ? t('dashboard.wallRotation.off') : secs === 300 ? '5min' : `${secs}s`}</button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      {:else}
+        <span class="text-[11px] th-text-muted">{t('dashboard.photoWallNeedsFour')}</span>
+      {/if}
     </div>
     {#if photoWall && maxGridCameras > 4}
       <!-- Wall layout templates (#1072): chips render live mini
@@ -320,15 +370,8 @@
       </div>
     {/if}
     {#if gridCapacityOptions.length < MAX_GRID_CAMERAS_OPTIONS.length}
-      <p class="w-full text-[11px] th-text-muted">{t('dashboard.budgetHint', { budget: serverBudget })}</p>
+      <p class="text-[11px] th-text-muted">{t('dashboard.budgetHint', { budget: serverBudget })}</p>
     {/if}
-    <button
-      class="btn btn-ghost text-xs px-2 py-1"
-      onclick={clearPendingSelection}
-      disabled={pendingCameraIds.length === 0}
-    >
-      {t('dashboard.clearSelection')}
-    </button>
   </div>
 
   <!-- Layout storage source (#1207): the browser cache is the per-device
@@ -358,6 +401,54 @@
       >{t('dashboard.layoutReload')}</button>
     {/if}
     <span class="text-[11px] th-text-muted">{t('dashboard.layoutSourceHint')}</span>
+  </div>
+
+  {#if pendingCameraIds.length >= effectiveMax}
+    <p class="mb-2 text-[11px] text-amber-500">{t('dashboard.selectionFull', { max: effectiveMax })}</p>
+  {/if}
+
+  <!-- Grouped, filtered camera list -->
+  <div class="space-y-0.5 max-h-[50vh] overflow-y-auto mb-4">
+    {#each pickerSections as sec (sec.name)}
+      <div class="pt-1.5">
+        <div class="flex items-center gap-2 px-2 py-1 sticky top-0 bg-[var(--bg-elevated)] z-[1]">
+          <span class="text-[11px] font-semibold th-text-secondary tracking-wide">{sec.name || t('cameras.groupUngrouped')}</span>
+          <span class="text-[11px] th-text-muted">{sec.cameras.length}</span>
+          <div class="flex-1 border-t th-border opacity-50"></div>
+          <button
+            type="button"
+            class="inline-flex items-center gap-0.5 text-[11px] hover:underline disabled:opacity-40 disabled:no-underline"
+            style="color: var(--color-primary);"
+            disabled={pendingCameraIds.length >= effectiveMax}
+            onclick={() => addGroupToSelection(sec.name)}
+            title={pendingCameraIds.length >= effectiveMax
+              ? t('dashboard.selectionFull', { max: effectiveMax })
+              : t('dashboard.addGroupHint')}
+          >
+            <Plus size={11} />
+            {t('dashboard.addGroup')}
+          </button>
+        </div>
+        {#each sec.cameras as camera (camera.id)}
+          {@const online = isCameraOnline(camera)}
+          <label class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--bg-tertiary)] cursor-pointer transition-colors">
+            <input
+              type="checkbox"
+              checked={pendingCameraIds.includes(camera.id)}
+              onchange={() => toggleCameraSelection(camera.id)}
+              disabled={!pendingCameraIds.includes(camera.id) && pendingCameraIds.length >= effectiveMax}
+              class="accent-[var(--color-primary)]"
+            />
+            <span class="w-1.5 h-1.5 rounded-full shrink-0 {online ? 'bg-emerald-500' : 'bg-gray-400'}"
+              title={online ? t('cameras.statusRecording') : t('cameras.statusStopped')}></span>
+            <span class="text-sm th-text-primary truncate">{camera.name || camera.id}</span>
+            <span class="text-xs th-text-muted ml-auto shrink-0">{camera.protocol}</span>
+          </label>
+        {/each}
+      </div>
+    {:else}
+      <p class="text-xs th-text-muted px-2 py-6 text-center">{t('dashboard.noMatch')}</p>
+    {/each}
   </div>
 
   <!-- Saved wall combinations (max 3): one-click switch between named
@@ -413,71 +504,6 @@
     {/if}
   </div>
 
-  <!-- Selected chips (ordered — grid position order) -->
-  {#if pendingCameraIds.length > 0}
-    <div class="flex flex-wrap gap-1.5 mb-3">
-      {#each pendingCameraIds as id, i (id)}
-        {@const chipCam = allCameras.find(c => c.id === id)}
-        <span class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[var(--color-primary)] text-white text-xs">
-          <span class="opacity-70">{i + 1}.</span>
-          {chipCam?.name || id}
-          <button
-            type="button"
-            class="p-0.5 rounded-full hover:bg-white/20 transition-colors"
-            onclick={() => toggleCameraSelection(id)}
-            aria-label={t('dashboard.removeCamera')}
-            title={t('dashboard.removeCamera')}
-          >
-            <X size={12} />
-          </button>
-        </span>
-      {/each}
-    </div>
-  {/if}
-
-  <!-- Grouped, filtered camera list -->
-  <div class="space-y-0.5 max-h-72 overflow-y-auto mb-4">
-    {#each pickerSections as sec (sec.name)}
-      <div class="pt-1.5">
-        <div class="flex items-center gap-2 px-2 py-1 sticky top-0 bg-[var(--bg-elevated)] z-[1]">
-          <span class="text-[11px] font-semibold th-text-secondary tracking-wide">{sec.name || t('cameras.groupUngrouped')}</span>
-          <span class="text-[11px] th-text-muted">{sec.cameras.length}</span>
-          <div class="flex-1 border-t th-border opacity-50"></div>
-          {#if pendingCameraIds.length < effectiveMax}
-            <button
-              type="button"
-              class="inline-flex items-center gap-0.5 text-[11px] hover:underline"
-              style="color: var(--color-primary);"
-              onclick={() => addGroupToSelection(sec.name)}
-              title={t('dashboard.addGroupHint')}
-            >
-              <Plus size={11} />
-              {t('dashboard.addGroup')}
-            </button>
-          {/if}
-        </div>
-        {#each sec.cameras as camera (camera.id)}
-          {@const online = isCameraOnline(camera)}
-          <label class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--bg-tertiary)] cursor-pointer transition-colors">
-            <input
-              type="checkbox"
-              checked={pendingCameraIds.includes(camera.id)}
-              onchange={() => toggleCameraSelection(camera.id)}
-              disabled={!pendingCameraIds.includes(camera.id) && pendingCameraIds.length >= effectiveMax}
-              class="accent-[var(--color-primary)]"
-            />
-            <span class="w-1.5 h-1.5 rounded-full shrink-0 {online ? 'bg-emerald-500' : 'bg-gray-400'}"
-              title={online ? t('cameras.statusRecording') : t('cameras.statusStopped')}></span>
-            <span class="text-sm th-text-primary truncate">{camera.name || camera.id}</span>
-            <span class="text-xs th-text-muted ml-auto shrink-0">{camera.protocol}</span>
-          </label>
-        {/each}
-      </div>
-    {:else}
-      <p class="text-xs th-text-muted px-2 py-6 text-center">{t('dashboard.noMatch')}</p>
-    {/each}
-  </div>
-
   <div class="flex justify-end gap-2">
     <button
       class="btn btn-ghost text-sm px-3 py-1.5"
@@ -489,7 +515,71 @@
       class="btn btn-primary text-sm px-3 py-1.5"
       onclick={onapply}
     >
-      {t('dashboard.apply')}
+      {t('dashboard.apply')} ({pendingCameraIds.length})
     </button>
   </div>
 </div>
+
+<style>
+  /* In-page replacements for native <select>: embedded webviews render the
+     native popup outside the page, where its click targets drift. These rules
+     must live in THIS component (Svelte scopes styles per component, so the
+     old copies in Surveillance.svelte never applied here). */
+  .opt-chip {
+    padding: 2px 8px;
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
+    border-radius: var(--radius-md, 6px);
+    background: transparent;
+    font-size: 11px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color var(--duration-fast, 120ms) ease;
+  }
+  .opt-chip:hover:not(:disabled) {
+    border-color: var(--color-primary, #8b5cf6);
+  }
+  .opt-chip:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .opt-chip-active {
+    border-color: var(--color-primary, #8b5cf6);
+    background: color-mix(in srgb, var(--color-primary, #8b5cf6) 14%, transparent);
+    font-weight: 600;
+  }
+  .wall-tpl-chip {
+    padding: 4px;
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
+    border-radius: var(--radius-md, 6px);
+    background: transparent;
+    cursor: pointer;
+    line-height: 0;
+    transition: border-color var(--duration-fast, 120ms) ease;
+  }
+  .wall-tpl-chip:hover:not(:disabled) {
+    border-color: var(--color-primary, #8b5cf6);
+  }
+  .wall-tpl-chip:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .wall-tpl-chip-active {
+    border-color: var(--color-primary, #8b5cf6);
+    box-shadow: 0 0 0 1px var(--color-primary, #8b5cf6);
+  }
+  .wall-tpl-preview {
+    display: grid;
+    grid-auto-flow: dense;
+    grid-auto-rows: 6px;
+    gap: 1px;
+    width: 54px;
+  }
+  .wall-tpl-cell {
+    background: var(--color-text-muted, rgba(150, 150, 150, 0.55));
+    border-radius: 1px;
+    min-width: 0;
+  }
+  .wall-tpl-featured {
+    background: var(--color-primary, #8b5cf6);
+  }
+</style>
