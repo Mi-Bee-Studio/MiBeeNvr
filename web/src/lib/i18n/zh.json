@@ -2445,6 +2445,7 @@
   "cameras.groupUngrouped": "未分组",
   "cameras.createGroup": "新建分组",
   "cameras.headerStats": "{active} 台活跃 · {archived} 台已归档",
+  "cameras.hideOffline": "隐藏离线",
   "cameras.searchPlaceholder": "搜索设备名称、分组、地址或协议…",
   "cameras.searchClear": "清除搜索",
   "cameras.searchEmpty": "没有匹配的设备",

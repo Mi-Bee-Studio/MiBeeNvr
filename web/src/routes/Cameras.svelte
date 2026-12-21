@@ -6,7 +6,7 @@
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
   import { cameraAddedNotice, type CameraAddedEvent } from '$lib/camera-added-event';
-  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown, Search, X } from 'lucide-svelte';
+  import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown, Search, X, Eye, EyeOff } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import { createPoll } from '$lib/poll';
   import AddDeviceFlow from '$lib/components/AddDeviceFlow.svelte';
@@ -71,11 +71,18 @@
   // pre-audio look.
   let typeFilter = $state<DeviceTypeFilter>('all');
   let searchQuery = $state('');
+  let hideOffline = $state(false);
   const deviceCounts = $derived(countDeviceTypes(cameras));
   const audioCount = $derived(deviceCounts.audio);
   const thermalCount = $derived(deviceCounts.thermal);
   const cameraCount = $derived(deviceCounts.camera);
-  const filteredCameras = $derived(cameras.filter((c) => matchesDeviceTypeFilter(c, typeFilter)));
+  function isOfflineCamera(c: Camera): boolean {
+    const st = (c.status || '').toLowerCase();
+    return st === 'stopped' || st === 'error';
+  }
+  const filteredCameras = $derived(
+    cameras.filter((c) => matchesDeviceTypeFilter(c, typeFilter) && (!hideOffline || !isOfflineCamera(c))),
+  );
   const searchedCameras = $derived(
     searchQuery.trim() ? filteredCameras.filter((c) => matchesCameraSearch(c, searchQuery)) : filteredCameras,
   );
@@ -478,7 +485,8 @@
   }
 
   function openEditForm(camera: Camera) {
-    editingCamera = camera;
+    // Same affordance as the card: clicking edit again closes the inline form.
+    editingCamera = editingCamera?.id === camera.id ? null : camera;
   }
 
   function handleFormSave() {
@@ -724,6 +732,16 @@
               <List size={16} />
             </button>
           </div>
+          <button
+            type="button"
+            class="btn btn-ghost p-2"
+            aria-pressed={hideOffline}
+            title={hideOffline ? t('dashboard.showAll') : t('cameras.hideOffline')}
+            aria-label={hideOffline ? t('dashboard.showAll') : t('cameras.hideOffline')}
+            onclick={() => (hideOffline = !hideOffline)}
+          >
+            {#if hideOffline}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
+          </button>
           {#if hasGroups}
             <!-- Single toggle: collapse all / expand all (user request 2026-11-30) -->
             <button type="button" class="btn btn-ghost p-2"
@@ -961,7 +979,12 @@
           {/if}
           {#if filteredCameras.length === 0}
             <div class="card border th-border p-8 text-center mt-4 text-sm th-text-muted">
-              {t('cameras.filter.empty')}
+              <p>{t('cameras.filter.empty')}</p>
+              {#if hideOffline || typeFilter !== 'all'}
+                <button type="button" class="btn btn-ghost btn-sm mt-3" onclick={() => { hideOffline = false; typeFilter = 'all'; }}>
+                  {t('dashboard.showAll')}
+                </button>
+              {/if}
             </div>
           {:else if searchedCameras.length === 0}
             <div class="card border th-border p-8 text-center mt-4 text-sm th-text-muted">
@@ -1060,6 +1083,10 @@
                         <CameraListRow
                           {camera}
                           health={healthData[camera.id]}
+                          selectable={true}
+                          selected={selectedIds.has(camera.id)}
+                          onselect={toggleSelected}
+                          onsaveName={handleSaveName}
                           onedit={openEditForm}
                           ondelete={openArchiveConfirm}
                           onstart={handleStartCamera}
@@ -1070,7 +1097,16 @@
                         />
                         <!-- Inline Edit Form for this camera -->
                         {#if editingCamera && editingCamera.id === camera.id}
-                          <div class="animate-slide-down">
+                          <div class="animate-slide-down relative">
+                            <button
+                              type="button"
+                              class="btn btn-ghost absolute right-3 top-3 z-10 p-1"
+                              onclick={handleFormCancel}
+                              aria-label={t('common.close')}
+                              title={t('common.close')}
+                            >
+                              <X size={16} />
+                            </button>
                             <CameraForm
                               {editingCamera}
                               {protocols}
@@ -1111,7 +1147,16 @@
                         </div>
                         <!-- Inline Edit Form for this camera -->
                         {#if editingCamera && editingCamera.id === camera.id}
-                          <div class="col-span-1 sm:col-span-2 lg:col-span-3 animate-slide-down">
+                          <div class="col-span-1 sm:col-span-2 lg:col-span-3 animate-slide-down relative">
+                            <button
+                              type="button"
+                              class="btn btn-ghost absolute right-3 top-3 z-10 p-1"
+                              onclick={handleFormCancel}
+                              aria-label={t('common.close')}
+                              title={t('common.close')}
+                            >
+                              <X size={16} />
+                            </button>
                             <CameraForm
                               {editingCamera}
                               {protocols}

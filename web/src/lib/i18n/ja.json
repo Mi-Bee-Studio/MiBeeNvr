@@ -2445,6 +2445,7 @@
   "cameras.groupUngrouped": "グループなし",
   "cameras.createGroup": "新しいグループ",
   "cameras.headerStats": "{active} 台アクティブ · {archived} 台アーカイブ",
+  "cameras.hideOffline": "オフラインを隠す",
   "cameras.searchPlaceholder": "デバイス名・グループ・アドレスで検索…",
   "cameras.searchClear": "検索をクリア",
   "cameras.searchEmpty": "検索に一致するデバイスがありません",

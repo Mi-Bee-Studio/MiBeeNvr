@@ -2445,6 +2445,7 @@
   "cameras.groupUngrouped": "Без группы",
   "cameras.createGroup": "Новая группа",
   "cameras.headerStats": "{active} активных · {archived} в архиве",
+  "cameras.hideOffline": "Скрыть офлайн",
   "cameras.searchPlaceholder": "Поиск по имени, группе или адресу…",
   "cameras.searchClear": "Очистить поиск",
   "cameras.searchEmpty": "Нет устройств, соответствующих поиску",
