@@ -177,21 +177,22 @@ type Handler struct {
 	// playbackBudget opts media serving into the shared I/O budget as the
 	// "playback" tenant (#886, gray-release). nil (default) = ServeFile
 	// semantics unchanged.
-	playbackBudget atomic.Pointer[iobudget.Limiter]
-	db             *storage.DB
-	store          *storage.Manager
-	authMW         func(http.Handler) http.Handler
-	config         *config.Config
-	camMgr         *camera.CameraManager
-	hlsMgr         *hls.Manager
-	webrtcMgr      *webrtc.Manager
-	flvMgr         *flv.Manager
-	wsMgr          *wsstream.Manager
-	viewerStore    *viewer.Store
-	viewerLogin    ViewerLoginFn
-	configPath     string
-	clipSvc        *ClipService
-	rum            *rumStats
+	playbackBudget   atomic.Pointer[iobudget.Limiter]
+	db               *storage.DB
+	store            *storage.Manager
+	authMW           func(http.Handler) http.Handler
+	config           *config.Config
+	camMgr           *camera.CameraManager
+	hlsMgr           *hls.Manager
+	webrtcMgr        *webrtc.Manager
+	flvMgr           *flv.Manager
+	wsMgr            *wsstream.Manager
+	viewerStore      *viewer.Store
+	viewerLogin      ViewerLoginFn
+	p2pBindingTokens p2pBindingTokenCache
+	configPath       string
+	clipSvc          *ClipService
+	rum              *rumStats
 	// snapStore owns the shared JPEG-still TTL cache (snapshot / latest-frame /
 	// HLS stale-serve) — state lives in the streamsapi domain package, the
 	// capturer is wired here and forwarded into its Deps.

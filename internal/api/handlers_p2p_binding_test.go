@@ -18,16 +18,19 @@ import (
 )
 
 type bindingPlatformStub struct {
-	mu             sync.Mutex
-	accessToken    string
-	bindings       []map[string]any
-	quota          int
-	unbindCalls    []string
-	unbindStatus   int
-	lastUnbindAuth string
-	deviceID       string
-	productID      string
-	url            string
+	mu                sync.Mutex
+	accessToken       string
+	bindings          []map[string]any
+	quota             int
+	unbindCalls       []string
+	unbindStatus      int
+	lastUnbindAuth    string
+	deviceID          string
+	productID         string
+	url               string
+	reEnrollInitCalls int
+	reEnrollCalls     int
+	reEnrollTTL       int
 }
 
 func newBindingPlatformStub(t *testing.T, wantPub ed25519.PublicKey) *bindingPlatformStub {
@@ -39,6 +42,7 @@ func newBindingPlatformStub(t *testing.T, wantPub ed25519.PublicKey) *bindingPla
 			{"nvr_local_account": "guest1", "app_account_id": "bob"},
 		},
 		unbindStatus: http.StatusOK,
+		reEnrollTTL:  3600,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -48,6 +52,9 @@ func newBindingPlatformStub(t *testing.T, wantPub ed25519.PublicKey) *bindingPla
 			stub.mu.Lock()
 			stub.deviceID = body["device_id"]
 			stub.productID = body["product_id"]
+			stub.reEnrollInitCalls++
+			challenge := "chal-1"
+			_ = challenge
 			stub.mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]string{"challenge": "chal-1"})
 		case "/device/re-enroll":
@@ -57,7 +64,12 @@ func newBindingPlatformStub(t *testing.T, wantPub ed25519.PublicKey) *bindingPla
 			require.NoError(t, err)
 			msg := "mibee-re-enroll:v1:" + body["product_id"] + ":" + body["device_id"] + ":" + body["challenge"]
 			require.True(t, ed25519.Verify(wantPub, []byte(msg), sig))
-			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": stub.accessToken})
+			stub.mu.Lock()
+			stub.reEnrollCalls++
+			tok := stub.accessToken
+			ttl := stub.reEnrollTTL
+			stub.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "expires_in": ttl})
 		case "/api/device/bindings":
 			require.Equal(t, "Bearer "+stub.accessToken, r.Header.Get("Authorization"))
 			stub.mu.Lock()
@@ -138,6 +150,30 @@ func TestP2PBindingQRAndPlatformProjection(t *testing.T) {
 	var view2 p2pBindingView
 	require.NoError(t, json.Unmarshal(rr2.Body.Bytes(), &view2))
 	require.NotEqual(t, view.QrPayload, view2.QrPayload)
+
+	// Token cache: two consecutive binding reads must mint the device access
+	// token only once (re-enroll is rate limited per device — polling must not
+	// trigger it again).
+	stub.mu.Lock()
+	initCalls := stub.reEnrollInitCalls
+	reEnrollCalls := stub.reEnrollCalls
+	stub.mu.Unlock()
+	require.Equal(t, 1, initCalls, "re-enroll init must be cached across polls")
+	require.Equal(t, 1, reEnrollCalls)
+
+	// A platform 401 invalidates the cache and retries once with a fresh token.
+	stub.mu.Lock()
+	stub.accessToken = "dev-tok-2"
+	stub.mu.Unlock()
+	h.invalidateBindingAccessToken()
+	rr3 := doRequest(t, r, "GET", "/api/p2p/binding/status", nil, "", "")
+	require.Equal(t, http.StatusOK, rr3.Code, rr3.Body.String())
+	var view3 p2pBindingView
+	require.NoError(t, json.Unmarshal(rr3.Body.Bytes(), &view3))
+	require.True(t, view3.PlatformOK, view3.PlatformError)
+	stub.mu.Lock()
+	require.Equal(t, 2, stub.reEnrollCalls)
+	stub.mu.Unlock()
 }
 
 func TestP2PBindingUnbindCallsPlatform(t *testing.T) {
