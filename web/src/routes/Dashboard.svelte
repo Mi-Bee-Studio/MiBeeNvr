@@ -542,12 +542,12 @@
             </div>
             <div class="mt-auto flex items-center justify-between gap-2 text-[10px] th-text-secondary">
               <span class="truncate">
-                {#if loadOne !== null}load {loadOne.toFixed(2)}{/if}
+                {#if loadOne !== null}{t('stats.load')} {loadOne.toFixed(2)}{/if}
                 {#if iowaitPercent && parseFloat(iowaitPercent) >= 20} · IO {iowaitPercent}{/if}
               </span>
               {#if dbTxnTop}
                 <span class="truncate" title="db {dbTxnTop[0].perSecond.toFixed(1)}/s · {dbTxnTop[0].name} · avg {dbTxnTop[0].avgMs.toFixed(1)} ms">
-                  db {dbTxnTop[0].perSecond.toFixed(1)}/s
+                  {t('stats.db')} {dbTxnTop[0].perSecond.toFixed(1)}/s
                 </span>
               {/if}
             </div>
