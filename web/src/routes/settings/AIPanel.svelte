@@ -9,7 +9,7 @@
   import { formatRelativeTime } from '$lib/format';
   import type { Camera, Zone, PerCameraAiState, AiModelInfo } from '$lib/api';
   import { COCO_CLASSES } from '$lib/ai-detection/inference';
-  import { cleanVisionInstances as cleanInvalidInstances, invalidVisionInstanceIndexes } from '$lib/vision-instances';
+  import { cleanVisionInstances as cleanInvalidInstances, invalidVisionInstanceIndexes, maxVisionInstances } from '$lib/vision-instances';
   import { t } from '$lib/i18n';
   import { Plus, Trash2, X, Copy, Check, ChevronDown } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
@@ -120,7 +120,20 @@
   const visionInstancesDirty = $derived(
     visionInstancesLoaded && JSON.stringify(visionInstances) !== originalVisionInstances
   );
-  const invalidVisionInstanceCount = $derived(invalidVisionInstanceIndexes(visionInstances).length);
+  const onlineCameraCount = $derived(
+    allCameras.filter((c) => ['recording', 'active', 'reconnecting'].includes((c.status || '').toLowerCase())).length,
+  );
+  const effectiveMaxVisionInstances = $derived(maxVisionInstances(onlineCameraCount));
+  const activeVisionKeyNames = $derived(new Set(mibeeVisionKeys.filter((k) => !k.revoked).map((k) => k.name)));
+  const neverUsedVisionKeyNames = $derived(
+    new Set(mibeeVisionKeys.filter((k) => !k.revoked && !k.last_used).map((k) => k.name)),
+  );
+  const invalidVisionInstanceCount = $derived(
+    invalidVisionInstanceIndexes(visionInstances, {
+      activeKeyNames: activeVisionKeyNames,
+      neverUsedKeyNames: neverUsedVisionKeyNames,
+    }).length,
+  );
 
   function addVisionInstance() {
     visionInstances = [
@@ -775,7 +788,10 @@
            per-camera routing = all enabled instances. -->
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-sm font-medium th-text-primary">{t('settings.mibeevision.instances.title')}</span>
+          <span class="text-sm font-medium th-text-primary">
+            {t('settings.mibeevision.instances.title')}
+            <span class="ml-1 text-xs font-normal th-text-muted">{visionInstances.length} / {effectiveMaxVisionInstances}</span>
+          </span>
           <div class="flex items-center gap-1">
             <button
               type="button"
@@ -789,13 +805,26 @@
               <Trash2 size={14} />
               {t('settings.mibeevision.instances.cleanup', { count: invalidVisionInstanceCount })}
             </button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={addVisionInstance}>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onclick={addVisionInstance}
+              disabled={visionInstances.length >= effectiveMaxVisionInstances}
+              title={visionInstances.length >= effectiveMaxVisionInstances
+                ? t('settings.mibeevision.instances.limitHint', { max: effectiveMaxVisionInstances })
+                : undefined}
+            >
               <Plus size={14} />
               {t('settings.mibeevision.instances.add')}
             </button>
           </div>
         </div>
         <p class="text-xs th-text-tertiary">{t('settings.mibeevision.instances.hint')}</p>
+        {#if visionInstances.length > effectiveMaxVisionInstances}
+          <p class="text-xs th-color-danger">
+            {t('settings.mibeevision.instances.overLimit', { max: effectiveMaxVisionInstances })}
+          </p>
+        {/if}
         {#if visionInstances.length === 0}
           <p class="text-xs th-text-tertiary">{t('settings.mibeevision.instances.empty')}</p>
         {:else}

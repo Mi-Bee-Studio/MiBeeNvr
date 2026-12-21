@@ -114,6 +114,9 @@ func validateConfigDetails(cfg *Config) error {
 	}
 	// Vision 多实例:名称唯一必填;URL 合法 http(s)(legacy url 字段为空的
 	// "default 合成"不算显式实例,跳过 URL 检查)。
+	if len(cfg.Vision.Instances) > MaxVisionInstances {
+		return fmt.Errorf("vision.instances supports at most %d entries, got %d", MaxVisionInstances, len(cfg.Vision.Instances))
+	}
 	visionNames := make(map[string]bool, len(cfg.Vision.Instances)+1)
 	for i, ins := range cfg.Vision.Instances {
 		if strings.TrimSpace(ins.Name) == "" {

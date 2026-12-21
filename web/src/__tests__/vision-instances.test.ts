@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanVisionInstances, invalidVisionInstanceIndexes } from '../lib/vision-instances';
+import { cleanVisionInstances, invalidVisionInstanceIndexes, MAX_VISION_INSTANCES, maxVisionInstances } from '../lib/vision-instances';
 import type { VisionInstanceConfig } from '../lib/api/settings';
 
 const ins = (name: string, url: string, extra: Partial<VisionInstanceConfig> = {}): VisionInstanceConfig => ({ name, url, ...extra });
@@ -25,5 +25,40 @@ describe('vision instance cleanup', () => {
   it('handles an empty list', () => {
     expect(invalidVisionInstanceIndexes([])).toEqual([]);
     expect(cleanVisionInstances([])).toEqual([]);
+  });
+});
+
+describe('vision instance key/health-aware cleanup', () => {
+  const ins2 = (name: string, url: string, extra: Partial<VisionInstanceConfig> = {}): VisionInstanceConfig => ({ name, url, ...extra });
+  const active = new Set(['k1', 'k2']);
+  const neverUsed = new Set(['k2']);
+
+  it('exposes the 16-instance cap', () => {
+    expect(MAX_VISION_INSTANCES).toBe(16);
+  });
+
+  it('flags instances pointing at a revoked or unknown key', () => {
+    const list = [
+      ins2('a', 'http://a', { apiKeyName: 'k1' }),
+      ins2('b', 'http://b', { apiKeyName: 'revoked' }),
+      ins2('c', 'http://c', { apiKeyName: 'missing' }),
+    ];
+    expect(invalidVisionInstanceIndexes(list, { activeKeyNames: active })).toEqual([1, 2]);
+  });
+
+  it('flags every instance whose key was never used', () => {
+    const list = [
+      ins2('a', 'http://a', { apiKeyName: 'k2' }),
+      ins2('b', 'http://b', { apiKeyName: 'k2' }),
+      ins2('c', 'http://c', { apiKeyName: 'k1' }),
+    ];
+    expect(invalidVisionInstanceIndexes(list, { activeKeyNames: active, neverUsedKeyNames: neverUsed })).toEqual([0, 1]);
+  });
+
+  it('scales the UI cap with online cameras, bounded by 1 and the absolute cap', () => {
+    expect(maxVisionInstances(0)).toBe(1);
+    expect(maxVisionInstances(3)).toBe(3);
+    expect(maxVisionInstances(MAX_VISION_INSTANCES)).toBe(MAX_VISION_INSTANCES);
+    expect(maxVisionInstances(25)).toBe(MAX_VISION_INSTANCES);
   });
 });
