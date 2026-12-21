@@ -460,6 +460,7 @@
   "dashboard.budgetHint": "Tiers above {budget} need a higher HLS preview budget in Settings → Streaming (applies immediately).",
   "dashboard.gridCapacity": "Preview count",
   "dashboard.displaySection": "Display",
+  "dashboard.dragHint": "Drag a tile to reorder",
   "dashboard.capacityHint": "Concurrent previews, capped by the device budget ({budget})",
   "dashboard.photoWallNeedsFour": "Photo wall and rotation need more than 4 tiles",
   "dashboard.selectionFull": "Selection is full ({max}) — remove one first",

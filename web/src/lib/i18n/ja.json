@@ -460,6 +460,7 @@
   "dashboard.budgetHint": "設定 → ストリーミング で HLS プレビュー予算を {budget} より大きくしてください（即時反映）。",
   "dashboard.gridCapacity": "表示数",
   "dashboard.displaySection": "表示設定",
+  "dashboard.dragHint": "タイルをドラッグして並べ替え",
   "dashboard.capacityHint": "同時プレビュー数（端末予算 {budget} まで）",
   "dashboard.photoWallNeedsFour": "大画面表示と巡回は 4 画面以上で利用できます",
   "dashboard.selectionFull": "上限 {max} に達しました。1 つ解除してください",

@@ -4,7 +4,7 @@
   import type { Camera, ProtocolInfo, CameraProtocolsResponse } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
-  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus } from 'lucide-svelte';
+  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus, GripVertical } from 'lucide-svelte';
   import PtzControl from '$lib/components/PtzControl.svelte';
   import CameraPickerPanel from '$lib/components/surveillance/CameraPickerPanel.svelte';
   import CameraPlayer from '$lib/components/CameraPlayer.svelte';
@@ -1044,6 +1044,15 @@
             ondrop={(e: DragEvent) => handleDrop(index, e)}
             ondragend={handleDragEnd}
           >
+            {#if cameras.length > 1 && !expandedCameraId}
+              <!-- Drag affordance: the whole tile is draggable, but nothing said so. -->
+              <div
+                class="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded bg-black/40 p-0.5 text-white/80 opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden="true"
+              >
+                <GripVertical size={14} />
+              </div>
+            {/if}
             {#if mode === 'snapshot'}
               <!-- Snapshot thumbnail mode (HTTP_JPEG cameras) -->
               {#if snapshotLoading[camera.id] && !snapshotUrls[camera.id]}
@@ -1184,6 +1193,13 @@
 
   /* Drop target highlight during drag — outline, not fill, so it stays visible
      over any video content. */
+  .camera-grid-cell[draggable='true'] {
+    cursor: grab;
+  }
+  .camera-grid-cell[draggable='true']:active {
+    cursor: grabbing;
+  }
+
   .camera-grid-cell.cell-drop-target {
     outline: 2px dashed var(--color-primary, #8b5cf6);
     outline-offset: -4px;

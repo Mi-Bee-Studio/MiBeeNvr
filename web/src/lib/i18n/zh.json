@@ -448,6 +448,7 @@
   "dashboard.budgetHint": "高于 {budget} 的档位需先在 设置 → 直播 提高「HLS 预览流预算」（立即生效）。",
   "dashboard.gridCapacity": "预览路数",
   "dashboard.displaySection": "显示方式",
+  "dashboard.dragHint": "拖动画面可调整顺序",
   "dashboard.capacityHint": "同时预览的画面数，受设备性能预算限制（预算 {budget}）",
   "dashboard.photoWallNeedsFour": "照片墙与轮巡需 4 路以上",
   "dashboard.selectionFull": "已选满 {max} 路，先取消一个",

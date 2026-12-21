@@ -249,6 +249,10 @@
     </div>
   {/if}
 
+  {#if pendingCameraIds.length > 1}
+    <p class="mb-3 text-[11px] th-text-muted">{t('dashboard.dragHint')}</p>
+  {/if}
+
   <!-- Selection toolbar: find cameras and manage the pending set -->
   <div class="flex flex-wrap items-center gap-2 mb-3">
     <div class="relative flex-1 min-w-[180px]">

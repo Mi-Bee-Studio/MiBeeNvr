@@ -460,6 +460,7 @@
   "dashboard.budgetHint": "Для каналов больше {budget} увеличьте бюджет HLS-просмотра в Настройки → Потоковая передача (применяется сразу).",
   "dashboard.gridCapacity": "Число каналов",
   "dashboard.displaySection": "Отображение",
+  "dashboard.dragHint": "Перетащите плитку, чтобы изменить порядок",
   "dashboard.capacityHint": "Одновременных просмотров: не больше бюджета устройства ({budget})",
   "dashboard.photoWallNeedsFour": "Фотостена и ротация доступны при более чем 4 каналах",
   "dashboard.selectionFull": "Выбрано максимум ({max}) — сначала снимите один",
