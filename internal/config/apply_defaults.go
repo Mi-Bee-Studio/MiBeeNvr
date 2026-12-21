@@ -551,6 +551,9 @@ func applyConfigDefaults(cfg *Config) {
 	if cfg.Health.EventsRetention == "" {
 		cfg.Health.EventsRetention = "720h" // 30 days
 	}
+	if cfg.Health.EventsMaxCount == 0 {
+		cfg.Health.EventsMaxCount = 10000
+	}
 	if cfg.Health.GoroutineBaseline == 0 {
 		cfg.Health.GoroutineBaseline = 300
 	}

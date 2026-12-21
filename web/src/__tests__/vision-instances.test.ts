@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanVisionInstances, invalidVisionInstanceIndexes, MAX_VISION_INSTANCES, maxVisionInstances } from '../lib/vision-instances';
+import { cleanVisionInstances, invalidVisionInstanceIndexes, MAX_VISION_INSTANCES, maxVisionInstances, prunableVisionKeyNames } from '../lib/vision-instances';
 import type { VisionInstanceConfig } from '../lib/api/settings';
 
 const ins = (name: string, url: string, extra: Partial<VisionInstanceConfig> = {}): VisionInstanceConfig => ({ name, url, ...extra });
@@ -60,5 +60,30 @@ describe('vision instance key/health-aware cleanup', () => {
     expect(maxVisionInstances(3)).toBe(3);
     expect(maxVisionInstances(MAX_VISION_INSTANCES)).toBe(MAX_VISION_INSTANCES);
     expect(maxVisionInstances(25)).toBe(MAX_VISION_INSTANCES);
+  });
+});
+
+describe('vision key cleanup helper', () => {
+  it('flags revoked keys and unused unreferenced keys', () => {
+    const keys = [
+      { name: 'used', revoked: false, last_used: '2026-12-21T14:40:12Z' },
+      { name: 'unused', revoked: false },
+      { name: 'referenced', revoked: false },
+      { name: 'revoked', revoked: true },
+      { name: 'referenced-revoked', revoked: true },
+    ];
+    expect(prunableVisionKeyNames(keys, ['referenced', 'referenced-revoked'])).toEqual([
+      'unused',
+      'revoked',
+      'referenced-revoked',
+    ]);
+  });
+
+  it('keeps everything that has been used or is referenced', () => {
+    const keys = [
+      { name: 'used', revoked: false, last_used: '2026-12-21T14:40:12Z' },
+      { name: 'referenced', revoked: false },
+    ];
+    expect(prunableVisionKeyNames(keys, new Set(['referenced']))).toEqual([]);
   });
 });

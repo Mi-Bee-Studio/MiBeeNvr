@@ -3,13 +3,13 @@
   import { getAiSettings, saveAiSettings, detectAiBackend, listCameras, getAiStatus, updateAiConfig, listAiModels, getAiRuntime, downloadAiRuntime } from '$lib/api';
   import type { AiRuntimeStatus } from '$lib/api';
   import { getPerCameraAiSettings, savePerCameraAiSettings, getAIZones, createAIZone, deleteAIZone } from '$lib/api';
-  import { getSettings, generateAPIKey, revokeAPIKey, getVisionStatus, updateVisionSettings } from '$lib/api';
+  import { getSettings, generateAPIKey, revokeAPIKey, cleanupAPIKeys, getVisionStatus, updateVisionSettings } from '$lib/api';
   import type { VisionStatus, VisionInstanceConfig, VisionSettingsConfig } from '$lib/api';
   import { refreshMiBeeVisionStatus } from '$lib/mibeevision-status.svelte';
   import { formatRelativeTime } from '$lib/format';
   import type { Camera, Zone, PerCameraAiState, AiModelInfo } from '$lib/api';
   import { COCO_CLASSES } from '$lib/ai-detection/inference';
-  import { cleanVisionInstances as cleanInvalidInstances, invalidVisionInstanceIndexes, maxVisionInstances } from '$lib/vision-instances';
+  import { cleanVisionInstances as cleanInvalidInstances, invalidVisionInstanceIndexes, maxVisionInstances, prunableVisionKeyNames } from '$lib/vision-instances';
   import { t } from '$lib/i18n';
   import { Plus, Trash2, X, Copy, Check, ChevronDown } from 'lucide-svelte';
   import { showToast } from '$lib/toast.svelte';
@@ -83,6 +83,7 @@
   let mibeeVisionLoading = $state(false);
   let newKeyName = $state('');
   let generatingKey = $state(false);
+  let cleaningKeys = $state(false);
   let newlyGeneratedKey = $state<string | null>(null);
   let copiedKey = $state(false);
 
@@ -133,6 +134,12 @@
       activeKeyNames: activeVisionKeyNames,
       neverUsedKeyNames: neverUsedVisionKeyNames,
     }).length,
+  );
+  const prunableVisionKeyCount = $derived(
+    prunableVisionKeyNames(
+      mibeeVisionKeys,
+      visionInstances.map((ins) => (ins.apiKeyName || '').trim()).filter(Boolean),
+    ).length,
   );
 
   function addVisionInstance() {
@@ -313,6 +320,21 @@
       showToast(e instanceof Error ? e.message : t('settings.mibeevision.keyError'), 'error');
     } finally {
       generatingKey = false;
+    }
+  }
+
+  async function handleCleanupKeys() {
+    if (prunableVisionKeyCount === 0) return;
+    cleaningKeys = true;
+    try {
+      const result = await cleanupAPIKeys();
+      await loadMiBeeVisionKeys();
+      refreshMiBeeVisionStatus();
+      showToast(t('settings.mibeevision.keysCleaned', { count: result.removed }), 'success');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : t('settings.mibeevision.keyError'), 'error');
+    } finally {
+      cleaningKeys = false;
     }
   }
 
@@ -895,6 +917,21 @@
 
       <!-- Existing keys -->
       {#if mibeeVisionKeys.length > 0}
+        <div class="flex items-center justify-between">
+          <span class="text-xs th-text-tertiary">{t('settings.mibeevision.keysCount', { count: mibeeVisionKeys.length })}</span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm th-color-danger"
+            onclick={handleCleanupKeys}
+            disabled={cleaningKeys || prunableVisionKeyCount === 0}
+            title={prunableVisionKeyCount === 0
+              ? t('settings.mibeevision.keysCleanupNone')
+              : t('settings.mibeevision.keysCleanupHint')}
+          >
+            <Trash2 size={14} />
+            {t('settings.mibeevision.keysCleanup', { count: prunableVisionKeyCount })}
+          </button>
+        </div>
         <div class="space-y-2">
           {#each mibeeVisionKeys as key, ki (key.name + '#' + ki)}
             <div class="flex items-center justify-between p-3 rounded-md border th-border {key.revoked ? 'opacity-60' : ''}">

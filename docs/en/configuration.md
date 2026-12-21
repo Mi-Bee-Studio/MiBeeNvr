@@ -140,6 +140,7 @@ websocket:
 health:
   enabled: false
   events_retention: "720h"       # 30 days
+  events_max_count: 10000        # max retained health events
   alerts:
     cooldown: "5m"
     mqtt: false
@@ -1603,6 +1604,13 @@ camera_onboarding:
 - **Default**: `"720h"` (30 days)
 - **Description**: How long to retain health monitoring events
 - **Example**: `"720h"`, `"168h"`, `"720h"`
+
+### `health.events_max_count`
+- **Type**: integer
+- **Default**: `10000`
+- **Range**: 1–1000000
+- **Description**: Maximum number of health events kept in the database. Health events use a time + count dual cap: rows older than `events_retention` are deleted, and any rows beyond the newest `events_max_count` are trimmed oldest-first during cleanup.
+- **Example**: `10000`, `5000`
 
 ### `health.goroutine_baseline`
 - **Type**: integer

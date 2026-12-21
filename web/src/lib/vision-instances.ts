@@ -59,3 +59,29 @@ export function cleanVisionInstances(list: VisionInstanceConfig[]): VisionInstan
   const invalid = new Set(invalidVisionInstanceIndexes(list));
   return list.filter((_, index) => !invalid.has(index));
 }
+
+/** Shape needed to judge whether an API key is disposable. */
+export interface VisionKeyLike {
+  name: string;
+  revoked?: boolean;
+  last_used?: string;
+}
+
+/**
+ * Names of API keys the server-side cleanup will purge: revoked keys and
+ * active keys that were never used and are not referenced by a consumer
+ * instance. Mirrors handleCleanupAPIKeys so the UI count matches the server.
+ */
+export function prunableVisionKeyNames(
+  keys: VisionKeyLike[],
+  referencedKeyNames: Iterable<string> = [],
+): string[] {
+  const referenced = new Set(referencedKeyNames);
+  const out: string[] = [];
+  for (const key of keys) {
+    const name = (key.name || '').trim();
+    if (!name) continue;
+    if (key.revoked || (!key.last_used && !referenced.has(name))) out.push(name);
+  }
+  return out;
+}

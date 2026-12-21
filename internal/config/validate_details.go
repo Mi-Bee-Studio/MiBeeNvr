@@ -910,6 +910,9 @@ func validateConfigDetails(cfg *Config) error {
 		if _, err := time.ParseDuration(cfg.Health.EventsRetention); err != nil {
 			return fmt.Errorf("health.events_retention invalid duration: %w", err)
 		}
+		if cfg.Health.EventsMaxCount < 1 || cfg.Health.EventsMaxCount > 1_000_000 {
+			return fmt.Errorf("health.events_max_count must be between 1 and 1000000, got %d", cfg.Health.EventsMaxCount)
+		}
 		if _, err := time.ParseDuration(cfg.Health.Alerts.Cooldown); err != nil {
 			return fmt.Errorf("health.alerts.cooldown invalid duration: %w", err)
 		}

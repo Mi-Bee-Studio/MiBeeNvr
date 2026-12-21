@@ -560,6 +560,7 @@ observability:
 # health:
 #   enabled: false                   # Enable health monitoring (default: false)
 #   events_retention: "720h"          # Health events retention duration (default: 720h / 30 days)
+#   events_max_count: 10000           # Max retained health events (time + count dual cap, default: 10000)
 #   alerts:
 #     cooldown: "5m"                 # Alert cooldown between notifications (default: 5m)
 #     mqtt: false                     # Send health alerts via MQTT (default: false)
