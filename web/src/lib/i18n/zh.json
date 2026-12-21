@@ -442,6 +442,8 @@
   "dashboard.fullscreen": "全屏",
   "dashboard.healthScore": "健康分：{score}",
   "dashboard.healthSummary": "摄像头状态",
+  "dashboard.expandCard": "展开卡片",
+  "dashboard.collapseCard": "折叠卡片",
   "dashboard.updatedAt": "更新于 {time}",
   "dashboard.refresh": "刷新",
   "dashboard.attention.offline": "{n} 台设备离线",

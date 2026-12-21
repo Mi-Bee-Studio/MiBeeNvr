@@ -454,6 +454,8 @@
   "dashboard.fullscreen": "Fullscreen",
   "dashboard.healthScore": "Health Score: {score}",
   "dashboard.healthSummary": "Camera Status",
+  "dashboard.expandCard": "Expand card",
+  "dashboard.collapseCard": "Collapse card",
   "dashboard.updatedAt": "Updated {time}",
   "dashboard.refresh": "Refresh",
   "dashboard.attention.offline": "{n} devices offline",

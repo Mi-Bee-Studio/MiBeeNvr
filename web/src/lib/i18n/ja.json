@@ -454,6 +454,8 @@
   "dashboard.fullscreen": "全画面表示",
   "dashboard.healthScore": "ヘルススコア: {score}",
   "dashboard.healthSummary": "カメラの状態",
+  "dashboard.expandCard": "カードを展開",
+  "dashboard.collapseCard": "カードを折りたたむ",
   "dashboard.updatedAt": "更新 {time}",
   "dashboard.refresh": "更新",
   "dashboard.attention.offline": "{n} 台オフライン",

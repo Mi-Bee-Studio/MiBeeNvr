@@ -455,6 +455,8 @@
   "dashboard.fullscreen": "Полный экран",
   "dashboard.healthScore": "Оценка состояния: {score}",
   "dashboard.healthSummary": "Статус камер",
+  "dashboard.expandCard": "Развернуть карточку",
+  "dashboard.collapseCard": "Свернуть карточку",
   "dashboard.updatedAt": "Обновлено {time}",
   "dashboard.refresh": "Обновить",
   "dashboard.attention.offline": "{n} устройств офлайн",
