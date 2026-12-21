@@ -9,6 +9,10 @@ package cleanup
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
@@ -177,6 +181,65 @@ func (cm *CleanupManager) healthRetentionCleanup(ctx context.Context) {
 	if deleted > 0 {
 		logger.Info("health events cleaned up", "deleted", deleted)
 	}
+}
+
+// timelapseMergeCleanup deletes periodic-merge outputs (timelapse_merges rows
+// and their output .mp4 files) whose window ended before
+// cleanup.retention_days. These outputs live under
+// <storage root>/periodic-merge/<camera>/ and are not recordings rows, so the
+// regular time-based recording cleanup never sees them.
+//
+// A row is removed only after its output file is gone (or already missing), so
+// a failed unlink is retried on the next cycle instead of leaking the file as
+// an untracked orphan. Paths outside the storage root are refused.
+func (cm *CleanupManager) timelapseMergeCleanup(ctx context.Context) {
+	if cm.retention <= 0 {
+		return
+	}
+	cutoff := time.Now().UTC().Add(-cm.retention)
+	expired, err := cm.db.ListExpiredTimelapseMerges(ctx, cutoff)
+	if err != nil {
+		logger.Warn("timelapse merge retention query failed", "error", err)
+		return
+	}
+	for _, m := range expired {
+		if ctx.Err() != nil {
+			return
+		}
+		if m.OutputPath != "" {
+			if err := cm.deleteTimelapseMergeOutput(m.OutputPath); err != nil {
+				logger.Warn("timelapse merge output delete failed; keeping row for retry",
+					"id", m.ID, "output_path", m.OutputPath, "error", err)
+				continue
+			}
+		}
+		if err := cm.db.DeleteTimelapseMerge(ctx, m.ID); err != nil {
+			logger.Warn("timelapse merge row delete failed", "id", m.ID, "error", err)
+			continue
+		}
+		logger.Info("deleted timelapse merge output (retention)", "id", m.ID, "camera_id", m.CameraID)
+		if cm.metrics != nil {
+			cm.metrics.CleanupDeleted.WithLabelValues("timelapse_merge").Add(1)
+		}
+	}
+}
+
+// deleteTimelapseMergeOutput removes one periodic-merge output file inside the
+// storage root and tries to drop its now-empty camera directory. A missing
+// file is not an error (the row can still be reclaimed).
+func (cm *CleanupManager) deleteTimelapseMergeOutput(path string) error {
+	root := filepath.Clean(cm.store.RootDir())
+	clean := filepath.Clean(path)
+	rel, err := filepath.Rel(root, clean)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("output path outside storage root: %q", path)
+	}
+	if err := os.Remove(clean); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	// Best effort: fails harmlessly when the camera directory still has other outputs.
+	_ = os.Remove(filepath.Dir(clean))
+	return nil
 }
 
 // transcodeHistoryCleanup deletes expired transcode task history older than the retention period.

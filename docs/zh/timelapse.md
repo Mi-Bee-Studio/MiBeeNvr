@@ -11,7 +11,7 @@
 - **周期合并 DB 记录**：长窗口产物持久化在 `timelapse_merges` 表中——可通过 `/api/timelapse/merges*` 发现、播放和删除
 - **统一界面**：集成的录制页面，支持表格、图库和日历视图模式
 - **关键帧提取**：使用现有 RTSP 流进行零开销的延时摄影生成
-- **磁盘回收**：周期合并后自动清理滚动合并的 `.mp4` 中间产物（可通过 `retain_intermediate_mp4` 配置）
+- **磁盘回收**：周期合并后自动清理滚动合并的 `.mp4` 中间产物（可通过 `retain_intermediate_mp4` 配置）；周期合并输出本身随 `cleanup.retention_days` 自动过期清理
 
 ## 配置
 
@@ -79,6 +79,7 @@ cameras:
 - **`interval` 是延时压缩旋钮**：输出时长 ≈ 窗口时长 ÷ interval × (1 / `merge_output_fps`)。所有格式的双模相机统一使用该语义。
 - **`delete_recordings_after_merge`**（默认 false）：周期合并成功后删除窗口内源录像段，真正减少文件数。AI 处理中的录像会跳过；合并失败绝不删除。`delete_original` 只删 timelapse 帧目录，两者互不影响。
 - 历史日期可用 `POST /api/timelapse/{cameraId}/merge?date=YYYY-MM-DD&duration=natural-day` 补跑。
+- **周期合并产物保留**：每次清理会删除窗口结束超过 `cleanup.retention_days` 天的 `timelapse_merges` 行及其 `<storage root>/periodic-merge/` 下的 `.mp4` 文件（文件已缺失不影响删行；存储根目录之外的路径永不触碰）。需要提前删除时可调用 `DELETE /api/timelapse/merges/{id}`。
 
 ### 独立延时摄影配置
 

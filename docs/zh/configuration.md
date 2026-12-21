@@ -1064,7 +1064,7 @@ camera_onboarding:
 - **类型**: integer
 - **默认**: 30
 - **范围**: 1-3650
-- **描述**: 删除超过 N 天的录像
+- **描述**: 删除超过 N 天的录像；同一保留期同时清理窗口结束超过 N 天的周期合并产物（`timelapse_merges` 行及 `<storage root>/periodic-merge/` 下的 `.mp4` 文件）
 - **示例**: `7`, `30`, `90`
 
 ### `cleanup.check_interval`
