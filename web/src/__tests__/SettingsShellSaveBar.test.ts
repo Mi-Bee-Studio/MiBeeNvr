@@ -33,6 +33,7 @@ vi.mock('lucide-svelte', () => {
     'ScrollText',
     'DatabaseBackup',
     'AlertTriangle',
+    'ChevronDown',
   ];
   const mock: Record<string, () => HTMLElement> = {};
   for (const name of icons) {

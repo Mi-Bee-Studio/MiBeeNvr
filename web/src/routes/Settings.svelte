@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { settingsForm } from '$lib/settings/settings-form.svelte';
@@ -23,6 +23,7 @@
     Users,
     ScrollText,
     DatabaseBackup,
+    ChevronDown,
   } from 'lucide-svelte';
   import { getMe } from '$lib/api';
 
@@ -43,41 +44,117 @@
   import AuditPanel from './settings/AuditPanel.svelte';
   import BackupPanel from './settings/BackupPanel.svelte';
 
-  let activeCategory = $state('general');
+  // Grouped, task-oriented navigation (#1348). Item ids are the URL contract
+  // (#/settings/<id>) and the panel-registration ids used by settingsForm, so
+  // they must stay stable even when the presentation changes.
+  const SETTINGS_GROUPS = [
+    {
+      labelKey: 'settings.groups.general',
+      items: [
+        { id: 'general', labelKey: 'settings.sidebar.general', icon: Settings, components: [GeneralPanel, TLSPanel] },
+        { id: 'about', labelKey: 'settings.sidebar.about', icon: Info, components: [UpdatePanel] },
+      ],
+    },
+    {
+      labelKey: 'settings.groups.storageRecording',
+      items: [
+        { id: 'storage', labelKey: 'settings.sidebar.storage', icon: HardDrive, components: [StoragePanel] },
+        { id: 'processing', labelKey: 'settings.sidebar.processing', icon: Film, components: [ProcessingPanel] },
+      ],
+    },
+    {
+      labelKey: 'settings.groups.devices',
+      items: [
+        { id: 'cameras', labelKey: 'settings.sidebar.cameras', icon: Camera, components: [CameraAccessPanel] },
+        { id: 'gb28181', labelKey: 'settings.sidebar.gb28181', icon: RadioTower, components: [GB28181Panel] },
+        { id: 'doorbell', labelKey: 'settings.sidebar.doorbell', icon: BellRing, components: [DoorbellPanel] },
+      ],
+    },
+    {
+      labelKey: 'settings.groups.network',
+      items: [
+        { id: 'streaming', labelKey: 'settings.sidebar.streaming', icon: Radio, components: [StreamingPanel] },
+        { id: 'p2p', labelKey: 'settings.sidebar.p2p', icon: Globe, components: [P2pPanel] },
+        { id: 'dlna', labelKey: 'settings.sidebar.dlna', icon: Tv, components: [DlnaPanel] },
+      ],
+    },
+    {
+      labelKey: 'settings.groups.intelligence',
+      items: [
+        { id: 'ai', labelKey: 'settings.sidebar.ai', icon: BrainCircuit, components: [AIPanel] },
+        { id: 'notifications', labelKey: 'settings.sidebar.notifications', icon: Bell, components: [NotificationsPanel] },
+      ],
+    },
+    {
+      labelKey: 'settings.groups.security',
+      items: [
+        { id: 'users', labelKey: 'settings.sidebar.users', icon: Users, components: [UsersPanel], adminOnly: true },
+        { id: 'audit', labelKey: 'settings.sidebar.audit', icon: ScrollText, components: [AuditPanel], adminOnly: true },
+        { id: 'backup', labelKey: 'settings.sidebar.backup', icon: DatabaseBackup, components: [BackupPanel], adminOnly: true },
+      ],
+    },
+  ];
 
-  // Account management, audit history and backup/restore are admin surfaces
-  // (the backend enforces this independently — hiding is UX only).
-  let isAdmin = $state(false);
-  onMount(async () => {
+  const ALL_ITEMS = SETTINGS_GROUPS.flatMap((g) => g.items);
+  const ADMIN_IDS = new Set(ALL_ITEMS.filter((i) => 'adminOnly' in i && i.adminOnly).map((i) => i.id));
+  const LAST_SECTION_KEY = 'mibee_nvr_settings_last_section';
+  const SECTION_HASH = new RegExp('^#/settings(?:/([^/?]+))?');
+
+  function isKnownSection(id: string | null | undefined): id is string {
+    return !!id && ALL_ITEMS.some((i) => i.id === id);
+  }
+
+  function sectionFromHash(): string | null {
+    if (typeof window === 'undefined') return null;
+    const m = window.location.hash.match(SECTION_HASH);
+    return m && isKnownSection(m[1]) ? m[1] : null;
+  }
+
+  function storedSection(): string | null {
+    if (typeof window === 'undefined') return null;
     try {
-      const me = await getMe();
-      isAdmin = me.role === 'admin';
+      const value = localStorage.getItem(LAST_SECTION_KEY);
+      return isKnownSection(value) ? value : null;
     } catch {
-      isAdmin = false;
+      return null;
     }
-  });
+  }
 
-  let categories = $derived([
-    { id: 'general', label: t('settings.sidebar.general'), icon: Settings },
-    { id: 'storage', label: t('settings.sidebar.storage'), icon: HardDrive },
-    { id: 'cameras', label: t('settings.sidebar.cameras'), icon: Camera },
-    { id: 'streaming', label: t('settings.sidebar.streaming'), icon: Radio },
-    { id: 'gb28181', label: t('settings.sidebar.gb28181'), icon: RadioTower },
-    { id: 'doorbell', label: t('settings.sidebar.doorbell'), icon: BellRing },
-    { id: 'dlna', label: t('settings.sidebar.dlna'), icon: Tv },
-    { id: 'notifications', label: t('settings.sidebar.notifications'), icon: Bell },
-    { id: 'p2p', label: t('settings.sidebar.p2p'), icon: Globe },
-    { id: 'ai', label: t('settings.sidebar.ai'), icon: BrainCircuit },
-    { id: 'processing', label: t('settings.sidebar.processing'), icon: Film },
-    ...(isAdmin
-      ? [
-          { id: 'users', label: t('settings.sidebar.users'), icon: Users },
-          { id: 'audit', label: t('settings.sidebar.audit'), icon: ScrollText },
-          { id: 'backup', label: t('settings.sidebar.backup'), icon: DatabaseBackup },
-        ]
-      : []),
-    { id: 'about', label: t('settings.sidebar.about'), icon: Info },
-  ]);
+  function initialSection(): string {
+    return sectionFromHash() ?? storedSection() ?? 'general';
+  }
+
+  let activeCategory = $state(initialSection());
+  // Panels mount on first visit and then stay mounted: switching away must not
+  // unregister a panel or drop its edits (#160), but mounting all of them on
+  // entry fired a dozen API reads at once (#1348).
+  let visited = $state(new Set<string>([untrack(() => activeCategory)]));
+  let isAdmin = $state(false);
+  let mobileMenuOpen = $state(false);
+
+  let visibleGroups = $derived(
+    SETTINGS_GROUPS.map((group) => ({
+      labelKey: group.labelKey,
+      items: group.items.filter((item) => !('adminOnly' in item && item.adminOnly) || isAdmin),
+    })).filter((group) => group.items.length > 0),
+  );
+  let activeItem = $derived(ALL_ITEMS.find((item) => item.id === activeCategory) ?? ALL_ITEMS[0]);
+
+  function selectCategory(id: string, updateHash = true) {
+    if (!isKnownSection(id)) return;
+    if (ADMIN_IDS.has(id) && !isAdmin) return;
+    activeCategory = id;
+    if (!visited.has(id)) visited = new Set([...visited, id]);
+    try {
+      localStorage.setItem(LAST_SECTION_KEY, id);
+    } catch {
+      /* private mode */
+    }
+    mobileMenuOpen = false;
+    if (updateHash && window.location.hash !== `#/settings/${id}`) {
+      window.location.hash = `#/settings/${id}`;
+    }
+  }
 
   let saving = $state(false);
   let showDestructiveConfirm = $state(false);
@@ -124,20 +201,9 @@
     settingsForm.resetAll();
   }
 
-  // Navigation guard — intercept hash change when dirty
-  function handleHashChange(e: HashChangeEvent) {
-    if (isDirty && !showNavGuard) {
-      e.preventDefault();
-      pendingHash = window.location.hash;
-      showNavGuard = true;
-    }
-  }
-
   function confirmNavigation() {
     showNavGuard = false;
-    window.removeEventListener('hashchange', handleHashChange);
     if (pendingHash) window.location.hash = pendingHash;
-    window.addEventListener('hashchange', handleHashChange);
   }
 
   function cancelNavigation() {
@@ -145,9 +211,41 @@
     pendingHash = '';
   }
 
-  window.addEventListener('hashchange', handleHashChange);
-  onDestroy(() => {
-    window.removeEventListener('hashchange', handleHashChange);
+  onMount(() => {
+    if (!sectionFromHash()) {
+      window.history.replaceState(null, '', `#/settings/${activeCategory}`);
+    }
+    try {
+      localStorage.setItem(LAST_SECTION_KEY, activeCategory);
+    } catch {
+      /* private mode */
+    }
+
+    void getMe()
+      .then((me) => {
+        isAdmin = me.role === 'admin';
+        if (!isAdmin && ADMIN_IDS.has(activeCategory)) selectCategory('general');
+      })
+      .catch(() => {
+        isAdmin = false;
+        if (ADMIN_IDS.has(activeCategory)) selectCategory('general');
+      });
+
+    const onHashChange = () => {
+      if (window.location.hash.startsWith('#/settings')) {
+        // Section switches never unmount panels, so they cannot lose edits.
+        const section = sectionFromHash();
+        if (section && section !== activeCategory) selectCategory(section, false);
+        return;
+      }
+      // Leaving Settings with unsaved edits (preserved from the old shell).
+      if (isDirty && !showNavGuard) {
+        pendingHash = window.location.hash;
+        showNavGuard = true;
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   });
 </script>
 
@@ -158,144 +256,100 @@
     </div>
 
     <div class="flex flex-col md:flex-row gap-6">
-      <!-- Left sidebar (desktop) / horizontal scroll (mobile) -->
-      <nav class="md:w-56 shrink-0" role="navigation" aria-label={t('settings.title')}>
-        <!-- Mobile: horizontal scroll tabs -->
-        <div class="md:hidden flex gap-2 overflow-x-auto pb-2 mb-2">
-          {#each categories as cat (cat.id)}
-            {@const Icon = cat.icon}
-            <button
-              class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors {activeCategory === cat.id ? 'bg-blue-600 text-white' : 'th-bg-hover th-text-secondary'}"
-              onclick={() => (activeCategory = cat.id)}
-            >
-              <Icon size={16} />
-              {cat.label}
-            </button>
-          {/each}
+      <aside class="md:w-60 shrink-0">
+        <!-- Mobile: current section + grouped menu (15 pills do not fit) -->
+        <div class="md:hidden mb-3">
+          <button
+            type="button"
+            class="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border th-border th-bg-secondary text-sm font-medium th-text-primary"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="settings-mobile-nav"
+            onclick={() => (mobileMenuOpen = !mobileMenuOpen)}
+          >
+            <span>{t(activeItem.labelKey)}</span>
+            <ChevronDown size={16} class="transition-transform {mobileMenuOpen ? 'rotate-180' : ''}" />
+          </button>
+          {#if mobileMenuOpen}
+            <div id="settings-mobile-nav" class="mt-2 rounded-xl border th-border th-bg-primary shadow-sm p-2 max-h-[60vh] overflow-y-auto">
+              {#each visibleGroups as group (group.labelKey)}
+                <div class="px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider th-text-tertiary" data-settings-group={group.labelKey}>
+                  {t(group.labelKey)}
+                </div>
+                {#each group.items as item (item.id)}
+                  {@const Icon = item.icon}
+                  <a
+                    href={`#/settings/${item.id}`}
+                    onclick={() => selectCategory(item.id)}
+                    aria-current={activeCategory === item.id ? 'page' : undefined}
+                    data-settings-id={item.id}
+                    class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors {activeCategory === item.id
+                      ? 'bg-violet-500/10 text-violet-500 font-semibold'
+                      : 'th-text-secondary hover:th-bg-hover'}"
+                  >
+                    <Icon size={16} />
+                    {t(item.labelKey)}
+                  </a>
+                {/each}
+              {/each}
+            </div>
+          {/if}
         </div>
-        <!-- Desktop: vertical sidebar -->
-        <div class="hidden md:flex flex-col gap-1">
-          {#each categories as cat (cat.id)}
-            {@const Icon = cat.icon}
-            <button
-              class="flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-left {activeCategory === cat.id ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400' : 'th-text-secondary hover:th-bg-hover'}"
-              onclick={() => (activeCategory = cat.id)}
-            >
-              <Icon size={18} />
-              {cat.label}
-            </button>
-          {/each}
-        </div>
-      </nav>
+
+        <!-- Desktop: grouped, sticky sidebar -->
+        <nav class="hidden md:block" aria-label={t('settings.title')}>
+          <div class="md:sticky md:top-[84px] flex flex-col gap-5">
+            {#each visibleGroups as group (group.labelKey)}
+              <div>
+                <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider th-text-tertiary" data-settings-group={group.labelKey}>
+                  {t(group.labelKey)}
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  {#each group.items as item (item.id)}
+                    {@const Icon = item.icon}
+                    <a
+                      href={`#/settings/${item.id}`}
+                      onclick={() => selectCategory(item.id)}
+                      aria-current={activeCategory === item.id ? 'page' : undefined}
+                      data-settings-id={item.id}
+                      class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left {activeCategory === item.id
+                        ? 'bg-violet-500/10 text-violet-500'
+                        : 'th-text-secondary hover:th-bg-hover'}"
+                    >
+                      <Icon size={18} />
+                      <span>{t(item.labelKey)}</span>
+                    </a>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          </div>
+        </nav>
+      </aside>
 
       <!--
-        Right content area (#160 fix).
+        Right content area (#160 + #1348).
 
-        All panels are MOUNTED SIMULTANEOUSLY and toggled via CSS
-        `hidden`, NOT conditionally rendered with `{#if}`. This is deliberate:
-
-          - Conditional render (`{#if activeCategory === 'general'}`) unmounts
-            the inactive panel → fires its `onDestroy` → calls
-            `settingsForm.unregister(panelId)` → the panel's dirty predicate,
-            unsaved form values, and last-saved snapshot are dropped from the
-            coordinator. Switching back remounts it from scratch (fresh
-            `loadSettings()`), so any edits made before the switch are silently
-            lost. This broke the unified-save promise (#159): users expect a
-            single Save at the bottom to persist every category's edits.
-
-          - Keeping every panel mounted means `onDestroy` never fires while the
-            user navigates between categories, so each panel's registration —
-            and its in-progress edits — survive the switch. The unified Save bar
-            then sees the accumulated dirty state across all panels at once.
-
-        Trade-off: all panels load their API data on first mount. This is a few
-        extra GETs on the Settings page entry (one-time, idempotent), well
-        within the RPi-3B budget. Panels already guard their fetches with
-        loading states, and these are read-only config reads (no per-frame or
-        streaming cost). The alternative — lifting form state into the
-        coordinator — is a larger rewrite for no user-facing benefit.
+        A panel is mounted on its FIRST visit and then kept mounted, toggled via
+        CSS `hidden`. Conditional render on every switch would unmount the
+        panel, fire onDestroy -> settingsForm.unregister(panelId), and silently
+        drop its dirty predicate, form values and last-saved snapshot. Mounting
+        every panel on entry (the old behaviour) preserved state but fired a
+        dozen API reads at once; the visited set keeps both properties.
       -->
       <div class="flex-1 min-w-0 space-y-6 pb-24">
         <!-- Each panel sits in its own boundary: one panel throwing must not
              take the whole shell down silently (#1355 class, #1358). -->
-        <div class={activeCategory === 'general' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-general">
-            <GeneralPanel />
-            <TLSPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'storage' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-storage">
-            <StoragePanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'cameras' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-cameras">
-            <CameraAccessPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'streaming' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-streaming">
-            <StreamingPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'gb28181' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-gb28181">
-            <GB28181Panel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'doorbell' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-doorbell">
-            <DoorbellPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'dlna' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-dlna">
-            <DlnaPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'notifications' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-notifications">
-            <NotificationsPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'ai' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-ai">
-            <AIPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'p2p' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-p2p">
-            <P2pPanel />
-          </ErrorBoundary>
-        </div>
-        <div class={activeCategory === 'processing' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-processing">
-            <ProcessingPanel />
-          </ErrorBoundary>
-        </div>
-        {#if isAdmin}
-          <div class={activeCategory === 'users' ? '' : 'hidden'}>
-            <ErrorBoundary name="settings-users">
-              <UsersPanel />
-            </ErrorBoundary>
-          </div>
-          <div class={activeCategory === 'audit' ? '' : 'hidden'}>
-            <ErrorBoundary name="settings-audit">
-              <AuditPanel />
-            </ErrorBoundary>
-          </div>
-          <div class={activeCategory === 'backup' ? '' : 'hidden'}>
-            <ErrorBoundary name="settings-backup">
-              <BackupPanel />
-            </ErrorBoundary>
-          </div>
-        {/if}
-        <div class={activeCategory === 'about' ? '' : 'hidden'}>
-          <ErrorBoundary name="settings-about">
-            <UpdatePanel />
-          </ErrorBoundary>
-        </div>
+        {#each ALL_ITEMS as item (item.id)}
+          {#if visited.has(item.id) && (!('adminOnly' in item && item.adminOnly) || isAdmin)}
+            <div class={activeCategory === item.id ? '' : 'hidden'} data-settings-panel={item.id}>
+              <ErrorBoundary name={`settings-${item.id}`}>
+                {#each item.components as Panel}
+                  <Panel />
+                {/each}
+              </ErrorBoundary>
+            </div>
+          {/if}
+        {/each}
       </div>
     </div>
   </main>
