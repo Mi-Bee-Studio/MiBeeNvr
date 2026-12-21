@@ -153,13 +153,24 @@ func BuildBindingQR(priv ed25519.PrivateKey, productID, deviceID, nvrAccount str
 // uses it to read its bindings and to unbind on the platform when the admin
 // clicks unbind in the Web UI (#178).
 func MintDeviceAccessToken(ctx context.Context, baseURL, productID, deviceID, keyPath string) (string, error) {
+	token, _, err := MintDeviceAccessTokenWithExpiry(ctx, baseURL, productID, deviceID, keyPath)
+	return token, err
+}
+
+// MintDeviceAccessTokenWithExpiry is MintDeviceAccessToken plus the token
+// expiry advertised by the platform (expires_in seconds; default 15 minutes
+// when omitted). Callers cache the token until expiry instead of re-running
+// the rate-limited re-enroll flow on every poll.
+func MintDeviceAccessTokenWithExpiry(
+	ctx context.Context, baseURL, productID, deviceID, keyPath string,
+) (string, time.Time, error) {
 	base := strings.TrimRight(baseURL, "/")
 	if base == "" {
-		return "", fmt.Errorf("platform base URL empty")
+		return "", time.Time{}, fmt.Errorf("platform base URL empty")
 	}
 	priv, err := LoadOrCreateDeviceKey(keyPath)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 
@@ -169,26 +180,31 @@ func MintDeviceAccessToken(ctx context.Context, baseURL, productID, deviceID, ke
 	if err := postJSON(ctx, client, base+"/device/re-enroll/init",
 		map[string]string{"product_id": productID, "device_id": deviceID},
 		&initResp, nil, nil); err != nil {
-		return "", fmt.Errorf("re-enroll init: %w", err)
+		return "", time.Time{}, fmt.Errorf("re-enroll init: %w", err)
 	}
 	if initResp.Challenge == "" {
-		return "", fmt.Errorf("empty re-enroll challenge")
+		return "", time.Time{}, fmt.Errorf("empty re-enroll challenge")
 	}
 	message := reEnrollSignPrefix + ":" + productID + ":" + deviceID + ":" + initResp.Challenge
 	sig := ed25519.Sign(priv, []byte(message))
 
 	var tokenResp struct {
 		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := postJSON(ctx, client, base+"/device/re-enroll", map[string]string{
 		"product_id": productID, "device_id": deviceID,
 		"challenge": initResp.Challenge,
 		"signature": base64.StdEncoding.EncodeToString(sig),
 	}, &tokenResp, nil, nil); err != nil {
-		return "", fmt.Errorf("re-enroll token: %w", err)
+		return "", time.Time{}, fmt.Errorf("re-enroll token: %w", err)
 	}
 	if tokenResp.AccessToken == "" {
-		return "", fmt.Errorf("re-enroll returned no token")
+		return "", time.Time{}, fmt.Errorf("re-enroll returned no token")
 	}
-	return tokenResp.AccessToken, nil
+	ttl := time.Duration(tokenResp.ExpiresIn) * time.Second
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
+	}
+	return tokenResp.AccessToken, time.Now().Add(ttl), nil
 }

@@ -733,6 +733,24 @@ var viewerAllowedSubpaths = map[string]bool{
 //  2. path allowlist: /api/viewer/* plus the per-camera read-only subpaths;
 //  3. camera scope: the camera id segment must be inside the session grant
 //     (empty grant = whole device).
+//
+// ownerViewerReadAllowed lists the read-only GET prefix surface an owner
+// (or #178 bound-account) viewer session may reach. Caller already enforces
+// GET/HEAD-only; this widens the path allowlist beyond the shared-guest
+// per-camera subset without exposing settings/auth/audit.
+func ownerViewerReadAllowed(path string) bool {
+	allowed := []string{
+		"/api/cameras", "/api/recordings", "/api/events", "/api/ai/events",
+		"/api/stats", "/api/health", "/api/version",
+	}
+	for _, prefix := range allowed {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func viewerRequestAllowed(r *http.Request, sess *viewer.Session) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -743,6 +761,13 @@ func viewerRequestAllowed(r *http.Request, sess *viewer.Session) bool {
 		path = path[i:]
 	}
 	if strings.HasPrefix(path, "/api/viewer/") || path == "/api/viewer" {
+		return true
+	}
+	// #178 multi-account binding: bound App accounts get the device owner's
+	// passwordless viewer session — grant the read-only GET surface needed for
+	// remote viewing/playback (cameras/groups/recordings/events), mutations
+	// stay admin-only.
+	if sess.IsOwner && ownerViewerReadAllowed(path) {
 		return true
 	}
 	const camPrefix = "/api/cameras/"

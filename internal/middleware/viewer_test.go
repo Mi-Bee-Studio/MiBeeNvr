@@ -92,6 +92,40 @@ func TestViewerSurface_AllowAndDeny(t *testing.T) {
 	}
 }
 
+func TestViewerSurface_OwnerBoundAccountReadSurface(t *testing.T) {
+	// #178: bound App accounts get an owner viewer session — wider GET-only
+	// read surface (cameras/groups/recordings/events), mutations still denied.
+	owner := &viewer.Session{AccountID: "alice", IsOwner: true, ExpiresAt: time.Now().Add(time.Hour)}
+	mw := testViewerMW(owner)
+	for _, path := range []string{
+		"/api/viewer/cameras", "/api/cameras", "/api/cameras/groups",
+		"/api/recordings", "/api/recordings/r1", "/api/recordings/r1/download",
+		"/api/events", "/api/ai/events",
+	} {
+		if got := viewerGet(mw, path); got != 200 {
+			t.Errorf("owner GET %s = %d, want 200", path, got)
+		}
+	}
+	for _, path := range []string{"/api/settings", "/api/audit", "/api/auth/users"} {
+		if got := viewerGet(mw, path); got != 403 {
+			t.Errorf("owner GET %s = %d, want 403", path, got)
+		}
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/cameras/cam-1/stop", nil)
+	req.Header.Set("Authorization", "Bearer "+viewer.TokenPrefix+"abc")
+	mw.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Errorf("owner POST mutation = %d, want 403", rec.Code)
+	}
+	// A non-owner shared guest still cannot list recordings.
+	guest := &viewer.Session{AccountID: "bob", ExpiresAt: time.Now().Add(time.Hour)}
+	mwGuest := testViewerMW(guest)
+	if got := viewerGet(mwGuest, "/api/recordings"); got != 403 {
+		t.Errorf("guest GET /api/recordings = %d, want 403", got)
+	}
+}
+
 func TestViewerStoreLifecycle(t *testing.T) {
 	st := viewer.NewStore()
 	now := time.Now()
