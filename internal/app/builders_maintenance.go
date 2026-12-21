@@ -58,7 +58,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		if err != nil {
 			slog.Warn("invalid health events_retention, disabling health cleanup", "error", err)
 		} else {
-			cleanupMgr.SetHealthConfig(true, healthRetention)
+			cleanupMgr.SetHealthConfig(true, healthRetention, cfg.Health.EventsMaxCount)
 		}
 	}
 

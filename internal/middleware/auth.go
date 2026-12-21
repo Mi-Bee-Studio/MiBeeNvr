@@ -409,10 +409,11 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				if NeedsRenewal(expiresAt, time.Now()) {
 					// Mint a fresh token; its expiry is carried inside the token
 					// itself, so we discard the returned expiresAt here.
-					newTok, _ := SignSessionToken(claims.Sub, account.Hash, time.Now())
-					// It is safe to set the header before calling next: headers are
+					newTok, newExp := SignSessionToken(claims.Sub, account.Hash, time.Now())
+					// It is safe to set the headers before calling next: headers are
 					// flushed only when the first Write/WriteHeader happens downstream.
 					w.Header().Set(RenewedTokenHeader, newTok)
+					w.Header().Set(RenewedTokenExpiresHeader, newExp.UTC().Format(time.RFC3339))
 				}
 				recordAuthAttempt("success")
 				if rateLimit.Enabled {

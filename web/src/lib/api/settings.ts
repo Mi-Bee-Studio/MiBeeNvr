@@ -599,6 +599,12 @@ export async function revokeAPIKey(name: string): Promise<{ status: string }> {
   });
 }
 
+export async function cleanupAPIKeys(): Promise<{ removed: number; names: string[] }> {
+  return apiRequest<{ removed: number; names: string[] }>('/settings/api-keys/cleanup', {
+    method: 'POST',
+  });
+}
+
 // --- MiBeeVision consumer health (#328) ---
 
 // Runtime metrics block carried by heartbeat v2 (#671). All optional — an

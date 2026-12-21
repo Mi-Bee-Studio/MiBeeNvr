@@ -257,6 +257,9 @@ off.
 
 `mibeevision.api_keys` never returns full secrets (prefix only); `last_used` is the
 UTC time that key was last used (minute granularity), omitted when never used.
+Unused keys can be bulk-purged with `POST /api/settings/api-keys/cleanup`
+(revoked keys plus never-used keys not referenced by a consumer instance;
+returns `{"removed": N, "names": [...]}` and takes effect immediately).
 
 ## MiBeeVision Integration Status
 

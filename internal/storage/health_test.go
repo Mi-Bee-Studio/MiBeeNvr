@@ -319,3 +319,43 @@ func TestHealthEventsMigrationIdempotent(t *testing.T) {
 	require.Equal(t, 1, total)
 	require.Equal(t, "idempotent", events[0].Message)
 }
+
+func TestDeleteHealthEventsBeyondCount(t *testing.T) {
+	db, ctx := setupHealthTest(t)
+	defer db.Close()
+
+	now := time.Now().UTC()
+	for i := range 5 {
+		insertHealthEvent(t, db, ctx, model.HealthEvent{
+			CameraID:  "cam1",
+			EventType: "connectivity",
+			Status:    "ok",
+			Message:   "event-" + string(rune('0'+i)),
+			Metadata:  "{}",
+			CreatedAt: now.Add(time.Duration(i) * time.Second),
+		})
+	}
+
+	// Zero/negative cap is a no-op (caller disabled the cap).
+	deleted, err := db.DeleteHealthEventsBeyondCount(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), deleted)
+
+	// Keep the 3 newest, drop the 2 oldest.
+	deleted, err = db.DeleteHealthEventsBeyondCount(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), deleted)
+
+	events, total, err := db.ListHealthEvents(ctx, HealthEventsFilter{})
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
+	require.Len(t, events, 3)
+	require.Equal(t, "event-4", events[0].Message)
+	require.Equal(t, "event-3", events[1].Message)
+	require.Equal(t, "event-2", events[2].Message)
+
+	// Further calls under the cap delete nothing.
+	deleted, err = db.DeleteHealthEventsBeyondCount(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), deleted)
+}

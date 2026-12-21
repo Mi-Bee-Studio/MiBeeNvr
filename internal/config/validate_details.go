@@ -114,6 +114,9 @@ func validateConfigDetails(cfg *Config) error {
 	}
 	// Vision 多实例:名称唯一必填;URL 合法 http(s)(legacy url 字段为空的
 	// "default 合成"不算显式实例,跳过 URL 检查)。
+	if len(cfg.Vision.Instances) > MaxVisionInstances {
+		return fmt.Errorf("vision.instances supports at most %d entries, got %d", MaxVisionInstances, len(cfg.Vision.Instances))
+	}
 	visionNames := make(map[string]bool, len(cfg.Vision.Instances)+1)
 	for i, ins := range cfg.Vision.Instances {
 		if strings.TrimSpace(ins.Name) == "" {
@@ -906,6 +909,9 @@ func validateConfigDetails(cfg *Config) error {
 	if cfg.Health.Enabled {
 		if _, err := time.ParseDuration(cfg.Health.EventsRetention); err != nil {
 			return fmt.Errorf("health.events_retention invalid duration: %w", err)
+		}
+		if cfg.Health.EventsMaxCount < 1 || cfg.Health.EventsMaxCount > 1_000_000 {
+			return fmt.Errorf("health.events_max_count must be between 1 and 1000000, got %d", cfg.Health.EventsMaxCount)
 		}
 		if _, err := time.ParseDuration(cfg.Health.Alerts.Cooldown); err != nil {
 			return fmt.Errorf("health.alerts.cooldown invalid duration: %w", err)

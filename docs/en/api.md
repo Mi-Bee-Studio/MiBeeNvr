@@ -15,7 +15,7 @@ Everything MiBee NVR does is drivable over its REST API (the web UI itself is a 
 
 Order: public routes → Bearer API key → BasicAuth → everything returns `503 SETUP_REQUIRED` until a password is configured.
 
-**API key management**: Settings → AI Detection → MiBeeVision integration (or `POST /api/settings/api-keys`). Keys are shown once at creation, can be revoked individually, and **generation/revocation takes effect immediately** — no restart.
+**API key management**: Settings → AI Detection → MiBeeVision integration (or `POST /api/settings/api-keys`). Keys are shown once at creation, can be revoked individually or bulk-cleaned (`POST /api/settings/api-keys/cleanup` removes revoked keys and never-used keys not referenced by a consumer instance), and **changes take effect immediately** — no restart.
 
 ```bash
 # create a key
@@ -50,7 +50,7 @@ curl -H "Authorization: Bearer mbv_xxx" http://localhost:9090/api/recordings
 | Playback | `GET /api/cameras/{id}/playback/playlist.m3u8` | per-recording playback |
 | AI events | `POST /api/ai/events`, `POST /api/ai/events/{id}/end`, `POST /api/ai/events/browser`, `GET /api/ai/events`, `GET /api/ai/events/{id}`, `GET /api/ai/events/{id}/snapshot` | write from external AI backends (Bearer), query stats; browser-side detection feedback (session auth, source=browser); event snapshot images |
 | Triggers | `POST /api/trigger/webhook/{camera_id}` | HMAC-signed webhook trigger for record / stop / snapshot (full docs: [Webhook Integration](webhook-integration.md)) |
-| Settings | `GET/PUT /api/settings`, `POST /api/settings/api-keys` | runtime config and keys |
+| Settings | `GET/PUT /api/settings`, `POST /api/settings/api-keys`, `POST /api/settings/api-keys/cleanup` | runtime config and keys |
 | Storage | `GET /api/storage`, `GET/POST/DELETE /api/storage/candidates`, `POST /api/storage/migrate` | storage stats, candidate volumes, batch migration ([Storage Management](storage-management.md)) |
 | GB28181 | `/api/gb28181/*` | devices / channels / PTZ / playback |
 | System | `GET /api/version`, `GET /api/capabilities`, `GET /api/stats` | version / capabilities / stats |

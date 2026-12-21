@@ -64,7 +64,7 @@ curl -u username:password \
 
 **Endpoint:** `GET /api/health/events`
 
-Get paginated health events from the database.
+Get paginated health events from the database. Health events are bounded by a time + count dual cap: `health.events_retention` (default `720h`) and `health.events_max_count` (default `10000`); cleanup removes expired rows and trims the oldest rows beyond the count cap.
 
 **Query Parameters:**
 

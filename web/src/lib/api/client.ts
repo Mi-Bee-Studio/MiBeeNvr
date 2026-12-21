@@ -20,6 +20,10 @@ import { APP_BASE } from '$lib/base-path';
 const TOKEN_KEY = 'mibee_nvr_token';
 // Renewed-token response header (must match internal/middleware/token.go).
 const RENEWED_TOKEN_HEADER = 'X-Renewed-Token';
+// Must match internal/middleware/token.go: the renewed token's absolute expiry.
+const RENEWED_TOKEN_EXPIRES_HEADER = 'X-Renewed-Token-Expires-At';
+// Mirror of middleware.TokenTTL; used only when the server omits an expiry.
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 // sessionStorage flag marking an EXPLICIT logout. The token TTL is 2h with
 // sliding renewal only on live requests, so a window backgrounded past the TTL
 // (e.g. the fnOS desktop app minimized overnight) wakes up unauthenticated and
@@ -157,9 +161,9 @@ export function storeToken(token: string, expiresAtIso?: string): void {
   let expiresAt: number;
   if (expiresAtIso) {
     const t = Date.parse(expiresAtIso);
-    expiresAt = Number.isNaN(t) ? Date.now() + 2 * 60 * 60 * 1000 : t;
+    expiresAt = Number.isNaN(t) ? Date.now() + SESSION_TTL_MS : t;
   } else {
-    expiresAt = Date.now() + 2 * 60 * 60 * 1000;
+    expiresAt = Date.now() + SESSION_TTL_MS;
   }
   const session: StoredSession = { token, expiresAt };
   localStorage.setItem(TOKEN_KEY, JSON.stringify(session));
@@ -202,10 +206,13 @@ export function clearToken(): void {
 function maybeApplyRenewedToken(response: Response): void {
   const renewed = response.headers.get(RENEWED_TOKEN_HEADER);
   if (!renewed) return;
-  const s = readSession();
-  // Preserve existing expiry (the server renewed near the same lifetime); if we
-  // somehow have no session, fall back to +TTL from now.
-  const expiresAt = s?.expiresAt ?? Date.now() + 2 * 60 * 60 * 1000;
+  // The server just minted a token with a FULL TTL. Keeping the previous
+  // expiresAt here made getToken() purge the still-valid token at the old
+  // deadline (the "logged out after a while" bug): adopt the server expiry,
+  // or fall back to a full TTL when an older server sends only the token.
+  const expiryHeader = response.headers.get(RENEWED_TOKEN_EXPIRES_HEADER);
+  const parsedExpiry = expiryHeader ? Date.parse(expiryHeader) : NaN;
+  const expiresAt = Number.isNaN(parsedExpiry) ? Date.now() + SESSION_TTL_MS : parsedExpiry;
   localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: renewed, expiresAt } as StoredSession));
 }
 

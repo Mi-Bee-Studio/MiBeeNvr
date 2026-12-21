@@ -53,6 +53,7 @@ type CleanupManager struct {
 	metrics                   *metrics.Metrics
 	healthEnabled             bool
 	healthRetention           time.Duration
+	healthMaxCount            int // 0 = count cap disabled
 	transcodeOrphanFn         func(ctx context.Context) error
 	transcodeHistoryRetention time.Duration // 0 = disabled
 	// deepOrphanLast timestamps the latest deep (nested-tree) orphan scan;
@@ -158,9 +159,12 @@ func (cm *CleanupManager) applyLiveConfig(ticker *time.Ticker) {
 }
 
 // SetHealthConfig enables or disables health event retention cleanup.
-func (cm *CleanupManager) SetHealthConfig(enabled bool, retention time.Duration) {
+// maxCount > 0 also trims the oldest rows beyond the newest maxCount rows
+// (time + count dual cap); 0 disables only the count cap.
+func (cm *CleanupManager) SetHealthConfig(enabled bool, retention time.Duration, maxCount int) {
 	cm.healthEnabled = enabled
 	cm.healthRetention = retention
+	cm.healthMaxCount = maxCount
 }
 
 // SetTranscodeOrphanCleanup registers a function to clean up orphaned transcoded files.

@@ -12,7 +12,7 @@ curl -u username:password http://localhost:9090/api/cameras
 
 API Key 允许外部服务（如 MiBeeVision AI 处理）或按设备客户端 token（如家庭成员的手机）无需用户凭据即可进行认证。密钥使用 `mbv_` 前缀，生成时带标签，可单独吊销 — 手机丢失时只需吊销该设备的 token，不影响其他凭据。
 
-**密钥变更即时生效** — 生成或吊销密钥在下一个请求即生效，无需重启服务。密钥列表（设置 → AI 检测 → MiBeeVision，或 `GET /api/settings` → `mibeevision.api_keys`）显示每个密钥的前缀、吊销状态和最近使用时间（每密钥每分钟最多更新一次）。
+**密钥变更即时生效** — 生成、吊销或清理密钥在下一个请求即生效，无需重启服务。密钥列表（设置 → AI 检测 → MiBeeVision，或 `GET /api/settings` → `mibeevision.api_keys`）显示每个密钥的前缀、吊销状态和最近使用时间（每密钥每分钟最多更新一次）。AI 设置页还提供「清理无用 Key」，用于清除不断累积的按设备 token。
 
 ### 如何使用 API Key
 
@@ -61,6 +61,16 @@ curl -u admin:password \
   "http://localhost:9090/api/settings/api-keys/MiBeeVision%20Production"
 ```
 
+**清理无用 API Key：**
+
+```bash
+curl -u admin:password \
+  -X POST \
+  "http://localhost:9090/api/settings/api-keys/cleanup"
+```
+
+永久删除所有**已吊销**密钥，以及自服务启动以来**从未认证过**且未被任何 `vision.instances[].api_key_name` 引用的 active 密钥；已使用过的或被消费端实例引用的密钥会保留。响应：`{"removed": N, "names": [...]}`（立即生效，无需重启）。若运行时最近使用记录不可用，则只删除已吊销密钥。
+
 ### 身份验证行为
 
 - 如果设置中配置了 `password_hash`：所有受保护的端点需要有效的 Basic Auth 凭据
@@ -89,7 +99,9 @@ curl -u username:password -X POST "http://localhost:9090/api/auth/login"
 
 `token` 为 HMAC 签名的无状态会话令牌（`mbs_` 前缀），有效期内可通过
 `Authorization: Bearer <token>` 使用，临近过期时服务端会经 `X-Renewed-Token`
-响应头自动续期。
+响应头自动续期，并通过 `X-Renewed-Token-Expires-At` 返回新令牌的 RFC3339
+过期时间，客户端据此替换旧截止时间而不会提前掉登录。进程重启会更换每进程的
+HMAC pepper，既有会话令牌随重启失效属设计行为。
 
 **响应（401 Unauthorized）：**
 ```json

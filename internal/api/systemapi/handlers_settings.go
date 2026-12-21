@@ -601,6 +601,10 @@ func (s *server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// restart; instance health trackers survive edits (reconciled by name).
 	if body.Vision != nil {
 		if body.Vision.Instances != nil {
+			if len(*body.Vision.Instances) > config.MaxVisionInstances {
+				WriteError(w, http.StatusBadRequest, fmt.Sprintf("vision.instances supports at most %d entries, got %d", config.MaxVisionInstances, len(*body.Vision.Instances)))
+				return
+			}
 			seen := make(map[string]bool, len(*body.Vision.Instances))
 			for i, ins := range *body.Vision.Instances {
 				if strings.TrimSpace(ins.Name) == "" {

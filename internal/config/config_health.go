@@ -6,6 +6,10 @@ package config
 type HealthConfig struct {
 	Enabled         bool   `yaml:"enabled"`
 	EventsRetention string `yaml:"events_retention"`
+	// EventsMaxCount caps the total number of retained health events (oldest
+	// rows are pruned first). Combined with EventsRetention: a row is deleted
+	// when it is older than the retention window OR falls beyond this count.
+	EventsMaxCount int `yaml:"events_max_count"`
 	// GoroutineBaseline / GoroutinePerCamera tune the /api/health goroutine
 	// tripwire (threshold = baseline + per_camera × cameras). Defaults
 	// 300/150 fit the observed ~85-goroutines-per-camera workload; heavier
