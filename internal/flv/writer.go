@@ -92,14 +92,21 @@ func flvTag(tagType byte, timestamp int64, data []byte) []byte {
 // h264SequenceHeader creates an FLV video tag containing AVCDecoderConfigurationRecord.
 // This is sent once at stream start to configure the decoder.
 func h264SequenceHeader(sps, pps []byte) []byte {
+	profile, compat, level := byte(0x42), byte(0xC0), byte(0x1E)
+	if len(sps) >= 4 {
+		profile = sps[1]
+		compat = sps[2]
+		level = sps[3]
+	}
+
 	// AVCDecoderConfigurationRecord
 	config := make([]byte, 0, 64)
-	config = append(config, 0x01)   // configurationVersion
-	config = append(config, sps[1]) // AVCProfileIndication
-	config = append(config, sps[2]) // profile_compatibility
-	config = append(config, sps[3]) // AVCLevelIndication
-	config = append(config, 0xFF)   // lengthSizeMinusOne = 3 (4-byte NALU length) + reserved bits
-	config = append(config, 0xE1)   // numOfSequenceParameterSets = 1 + reserved bits
+	config = append(config, 0x01)    // configurationVersion
+	config = append(config, profile) // AVCProfileIndication
+	config = append(config, compat)  // profile_compatibility
+	config = append(config, level)   // AVCLevelIndication
+	config = append(config, 0xFF)    // lengthSizeMinusOne = 3 (4-byte NALU length) + reserved bits
+	config = append(config, 0xE1)    // numOfSequenceParameterSets = 1 + reserved bits
 
 	// SPS with 2-byte length prefix
 	spsLen := uint16(len(sps))
@@ -132,10 +139,12 @@ func h265SequenceHeader(vps, sps, pps []byte) []byte {
 	config = append(config, 0x01) // configurationVersion
 
 	// general_profile_space(2) + general_tier_flag(1) + general_profile_idc(5)
-	// Use profile from SPS if available
+	// Use profile from SPS RBSP byte 3 (after 2-byte NAL header and vps/sublayer byte)
 	profile := byte(0x01) // Main profile default
 	if len(sps) > 3 {
-		profile = (sps[1] >> 1) & 0x1F
+		if p := sps[3] & 0x1F; p != 0 {
+			profile = p
+		}
 	}
 	config = append(config, profile)
 
