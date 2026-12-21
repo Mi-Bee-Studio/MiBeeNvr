@@ -13,7 +13,7 @@
 
 浏览器端推理流水线位于 `web/src/lib/ai-detection/`（`runtime.ts` = ONNX Runtime Web 会话，`inference.ts` = YOLOv11-nano 预处理 / NMS / EMA 平滑）。原始视频帧和推理始终留在浏览器；播放器只把聚合成时长事件的检测结果通过 [`POST /api/ai/events/browser`](#浏览器检测事件回传) 回传（写入与 MiBeeVision 共用的 `ai_events` 表）。**不存在** `POST /api/ai/enable`、`POST /api/ai/disable` 或 `GET /api/ai/events` SSE 端点。
 
-> 所有 `/api/ai/*` 端点均需 HTTP Basic Auth。仅 [`GET /models/{filename}`](#提供模型文件) 为公开。
+> 所有 `/api/ai/*` 端点均需身份验证（浏览器会话 / BasicAuth；写入端点可能要求 API Key——见各节说明）。仅 [`GET /models/{filename}`](#提供模型文件) 为公开。
 
 ---
 

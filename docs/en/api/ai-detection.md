@@ -13,7 +13,7 @@ The backend's role is limited to:
 
 The browser-side inference pipeline lives in `web/src/lib/ai-detection/` (`runtime.ts` = ONNX Runtime Web session, `inference.ts` = YOLOv11-nano preprocessing / NMS / EMA smoothing). Raw frames and inference stay in the browser; the player only reports aggregated duration events back through [`POST /api/ai/events/browser`](#browser-detection-event-feedback) (stored in the same `ai_events` table Vision writes to). There is **no** `POST /api/ai/enable`, `POST /api/ai/disable`, or `GET /api/ai/events` SSE endpoint.
 
-> All `/api/ai/*` endpoints require HTTP Basic Auth. Only [`GET /models/{filename}`](#serve-model-file) is public.
+> All `/api/ai/*` endpoints require authentication (browser session / BasicAuth; write endpoints may require an API key — see each section). Only [`GET /models/{filename}`](#serve-model-file) is public.
 
 ---
 
