@@ -53,7 +53,7 @@ type CleanupManager struct {
 	metrics                   *metrics.Metrics
 	healthEnabled             bool
 	healthRetention           time.Duration
-	healthMaxCount           int // 0 = count cap disabled
+	healthMaxCount            int // 0 = count cap disabled
 	transcodeOrphanFn         func(ctx context.Context) error
 	transcodeHistoryRetention time.Duration // 0 = disabled
 	// deepOrphanLast timestamps the latest deep (nested-tree) orphan scan;
