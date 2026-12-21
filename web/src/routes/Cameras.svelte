@@ -9,7 +9,7 @@
   import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown, Search, X } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import { createPoll } from '$lib/poll';
-  import DiscoveryPanel from '$lib/components/DiscoveryPanel.svelte';
+  import AddDeviceFlow from '$lib/components/AddDeviceFlow.svelte';
   import CameraForm from '$lib/components/CameraForm.svelte';
   import CameraCard from '$lib/components/CameraCard.svelte';
   import CameraListRow from '$lib/components/CameraListRow.svelte';
@@ -353,10 +353,9 @@
     await loadGroups();
   }
 
-  // Discovery panel
-  let discoveryPanel: ReturnType<typeof DiscoveryPanel> | null = $state(null);
-  let activeDiscoveryProtocol = $state<string | null>(null);
+  // Add-device flow (#1348-adjacent P1): the header menu opens the guided flow.
   let showAddMenu = $state(false);
+  let addFlowInitialMode = $state<'mode' | 'scan' | 'manual'>('mode');
 
   let discoverableProtocols = $derived(protocols.filter(p => p.capabilities.discovery));
 
@@ -472,8 +471,9 @@
     }
   }
 
-  function openAddForm() {
+  function openAddForm(mode: 'mode' | 'scan' | 'manual' = 'mode') {
     editingCamera = null;
+    addFlowInitialMode = mode;
     showForm = true;
   }
 
@@ -754,30 +754,27 @@
             {#if showAddMenu}
               <div class="fixed inset-0 z-10" onclick={() => (showAddMenu = false)} aria-hidden="true"></div>
               <div class="absolute right-0 top-full mt-1 z-20 card border th-border rounded-lg shadow-lg py-1 min-w-[210px]" role="menu">
-                {#each discoverableProtocols as proto (proto.id)}
+                {#if discoverableProtocols.length > 0}
                   <button
                     type="button"
                     role="menuitem"
                     class="w-full flex items-center gap-2 text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
                     onclick={() => {
                       showAddMenu = false;
-                      showForm = false;
-                      editingCamera = null;
-                      activeDiscoveryProtocol = proto.id;
+                      openAddForm('scan');
                     }}
                   >
                     <Search size={15} />
-                    {t('discovery.scanDevices')} · {proto.label}
+                    {t('discovery.scanDevices')}
                   </button>
-                {/each}
+                {/if}
                 <button
                   type="button"
                   role="menuitem"
                   class="w-full flex items-center gap-2 text-left px-4 py-2 text-sm th-text-primary hover:th-bg-hover transition-colors"
                   onclick={() => {
                     showAddMenu = false;
-                    activeDiscoveryProtocol = null;
-                    openAddForm();
+                    openAddForm('manual');
                   }}
                 >
                   <Plus size={15} />
@@ -888,29 +885,20 @@
     {:else}
       <!-- Active Tab -->
       {#if activeTab === 'active'}
-        <!-- Discovery Panel -->
-        {#if activeDiscoveryProtocol}
-          <DiscoveryPanel
-            bind:this={discoveryPanel}
-            protocol={activeDiscoveryProtocol}
-            {cameras}
-            oncameraadded={loadCameras}
-          />
-        {/if}
 
-        <!-- Add Form (only for new camera) -->
+        <!-- Guided add flow (only for a new camera; edit stays inline) -->
         {#if showForm && !editingCamera}
-          <CameraForm
-            editingCamera={null}
+          <AddDeviceFlow
             {protocols}
             {protocolsMap}
+            {cameras}
             {xiaomiDeviceList}
-            globalTranscodingEnabled={globalTranscodingEnabled}
-            h265Available={h265Available}
+            {globalTranscodingEnabled}
+            {h265Available}
             groupSuggestions={knownGroups}
-            onsave={handleFormSave}
-            oncancel={handleFormCancel}
-            onbackfillneeded={handleBackfillNeeded}
+            initialMode={addFlowInitialMode}
+            onclose={handleFormCancel}
+            onsaved={loadCameras}
           />
         {/if}
 
@@ -936,7 +924,7 @@
             </div>
             <h3 class="text-lg font-medium th-text-primary mb-2">{t('cameras.noCameras')}</h3>
             <p class="text-sm th-text-muted mb-4">{t('cameras.noCamerasHint')}</p>
-            <button onclick={openAddForm} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
+            <button onclick={() => openAddForm()} class="btn btn-primary btn-sm">+ {t('cameras.addCamera')}</button>
           </div>
         {:else}
           <!-- Device type filter (v46, thermal added 2026-11-30): groups organize
