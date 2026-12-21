@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
+  import { cameraStatusKey, cameraStatusTone, resourceTierKey } from '$lib/resource-labels';
   import { Activity } from 'lucide-svelte';
   import { getSystemHealthPanel, type SystemHealthPanel } from '$lib/api';
   import { rumEnabled, setRumEnabled } from '$lib/rum';
@@ -28,6 +29,7 @@
 </script>
 
 {#if panel}
+  {@const tierKey = resourceTierKey(panel.tier)}
   <div class="card p-4 border th-border mb-6">
     <h3 class="text-sm font-semibold th-text-primary flex items-center gap-2">
       <Activity size={16} class="text-accent" />
@@ -36,10 +38,10 @@
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-sm">
       <div>
         <div class="th-text-muted text-xs">{t('health.panel.tier')}</div>
-        <div class="font-semibold">{panel.tier}</div>
+        <div class="font-semibold">{tierKey ? t(tierKey) : panel.tier}</div>
       </div>
       <div>
-        <div class="th-text-muted text-xs">RSS / goroutines</div>
+        <div class="th-text-muted text-xs">{t('health.panel.process')}</div>
         <div class="font-semibold">{Math.round(panel.rss_bytes / 1048576)} MB · {panel.goroutines}</div>
       </div>
       <div>
@@ -48,7 +50,13 @@
       </div>
       <div>
         <div class="th-text-muted text-xs">{t('health.panel.cameras')}</div>
-        <div class="font-semibold">{panel.cameras_total} · {Object.entries(panel.cameras_by_status).map(([k, v]) => k + ' ' + v).join(' / ') || '—'}</div>
+        <div class="flex flex-wrap items-center gap-1.5 font-semibold">
+          <span>{panel.cameras_total}</span>
+          {#each Object.entries(panel.cameras_by_status) as [status, count] (status)}
+            {@const statusKey = cameraStatusKey(status)}
+            <span class="badge badge-{cameraStatusTone(status)}">{statusKey ? t(statusKey) : status} {count}</span>
+          {/each}
+        </div>
       </div>
     </div>
     <div class="flex items-center justify-between mt-3 gap-3">
