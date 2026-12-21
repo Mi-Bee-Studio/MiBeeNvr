@@ -275,44 +275,44 @@ func (h *Handler) handleUnbindP2PBinding(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	raw, _ := json.Marshal(map[string]string{"nvr_account": nvrAccount})
-	doUnbind := func(token string) (*http.Response, []byte, error) {
+	doUnbind := func(token string) (int, []byte, error) {
 		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost,
 			base+"/api/device/bindings/unbind", bytes.NewReader(raw))
 		if reqErr != nil {
-			return nil, nil, reqErr
+			return 0, nil, reqErr
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
 		resp, doErr := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 		if doErr != nil {
-			return nil, nil, doErr
+			return 0, nil, doErr
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
-		return resp, body, nil
+		return resp.StatusCode, body, nil
 	}
-	resp, respBody, err := doUnbind(access)
+	status, respBody, err := doUnbind(access)
 	if err != nil {
 		WriteError(w, http.StatusBadGateway, "platform unbind failed: "+err.Error())
 		return
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	if status == http.StatusUnauthorized {
 		h.invalidateBindingAccessToken()
 		if access2, e2 := h.bindingAccessToken(ctx, base, productID, deviceID, keyPath); e2 == nil {
-			resp, respBody, err = doUnbind(access2)
+			status, respBody, err = doUnbind(access2)
 			if err != nil {
 				WriteError(w, http.StatusBadGateway, "platform unbind failed: "+err.Error())
 				return
 			}
 		}
 	}
-	if resp.StatusCode == http.StatusNotFound {
+	if status == http.StatusNotFound {
 		WriteError(w, http.StatusNotFound, "binding not found")
 		return
 	}
-	if resp.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		WriteError(w, http.StatusBadGateway, fmt.Sprintf("platform unbind status %d: %s",
-			resp.StatusCode, strings.TrimSpace(string(respBody))))
+			status, strings.TrimSpace(string(respBody))))
 		return
 	}
 	var out map[string]any
