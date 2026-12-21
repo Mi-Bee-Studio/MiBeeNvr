@@ -92,7 +92,6 @@
 
   function handlePageChange(newPage: number) {
     page = newPage - 1;
-    window.scrollTo(0, 0);
   }
 
   // Reset page when filters change

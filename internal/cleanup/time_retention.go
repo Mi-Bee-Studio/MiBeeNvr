@@ -164,22 +164,31 @@ func (cm *CleanupManager) archivedRetentionCleanup(ctx context.Context) {
 	}
 }
 
-// healthRetentionCleanup deletes expired health events older than the retention period.
+// healthRetentionCleanup enforces the time + count dual cap on health events:
+// rows older than the retention window are deleted, then the oldest rows
+// beyond the configured max count are trimmed.
 func (cm *CleanupManager) healthRetentionCleanup(ctx context.Context) {
 	if !cm.healthEnabled {
 		return
 	}
-	if cm.healthRetention <= 0 {
-		return
+	if cm.healthRetention > 0 {
+		cutoff := time.Now().UTC().Add(-cm.healthRetention)
+		deleted, err := cm.db.DeleteHealthEventsBefore(ctx, cutoff)
+		if err != nil {
+			logger.Warn("health event retention cleanup failed", "error", err)
+		} else if deleted > 0 {
+			logger.Info("health events cleaned up", "reason", "retention", "deleted", deleted)
+		}
 	}
-	cutoff := time.Now().UTC().Add(-cm.healthRetention)
-	deleted, err := cm.db.DeleteHealthEventsBefore(ctx, cutoff)
-	if err != nil {
-		logger.Warn("health event retention cleanup failed", "error", err)
-		return
-	}
-	if deleted > 0 {
-		logger.Info("health events cleaned up", "deleted", deleted)
+	if cm.healthMaxCount > 0 {
+		deleted, err := cm.db.DeleteHealthEventsBeyondCount(ctx, cm.healthMaxCount)
+		if err != nil {
+			logger.Warn("health event count cap cleanup failed", "error", err)
+			return
+		}
+		if deleted > 0 {
+			logger.Info("health events cleaned up", "reason", "count_cap", "deleted", deleted, "max_count", cm.healthMaxCount)
+		}
 	}
 }
 

@@ -118,6 +118,23 @@ func (d *DB) DeleteHealthEventsBefore(ctx context.Context, before time.Time) (in
 	return result.RowsAffected()
 }
 
+// DeleteHealthEventsBeyondCount deletes the oldest health events beyond the
+// newest maxCount rows. Returns the number of rows deleted. A non-positive
+// maxCount is a no-op (cap disabled).
+func (d *DB) DeleteHealthEventsBeyondCount(ctx context.Context, maxCount int) (int64, error) {
+	if maxCount <= 0 {
+		return 0, nil
+	}
+	q := `DELETE FROM camera_health_events WHERE id IN (
+		SELECT id FROM camera_health_events ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?
+	);`
+	result, err := d.db.ExecContext(ctx, q, maxCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 // DeleteHealthEventsByType deletes health events of a given type older than the given time.
 // Returns the number of rows deleted.
 func (d *DB) DeleteHealthEventsByType(ctx context.Context, eventType string, before time.Time) (int64, error) {

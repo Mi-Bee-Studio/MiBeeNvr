@@ -104,7 +104,6 @@
  // Handle page change
  function handlePageChange(newPage: number) {
  	page = newPage;
- 	window.scrollTo(0, 0);
  }
 
  // Toggle expanded task row

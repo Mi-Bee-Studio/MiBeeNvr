@@ -25,6 +25,7 @@ func Register(r chi.Router, deps Deps) {
 	r.Get("/api/cameras/{id}/storage-root", s.handleGetCameraStorageRoot)
 	r.Put("/api/cameras/{id}/storage-root", s.handleSetCameraStorageRoot)
 	r.Post("/api/settings/api-keys", s.handleGenerateAPIKey)
+	r.Post("/api/settings/api-keys/cleanup", s.handleCleanupAPIKeys)
 	r.Delete("/api/settings/api-keys/{name}", s.handleRevokeAPIKey)
 	// Streaming / auto-discover / transcoding sections (rtsp-output stays at
 	// the root with its handler).

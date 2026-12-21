@@ -207,3 +207,48 @@ func (s *server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	logger.Info("API key revoked", "name", name, "count", count)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "revoked", "count": count})
 }
+
+// handleCleanupAPIKeys purges useless API keys: every revoked entry plus
+// active keys that have never authenticated since the live store started and
+// are not referenced by any configured Vision consumer instance. Keys that
+// were used or are referenced by an instance are preserved. Immediate effect
+// (no restart) — the live store is resynced after saving.
+// POST /api/settings/api-keys/cleanup
+func (s *server) handleCleanupAPIKeys(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Config == nil {
+		WriteError(w, http.StatusInternalServerError, "config not available")
+		return
+	}
+	lastUsed := s.apiKeyLastUsed()
+
+	referenced := make(map[string]bool)
+	for _, ins := range s.deps.Config.Vision.Instances {
+		if name := strings.TrimSpace(ins.APIKeyName); name != "" {
+			referenced[name] = true
+		}
+	}
+
+	kept := make([]config.APIKeyConfig, 0, len(s.deps.Config.APIKeys))
+	removedNames := make([]string, 0)
+	for _, k := range s.deps.Config.APIKeys {
+		_, used := lastUsed[k.Name]
+		unused := lastUsed != nil && !used && !referenced[k.Name]
+		if k.Revoked || unused {
+			removedNames = append(removedNames, k.Name)
+			continue
+		}
+		kept = append(kept, k)
+	}
+	if len(removedNames) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"removed": 0, "names": removedNames})
+		return
+	}
+	s.deps.Config.APIKeys = kept
+	if err := config.Save(s.deps.ConfigPath, s.deps.Config); err != nil {
+		WriteError(w, http.StatusInternalServerError, "failed to save config")
+		return
+	}
+	s.syncAPIKeyStore()
+	logger.Info("API keys cleaned up", "removed", len(removedNames))
+	writeJSON(w, http.StatusOK, map[string]any{"removed": len(removedNames), "names": removedNames})
+}

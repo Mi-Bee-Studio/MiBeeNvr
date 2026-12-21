@@ -50,6 +50,7 @@ plugins-*.png
 
 # Cross-team collaboration (private, do NOT commit)
 docs/MiBee-Projects/
+docs/private/
 
 # IDE / Editor
 .vscode/

@@ -278,6 +278,7 @@ export {
   updateRtspOutputSettings,
   generateAPIKey,
   revokeAPIKey,
+  cleanupAPIKeys,
   getVisionStatus,
   updateVisionSettings,
 } from './settings';

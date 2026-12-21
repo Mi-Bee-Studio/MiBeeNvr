@@ -1075,6 +1075,7 @@ func TestHealthDefaults(t *testing.T) {
 	cfg := &Config{}
 	cfg.ApplyDefaults()
 	require.Equal(t, "720h", cfg.Health.EventsRetention, "default events_retention should be 720h (30 days)")
+	require.Equal(t, 10000, cfg.Health.EventsMaxCount, "default events_max_count should be 10000")
 	require.Equal(t, "5m", cfg.Health.Alerts.Cooldown, "default cooldown should be 5m")
 	require.False(t, cfg.Health.Alerts.MQTT, "default mqtt alerts should be false")
 	require.Equal(t, "30s", cfg.Health.Layer1.OfflineThreshold, "default offline_threshold should be 30s")
@@ -1130,6 +1131,19 @@ func TestHealthValidationInvalidEventsRetention(t *testing.T) {
 	err := Validate(cfg)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "health.events_retention")
+}
+
+func TestHealthValidationInvalidEventsMaxCount(t *testing.T) {
+	cfg := &Config{Health: HealthConfig{Enabled: true, EventsRetention: "720h"}}
+	cfg.ApplyDefaults()
+	cfg.Health.EventsMaxCount = 0
+	require.ErrorContains(t, Validate(cfg), "health.events_max_count")
+
+	cfg.Health.EventsMaxCount = 1_000_001
+	require.ErrorContains(t, Validate(cfg), "health.events_max_count")
+
+	cfg.Health.EventsMaxCount = 1_000_000
+	require.NoError(t, Validate(cfg))
 }
 
 func TestHealthValidationInvalidCooldown(t *testing.T) {

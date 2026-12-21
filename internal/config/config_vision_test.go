@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -172,4 +173,16 @@ func TestValidateVisionInstances(t *testing.T) {
 	require.NoError(t, Validate(withCam([]string{"a", "default"},
 		[]VisionInstance{{Name: "a", URL: "http://a:9091"}})))
 	require.NoError(t, Validate(withCam(nil, nil))) // legacy 全兼容
+}
+
+func TestValidateVisionInstancesCap(t *testing.T) {
+	cfg := &Config{}
+	applyConfigDefaults(cfg)
+	for i := 0; i <= MaxVisionInstances; i++ {
+		cfg.Vision.Instances = append(cfg.Vision.Instances, VisionInstance{
+			Name: fmt.Sprintf("consumer-%d", i),
+			URL:  "http://127.0.0.1:9091",
+		})
+	}
+	require.ErrorContains(t, validateConfigDetails(cfg), "vision.instances supports at most")
 }

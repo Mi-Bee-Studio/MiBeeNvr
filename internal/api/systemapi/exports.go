@@ -79,6 +79,10 @@ func HandleRevokeAPIKey(deps Deps, w http.ResponseWriter, r *http.Request) {
 	(&server{deps: deps}).handleRevokeAPIKey(w, r)
 }
 
+func HandleCleanupAPIKeys(deps Deps, w http.ResponseWriter, r *http.Request) {
+	(&server{deps: deps}).handleCleanupAPIKeys(w, r)
+}
+
 func SyncAPIKeyStore(deps Deps) { (&server{deps: deps}).syncAPIKeyStore() }
 
 func APIKeyLastUsed(deps Deps) map[string]time.Time {

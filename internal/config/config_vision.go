@@ -9,6 +9,11 @@ package config
 //
 // 这解决了 Vision 下载录像时 78% 返回 404 的问题(段文件在 Vision 下载前已被合并/删除)。
 // 推送发生在段落盘后、合并前的窗口期,确保 Vision 能拿到文件。
+// MaxVisionInstances is the absolute cap on configured Vision consumer
+// instances. The settings UI additionally scales its cap with the number of
+// online cameras; this constant is the server-side hard ceiling.
+const MaxVisionInstances = 16
+
 type VisionConfig struct {
 	// Enabled 是否启用 Vision 推送集成。默认 false(SSE 模式向后兼容)。
 	Enabled bool `yaml:"enabled" json:"enabled"`

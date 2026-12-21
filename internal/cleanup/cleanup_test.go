@@ -416,7 +416,7 @@ func TestRunOnce_HealthRetentionCleanup(t *testing.T) {
 	require.NoError(t, err)
 
 	// Enable health with 1 hour retention
-	cm.SetHealthConfig(true, time.Hour)
+	cm.SetHealthConfig(true, time.Hour, 0)
 
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -765,4 +765,42 @@ func TestRunOnce_DiskThresholdCleanup_EvictsStaleProcessingLease(t *testing.T) {
 	got, err := env.db.GetRecording(ctx, "stale-proc")
 	require.NoError(t, err)
 	require.Nil(t, got, "a processing lease past AIProcessingLease must no longer block eviction")
+}
+
+func TestRunOnce_HealthEventsCountCap(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	defer env.close(t)
+
+	cfg := defaultCleanupConfig()
+	cm, err := NewCleanupManager(env.db, env.store, cfg)
+	require.NoError(t, err)
+
+	// Retention is comfortable; only the count cap should trim the 5 events to 3.
+	cm.SetHealthConfig(true, 24*time.Hour, 3)
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for i := range 5 {
+		event := model.HealthEvent{
+			CameraID:  "cam1",
+			EventType: "connectivity",
+			Status:    "ok",
+			Message:   "event-" + string(rune('0'+i)),
+			Metadata:  "{}",
+			CreatedAt: now.Add(-time.Duration(5-i) * time.Minute),
+		}
+		require.NoError(t, env.db.InsertHealthEvent(ctx, event))
+	}
+
+	require.NoError(t, cm.RunOnce(ctx))
+
+	filter := storage.HealthEventsFilter{CameraID: "cam1"}
+	events, total, err := env.db.ListHealthEvents(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, 3, total, "count cap should keep only the newest 3 events")
+	require.Len(t, events, 3)
+	require.Equal(t, "event-4", events[0].Message)
+	require.Equal(t, "event-3", events[1].Message)
+	require.Equal(t, "event-2", events[2].Message)
 }
