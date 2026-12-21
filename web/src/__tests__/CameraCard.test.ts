@@ -1,4 +1,4 @@
-import { render, cleanup } from '@testing-library/svelte';
+import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import CameraCard from '$lib/components/CameraCard.svelte';
 import { buildProtocolsMap, DEFAULT_PROTOCOLS } from '$lib/api';
@@ -192,5 +192,28 @@ describe('CameraCard - audio pickup variant', () => {
     expect(container.querySelector('button[title*="RTSP"], button[aria-label*="RTSP"]')).toBeTruthy();
     const link = container.querySelector('a[href="#/live/test"]');
     expect(link?.getAttribute('aria-label')).toBe('Live');
+  });
+});
+
+describe('CameraCard batch selection', () => {
+  afterEach(() => cleanup());
+
+  it('renders the checkbox in the header instead of an absolute overlay', () => {
+    const { container } = render(CameraCard, {
+      props: { ...defaultProps(makeCamera()), selectable: true, selected: false, onselect: noop },
+    });
+    const box = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(box).toBeTruthy();
+    expect(box.closest('.camera-card')).toBeTruthy();
+    expect(box.closest('label.absolute')).toBeNull();
+  });
+
+  it('reports the camera id when toggled', async () => {
+    const onselect = vi.fn();
+    const { container } = render(CameraCard, {
+      props: { ...defaultProps(makeCamera()), selectable: true, onselect },
+    });
+    await fireEvent.click(container.querySelector('input[type="checkbox"]')!);
+    expect(onselect).toHaveBeenCalledWith('test');
   });
 });
