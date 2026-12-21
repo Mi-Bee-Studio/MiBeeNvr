@@ -777,17 +777,18 @@
         <div class="flex items-center justify-between">
           <span class="text-sm font-medium th-text-primary">{t('settings.mibeevision.instances.title')}</span>
           <div class="flex items-center gap-1">
-            {#if invalidVisionInstanceCount > 0}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm th-color-danger"
-                onclick={cleanInvalidVisionInstances}
-                title={t('settings.mibeevision.instances.cleanupHint')}
-              >
-                <Trash2 size={14} />
-                {t('settings.mibeevision.instances.cleanup', { count: invalidVisionInstanceCount })}
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm th-color-danger"
+              onclick={cleanInvalidVisionInstances}
+              disabled={invalidVisionInstanceCount === 0}
+              title={invalidVisionInstanceCount === 0
+                ? t('settings.mibeevision.instances.cleanupNone')
+                : t('settings.mibeevision.instances.cleanupHint')}
+            >
+              <Trash2 size={14} />
+              {t('settings.mibeevision.instances.cleanup', { count: invalidVisionInstanceCount })}
+            </button>
             <button type="button" class="btn btn-ghost btn-sm" onclick={addVisionInstance}>
               <Plus size={14} />
               {t('settings.mibeevision.instances.add')}

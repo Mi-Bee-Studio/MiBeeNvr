@@ -2247,6 +2247,7 @@
   "settings.mibeevision.instances.add": "添加实例",
   "settings.mibeevision.instances.cleanup": "清理无效项 ({count})",
   "settings.mibeevision.instances.cleanupHint": "移除空名称、空地址、非 HTTP 地址和重复的实例；保存后生效。",
+  "settings.mibeevision.instances.cleanupNone": "没有可清理的无效实例",
   "settings.mibeevision.instances.hint": "每个实例是一个独立的 AI 分析后端(可挂不同模型);相机未指定路由时推送给全部启用实例。实例的 API Key 用于心跳/事件/状态归因。",
   "settings.mibeevision.instances.empty": "未配置实例——单实例部署使用下方兼容地址(合成 default 实例)。",
   "settings.mibeevision.instances.name": "实例名",
