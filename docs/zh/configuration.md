@@ -104,6 +104,8 @@ websocket:
   max_viewers: 10               # 最大并发 WebSocket 观众数
 health:
   enabled: false                 # 启用摄像头健康监控
+  events_retention: "720h"       # 健康事件保留时长（默认 720h / 30 天）
+  events_max_count: 10000        # 健康事件保留条数上限（时间 + 条数双上限）
 remote_log:
   enabled: false                 # 启用远程日志
   endpoint: ""                    # 日志投递的 HTTP 端点 URL

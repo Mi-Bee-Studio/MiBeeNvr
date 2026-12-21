@@ -15,7 +15,7 @@
 
 认证顺序：公开路由 → Bearer API Key → BasicAuth → 未设置密码时全部返回 `503 SETUP_REQUIRED`。
 
-**API Key 管理**：设置 → AI 检测 → MiBeeVision 集成（或 `POST /api/settings/api-keys`）。密钥只在创建时显示一次，可单独吊销，**生成/吊销即时生效**，无需重启。
+**API Key 管理**：设置 → AI 检测 → MiBeeVision 集成（或 `POST /api/settings/api-keys`）。密钥只在创建时显示一次，可单独吊销或一键清理（`POST /api/settings/api-keys/cleanup` 删除已吊销及未被消费端实例引用的从未使用密钥），**变更即时生效**，无需重启。
 
 ```bash
 # 生成密钥
@@ -50,7 +50,7 @@ curl -H "Authorization: Bearer mbv_xxx" http://localhost:9090/api/recordings
 | 回放 | `GET /api/cameras/{id}/playback/playlist.m3u8` | 按录像回放 |
 | AI 事件 | `POST /api/ai/events`、`POST /api/ai/events/{id}/end`、`GET /api/ai/events`、`GET /api/ai/events/{id}`、`GET /api/ai/events/{id}/snapshot` | 外部 AI 后端写入（Bearer）与查询统计；事件快照图片 |
 | 触发 | `POST /api/trigger/webhook/{camera_id}` | HMAC 签名 webhook 触发录像 / 停止 / 抓拍（完整文档见 [Webhook 集成](webhook-integration.md)） |
-| 设置 | `GET/PUT /api/settings`、`POST /api/settings/api-keys` | 运行配置与密钥 |
+| 设置 | `GET/PUT /api/settings`、`POST /api/settings/api-keys`、`POST /api/settings/api-keys/cleanup` | 运行配置与密钥 |
 | 存储 | `GET /api/storage`、`GET/POST/DELETE /api/storage/candidates`、`POST /api/storage/migrate` | 存储统计、候选卷管理、批量迁移（[存储管理](storage-management.md)） |
 | GB28181 | `/api/gb28181/*` | 设备 / 通道 / PTZ / 回放 |
 | 系统 | `GET /api/version`、`GET /api/capabilities`、`GET /api/stats` | 版本 / 能力 / 统计 |
