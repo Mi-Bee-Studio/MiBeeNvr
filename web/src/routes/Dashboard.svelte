@@ -4,7 +4,7 @@
   import type { StorageStats, Camera, HealthResponse, SystemStats, CameraHealthDetail, CameraStorageStats } from '$lib/api';
   import { t } from '$lib/i18n';
   import { formatFileSize } from '$lib/format';
-  import { Cpu, MemoryStick, HardDrive, Wifi, Activity, CircleCheck, AlertCircle, CirclePause, BarChart3, Loader2, Brain, AudioLines } from 'lucide-svelte';
+  import { Cpu, MemoryStick, HardDrive, Wifi, Activity, CircleCheck, AlertCircle, CirclePause, BarChart3, Loader2, Brain, AudioLines, RefreshCw } from 'lucide-svelte';
   import TrendStackChart from '$lib/components/TrendStackChart.svelte';
   import Tab from '$lib/components/Tab.svelte';
   import CameraFlowTree from '$lib/components/CameraFlowTree.svelte';
@@ -18,6 +18,7 @@
   import HealthPanel from '$lib/components/HealthPanel.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
   import { createPoll } from '$lib/poll';
+  import { attentionItems, isProblemCamera } from '$lib/dashboard-overview';
 
   let { initialTab = 'storage' }: { initialTab?: string } = $props();
 
@@ -80,6 +81,9 @@
   // 30s poll, which would drag an inline expanded panel around. While a row
   // is expanded we keep the order it had when the user clicked.
   let orderSnapshot = $state<string[] | null>(null);
+  let healthOnlyProblems = $state(false);
+  let lastUpdated = $state<Date | null>(null);
+  let refreshing = $state(false);
 
   // Compute health summary from health cameras
   let healthSummary = $derived.by(() => {
@@ -100,6 +104,9 @@
     }
     return { online, warning, offline, total: entries.length };
   });
+
+  let diskPercent = $derived(stats && stats.total_bytes > 0 ? (stats.used_bytes / stats.total_bytes) * 100 : null);
+  let attention = $derived(attentionItems({ offline: healthSummary.offline, warning: healthSummary.warning, diskPercent }));
 
   // Trend data (rendered by TrendStackChart — pure SVG, no Chart.js)
   let lastTrends = $state<any>(null);
@@ -170,9 +177,12 @@
   // cameras under a labeled divider — same row markup, visually separated so
   // the 段数/存储 columns stay comparable within each class.
   const AUDIO_DIVIDER_ID = '__audio_devices__';
+  let healthFilteredEntries = $derived(
+    healthOnlyProblems ? cameraHealthEntries.filter((e) => isProblemCamera(e)) : cameraHealthEntries,
+  );
   let healthRenderList = $derived.by(() => {
-    const video = cameraHealthEntries.filter((e) => e.encoding !== 'audio');
-    const audio = cameraHealthEntries.filter((e) => e.encoding === 'audio');
+    const video = healthFilteredEntries.filter((e) => e.encoding !== 'audio');
+    const audio = healthFilteredEntries.filter((e) => e.encoding === 'audio');
     if (audio.length === 0) return video;
     const divider = { id: AUDIO_DIVIDER_ID, name: '', status: '', score: -1, bytes: 0, segments: 0, encoding: '__divider__' };
     return [...video, divider, ...audio];
@@ -394,7 +404,7 @@
       loadHealth(),
       loadHealthCameras(),
       loadCameraStorage(),
-    ]).finally(() => { loading = false; });
+    ]).finally(() => { loading = false; lastUpdated = new Date(); });
 
     // Lazy-load trends after core data — storage is the default tab, so the chart
     // needs data, but we don't block the initial render on the (potentially slow)
@@ -418,18 +428,21 @@
     };
   });
 
+  async function refreshDashboard(manual = false): Promise<void> {
+    if (manual) refreshing = true;
+    try {
+      // Lightweight, frequently-changing data only. Trends are NOT polled
+      // (they change once/day; backend caches 2min; loaded lazily on tab open).
+      await Promise.allSettled([loadStats(), loadCameras(), loadSystemStats(), loadHealthCameras(), loadCameraStorage()]);
+      lastUpdated = new Date();
+      if (manual && activeTab === 'storage') void loadTrends();
+    } finally {
+      if (manual) refreshing = false;
+    }
+  }
+
   function pollDashboard(): void {
-    // Only the lightweight, frequently-changing data. Trends are NOT polled
-    // (they change once/day; backend caches 2min; loaded lazily on tab open).
-    // loadHealth is dropped from the poll — the Dashboard's health card
-    // derives from healthCameras (lighter, per-camera detail), and the
-    // top-level /api/health is only needed once on mount for the overall
-    // status badge.
-    loadStats();
-    loadCameras();
-    loadSystemStats();
-    loadHealthCameras();
-    loadCameraStorage();
+    void refreshDashboard();
   }
 
   let pollWasSuspended = false;
@@ -461,141 +474,197 @@
     </div>
 
     <!-- System Resources — compact single-row layout -->
+    <!-- Needs-attention summary: only when something is actually wrong -->
+    {#if attention.length > 0}
+      <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border th-border px-3 py-2 text-sm">
+        <AlertCircle size={15} class="shrink-0" style="color: var(--color-warning)" />
+        {#each attention as item (item.kind)}
+          <span class="font-medium" style="color: {item.severity === 'danger' ? 'var(--color-danger)' : 'var(--color-warning)'}">
+            {#if item.kind === 'offline'}
+              {t('dashboard.attention.offline', { n: item.count })}
+            {:else if item.kind === 'warning'}
+              {t('dashboard.attention.warning', { n: item.count })}
+            {:else}
+              {t('dashboard.attention.disk', { pct: item.count })}
+            {/if}
+          </span>
+        {/each}
+      </div>
+    {/if}
+
+    <!-- System resources: four equal-height KPI tiles -->
     <div class="card p-4 border th-border mb-4">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider th-text-tertiary">{t('stats.systemStatus')}</span>
+        <div class="flex items-center gap-2 text-[11px] th-text-muted">
+          {#if refreshing}
+            <span>{t('stats.refreshing')}</span>
+          {:else if lastUpdated}
+            <span class="tabular-nums">{t('dashboard.updatedAt', { time: lastUpdated.toLocaleTimeString() })}</span>
+          {/if}
+          <button
+            type="button"
+            class="btn btn-ghost p-1"
+            onclick={() => refreshDashboard(true)}
+            disabled={refreshing}
+            aria-label={t('dashboard.refresh')}
+            title={t('dashboard.refresh')}
+          >
+            <RefreshCw size={14} class={refreshing ? 'animate-spin' : ''} />
+          </button>
+        </div>
+      </div>
       {#if loading && !currentSystemStats}
         <div class="flex items-center justify-center py-3">
           <Loader2 size={18} class="th-text-secondary animate-spin" />
         </div>
       {:else}
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
           <!-- CPU -->
-          <div class="flex flex-col gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium th-text-muted flex items-center gap-1.5">
-                <Cpu size={14} />
-                {t('stats.cpu')}
-              </span>
-              <span class="text-sm font-bold th-text-primary">
-                {#if cpuPercent}
-                  {cpuPercent}
-                {:else if currentSystemStats}
-                  <Loader2 size={12} class="animate-spin th-text-secondary" />
-                {:else}
-                  --
-                {/if}
-              </span>
-            </div>
-            <div class="w-full th-bg-tertiary rounded-full h-1.5 overflow-hidden">
+          <div class="flex min-h-[104px] flex-col gap-2 rounded-lg p-3 th-bg-secondary">
+            <span class="flex items-center gap-1.5 text-xs font-medium th-text-muted">
+              <Cpu size={14} />
+              {t('stats.cpu')}
+            </span>
+            <span class="flex items-baseline gap-1 text-xl font-bold leading-none th-text-primary tabular-nums">
+              {#if cpuPercent}
+                {cpuPercent}
+              {:else if currentSystemStats}
+                <Loader2 size={14} class="animate-spin th-text-secondary" />
+              {:else}
+                --
+              {/if}
+            </span>
+            <div class="h-1.5 w-full overflow-hidden rounded-full th-bg-tertiary">
               {#if cpuPercent}
                 <div class="h-full rounded-full transition-all duration-500" style="width: {cpuPercent}; background-color: {getUsageColor(parseFloat(cpuPercent))}"></div>
               {/if}
             </div>
-            {#if iowaitPercent && parseFloat(iowaitPercent) >= 20}
-              <span class="text-[10px] th-text-secondary" style="color: var(--color-warning)">
-                IO {iowaitPercent}
+            <div class="mt-auto flex items-center justify-between gap-2 text-[10px] th-text-secondary">
+              <span class="truncate">
+                {#if loadOne !== null}load {loadOne.toFixed(2)}{/if}
+                {#if iowaitPercent && parseFloat(iowaitPercent) >= 20} · IO {iowaitPercent}{/if}
               </span>
-            {/if}
-            {#if loadOne !== null}
-              <span class="text-[10px] th-text-secondary">load {loadOne.toFixed(2)}</span>
-            {/if}
-            {#if dbTxnTop}
-              <span class="text-[10px] th-text-secondary">
-                db {dbTxnTop[0].perSecond.toFixed(1)}/s ({dbTxnTop[0].name})
-              </span>
-            {/if}
+              {#if dbTxnTop}
+                <span class="truncate" title="db {dbTxnTop[0].perSecond.toFixed(1)}/s · {dbTxnTop[0].name} · avg {dbTxnTop[0].avgMs.toFixed(1)} ms">
+                  db {dbTxnTop[0].perSecond.toFixed(1)}/s
+                </span>
+              {/if}
+            </div>
           </div>
 
           <!-- Memory -->
-          <div class="flex flex-col gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium th-text-muted flex items-center gap-1.5">
-                <MemoryStick size={14} />
-                {t('stats.memory')}
-              </span>
-              <span class="text-sm font-bold th-text-primary">
-                {#if currentSystemStats}
-                  {formatFileSize(currentSystemStats.memory.total - currentSystemStats.memory.available)}
-                  <span class="text-xs font-normal th-text-muted ml-1">{memoryPercent ?? ''}</span>
-                {:else}
-                  --
-                {/if}
-              </span>
-            </div>
-            <div class="w-full th-bg-tertiary rounded-full h-1.5 overflow-hidden">
+          <div class="flex min-h-[104px] flex-col gap-2 rounded-lg p-3 th-bg-secondary">
+            <span class="flex items-center gap-1.5 text-xs font-medium th-text-muted">
+              <MemoryStick size={14} />
+              {t('stats.memory')}
+            </span>
+            <span class="flex items-baseline gap-1 text-xl font-bold leading-none th-text-primary tabular-nums">
+              {#if currentSystemStats}
+                {formatFileSize(currentSystemStats.memory.total - currentSystemStats.memory.available)}
+              {:else}
+                --
+              {/if}
+            </span>
+            <div class="h-1.5 w-full overflow-hidden rounded-full th-bg-tertiary">
               {#if memoryPercent}
                 <div class="h-full rounded-full transition-all duration-500" style="width: {memoryPercent}; background-color: {getUsageColor(parseFloat(memoryPercent))}"></div>
+              {/if}
+            </div>
+            <div class="mt-auto flex items-center justify-between gap-2 text-[10px] th-text-secondary">
+              <span>{memoryPercent ?? ''}</span>
+              {#if currentSystemStats}
+                <span class="truncate">{t('stats.freeOf', { free: formatFileSize(currentSystemStats.memory.available) })}</span>
               {/if}
             </div>
           </div>
 
           <!-- Disk -->
-          <div class="flex flex-col gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium th-text-muted flex items-center gap-1.5">
-                <HardDrive size={14} />
-                {t('stats.totalStorage')}
-              </span>
-              <span class="text-sm font-bold th-text-primary">
-                {#if stats}
-                  {formatFileSize(stats.used_bytes)}
-                  <span class="text-xs font-normal th-text-muted ml-1">{formatPercentage(stats.used_bytes, stats.total_bytes)}</span>
-                {:else if statsError}
-                  <span class="text-xs th-text-muted">--</span>
-                {:else}
-                  --
-                {/if}
-              </span>
-            </div>
-            <div class="w-full th-bg-tertiary rounded-full h-1.5 overflow-hidden">
+          <div class="flex min-h-[104px] flex-col gap-2 rounded-lg p-3 th-bg-secondary">
+            <span class="flex items-center gap-1.5 text-xs font-medium th-text-muted">
+              <HardDrive size={14} />
+              {t('stats.totalStorage')}
+            </span>
+            <span class="flex items-baseline gap-1 text-xl font-bold leading-none th-text-primary tabular-nums">
+              {#if stats}
+                {formatFileSize(stats.used_bytes)}
+              {:else if statsError}
+                <span class="text-xs th-text-muted">--</span>
+              {:else}
+                --
+              {/if}
+            </span>
+            <div class="h-1.5 w-full overflow-hidden rounded-full th-bg-tertiary">
               {#if stats && stats.total_bytes > 0}
                 {@const diskPct = (stats.used_bytes / stats.total_bytes) * 100}
                 <div class="h-full rounded-full transition-all duration-500" style="width: {diskPct}%; background-color: {getUsageColor(diskPct)}"></div>
               {/if}
             </div>
+            <div class="mt-auto flex items-center justify-between gap-2 text-[10px] th-text-secondary">
+              <span>{stats ? formatPercentage(stats.used_bytes, stats.total_bytes) : ''}</span>
+              {#if stats}
+                <span class="truncate">{t('stats.freeOf', { free: formatFileSize(stats.total_bytes - stats.used_bytes) })}</span>
+              {/if}
+            </div>
           </div>
 
           <!-- Network -->
-          <div class="flex flex-col gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium th-text-muted flex items-center gap-1.5">
-                <Wifi size={14} />
-                {t('stats.network')}
-              </span>
-              <span class="text-sm font-bold th-text-primary">
-                {#if netRateUp || netRateDown}
-                  <span class="text-xs">↑</span>{netRateUp ?? '--'}
-                  <span class="text-xs ml-1.5">↓</span>{netRateDown ?? '--'}
-                {:else if currentSystemStats}
-                  <Loader2 size={12} class="animate-spin th-text-secondary" />
-                {:else}
-                  --
-                {/if}
-              </span>
-            </div>
-            <p class="text-[10px] th-text-muted truncate">
-              {#if currentSystemStats}
-                {t('stats.totalUpload')}: {formatFileSize(currentSystemStats.network.bytes_sent)}
-                · {t('stats.totalDownload')}: {formatFileSize(currentSystemStats.network.bytes_recv)}
+          <div class="flex min-h-[104px] flex-col gap-2 rounded-lg p-3 th-bg-secondary">
+            <span class="flex items-center gap-1.5 text-xs font-medium th-text-muted">
+              <Wifi size={14} />
+              {t('stats.network')}
+            </span>
+            <div class="flex flex-col gap-0.5 text-sm font-semibold leading-tight th-text-primary tabular-nums">
+              {#if netRateUp || netRateDown}
+                <span>↑ {netRateUp ?? '--'}</span>
+                <span>↓ {netRateDown ?? '--'}</span>
+              {:else if currentSystemStats}
+                <Loader2 size={14} class="animate-spin th-text-secondary" />
+              {:else}
+                <span>--</span>
               {/if}
-            </p>
+            </div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full th-bg-tertiary"></div>
+            <div class="mt-auto truncate text-[10px] th-text-secondary">
+              {#if currentSystemStats}
+                ↑ {formatFileSize(currentSystemStats.network.bytes_sent)} · ↓ {formatFileSize(currentSystemStats.network.bytes_recv)}
+              {/if}
+            </div>
           </div>
         </div>
       {/if}
     </div>
 
     <!-- Camera Health — per-camera status list (with storage footprint column) -->
-    <P2pViewerCard />
-
     <div class="card p-4 border th-border mb-6">
-      <h3 class="text-sm font-semibold th-text-primary mb-3 flex items-center gap-2">
-        <Activity size={16} class="text-accent" />
-        {t('dashboard.healthSummary')}
-        {#if cameraStorageTotal > 0}
-          <span class="ml-auto text-xs th-text-muted font-normal tabular-nums" title={t('dashboard.storageByCamera')}>
-            {t('dashboard.storageByCamera')} {formatFileSize(cameraStorageTotal)}
-          </span>
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <h3 class="flex items-center gap-2 text-sm font-semibold th-text-primary">
+          <Activity size={16} class="text-accent" />
+          {t('dashboard.healthSummary')}
+        </h3>
+        <span class="badge badge-success">{healthSummary.online} {t('stats.healthy')}</span>
+        {#if healthSummary.warning > 0}
+          <span class="badge badge-warning">{healthSummary.warning} {t('health.statusWarning')}</span>
         {/if}
-      </h3>
+        {#if healthSummary.offline > 0}
+          <span class="badge badge-error">{healthSummary.offline} {t('cameras.statusError')}</span>
+        {/if}
+        <div class="ml-auto flex items-center gap-2">
+          {#if cameraStorageTotal > 0}
+            <span class="text-xs font-normal th-text-muted tabular-nums" title={t('dashboard.storageByCamera')}>
+              {t('dashboard.storageByCamera')} {formatFileSize(cameraStorageTotal)}
+            </span>
+          {/if}
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            aria-pressed={healthOnlyProblems}
+            onclick={() => (healthOnlyProblems = !healthOnlyProblems)}
+          >
+            {healthOnlyProblems ? t('dashboard.showAll') : t('dashboard.onlyProblems')}
+          </button>
+        </div>
+      </div>
       {#if healthError}
         <div class="flex items-center gap-2 text-sm th-text-muted py-2">
           <AlertCircle size={14} class="th-text-secondary" />
@@ -603,6 +672,8 @@
         </div>
       {:else if cameraHealthEntries.length === 0}
         <p class="text-sm th-text-muted">{t('health.noCameras')}</p>
+      {:else if healthRenderList.length === 0}
+        <p class="text-sm th-text-muted">{t('dashboard.noProblems')}</p>
       {:else}
         <!-- Column header: click 段数/存储占用 to sort (desc → asc → default).
              Mirrors the row layout so the labels sit above their columns. -->
@@ -696,14 +767,6 @@
       {/if}
     </div>
 
-    <!-- AI Status -->
-    <AiStatusCard />
-
-    <!-- Resource tier (#1221) -->
-    <ResourceTierCard />
-    <HealthPanel />
-
-
     <!-- Tabs -->
     <Tab {tabs} {activeTab} onchange={handleTabChange} />
 
@@ -753,6 +816,13 @@
         <AIEvents />
       </div>
     {/if}
+    <!-- Secondary status cards -->
+    <div class="mt-6 space-y-4">
+      <P2pViewerCard />
+      <AiStatusCard />
+      <ResourceTierCard />
+      <HealthPanel />
+    </div>
   </main>
 </div>
 
