@@ -86,6 +86,8 @@ type CameraFormProps = {
   onsave: () => void;
   oncancel: () => void;
   groupSuggestions?: string[];
+  initialProtocol?: string;
+  embedded?: boolean;
 };
 
 function defaultProps(overrides: Partial<CameraFormProps> = {}): CameraFormProps {
@@ -1393,5 +1395,15 @@ describe('CameraForm - ONVIF main profile picker', () => {
     });
     // Thermal label preselected.
     expect((container.querySelector('#cam-imaging') as HTMLSelectElement).value).toBe('thermal');
+  });
+});
+
+describe('CameraForm - wizard integration', () => {
+  afterEach(() => cleanup());
+
+  it("keeps the wizard's protocol preset when creating a camera", async () => {
+    const { container } = render(CameraForm, { props: defaultProps({ initialProtocol: 'onvif' }) });
+    const select = container.querySelector('#cam-protocol') as HTMLSelectElement;
+    expect(select.value).toBe('onvif');
   });
 });

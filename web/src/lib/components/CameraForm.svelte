@@ -326,7 +326,7 @@ let validationErrors = $state<Record<string, string>>({});
 
   function resetFormFields() {
     formName = '';
-    formProtocol = 'rtsp';
+    formProtocol = initialProtocol;
     formEncoding = 'h264';
     formUrl = '';
     formUsername = '';
