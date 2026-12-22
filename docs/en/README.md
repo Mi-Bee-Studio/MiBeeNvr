@@ -23,6 +23,7 @@
 | [HTTPS Deployment](https.md) | Built-in TLS vs Caddy / nginx, self-signed certificates, client trust, secure-context unlocks |
 | [Linux Packages](install-linux.md) | Native deb / rpm install, upgrade, removal |
 | [Docker Install](install-docker.md) | Compose setup, volumes, upgrades |
+| [Homebrew Install](install-homebrew.md) | macOS / Linux via the Mi-Bee-Studio tap (formula + macOS cask) |
 | [NAS Install](install-nas.md) | Choosing the NAS path for your model |
 | [unRAID](deployment-unraid.md) · [fnOS](deployment-fnos.md) · [iStoreOS](deployment-istoreos.md) · [Synology](deployment-synology.md) · [QNAP](deployment-qnap.md) · [ZSpace](deployment-zspace.md) | Per-platform guides |
 | [Docker Auto-update](deployment-autoupdate.md) | Watchtower auto-updates and rollback |

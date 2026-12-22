@@ -1,6 +1,6 @@
 # NAS 部署
 
-> 适用于 MiBeeNvr v0.16.0
+> 适用于 MiBeeNvr v0.17.0
 
 蜂录提供 6 大 NAS 系统的安装支持，通过一键安装脚本或套件管理器完成部署。
 
@@ -128,8 +128,8 @@ unRAID 用户建议将录像存储在独立的存储池中：
 
 安装步骤：
 
-1. 从 [v0.16.0 发布页](https://github.com/Mi-Bee-Studio/MiBeeNvr/releases/tag/v0.16.0)下载 `mibee-nvr-fnos-0.16.0.fpk`（离线版）或 `mibee-nvr-fnos-online-0.16.0.fpk`（在线版）
-2. fnOS 桌面 →「**应用中心**」→「**手动安装**」，上传 `.fpk`（也可 SSH 执行 `sudo appcenter-cli install-fpk mibee-nvr-fnos-0.16.0.fpk`）
+1. 从 [v0.17.0 发布页](https://github.com/Mi-Bee-Studio/MiBeeNvr/releases/tag/v0.17.0)下载 `mibee-nvr-fnos-0.17.0.fpk`（离线版）或 `mibee-nvr-fnos-online-0.17.0.fpk`（在线版）
+2. fnOS 桌面 →「**应用中心**」→「**手动安装**」，上传 `.fpk`（也可 SSH 执行 `sudo appcenter-cli install-fpk mibee-nvr-fnos-0.17.0.fpk`）
 3. 按安装向导选择存储卷并启动
 
 ![应用中心 · 手动安装](images/fnos-appcenter-manual.webp)

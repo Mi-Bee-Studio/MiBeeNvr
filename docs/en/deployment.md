@@ -230,8 +230,8 @@ docker inspect --format='{{.State.Health.Status}}' mibee-nvr
 **Run a specific version:**
 
 ```bash
-docker pull ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
-docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibee-nvr:0.16.0
+docker pull ghcr.io/mi-bee-studio/mibee-nvr:0.17.0
+docker run -d --name mibee-nvr ... ghcr.io/mi-bee-studio/mibee-nvr:0.17.0
 ```
 
 **Stop and remove:**
