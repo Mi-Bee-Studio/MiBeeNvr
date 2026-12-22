@@ -61,6 +61,14 @@ docker compose --project-directory . -f deploy/docker/docker-compose.yml up -d
 docker run -d --name mibee-nvr --restart unless-stopped -p 9090:9090 -v ./data:/data mibeestudio/mibee-nvr:latest
 ```
 
+### Homebrew（macOS / Linux）
+
+```bash
+brew tap Mi-Bee-Studio/tap
+brew install mibee-nvr          # 命令行 / 服务端二进制
+brew install --cask mibee-nvr   # macOS 桌面应用
+```
+
 <details>
 <summary>其它方式：预编译二进制、源码编译</summary>
 

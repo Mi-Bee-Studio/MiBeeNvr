@@ -1,6 +1,6 @@
 # SRT / RTMP Push-Stream Ingest
 
-> Applies to MiBeeNvr v0.16.0
+> Applies to MiBeeNvr v0.17.0
 
 MiBee NVR supports two push-stream protocols for ingesting camera feeds — SRT and RTMP — suitable for cross-network and cross-platform video recording scenarios.
 
