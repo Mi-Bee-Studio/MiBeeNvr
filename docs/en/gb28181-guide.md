@@ -117,7 +117,6 @@ After saving, the camera REGISTERs to the NVR (Digest auth). Nothing to add manu
 1. NVR logs show `device registered` → `catalog received` → `session created` → `first RTP received — session confirmed`;
 2. The camera appears in the camera list and starts recording, with rolling segments landing on disk;
 
-![Enrolled camera card on the devices page](images/gb28181-hikvision-cameras.webp)
 
 3. Opening the camera's live page shows the picture.
 
