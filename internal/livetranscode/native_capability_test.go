@@ -20,26 +20,26 @@ func validNativePreset() ResolvedPreset {
 }
 
 func TestCheckNativeCapabilityForArch_Supported(t *testing.T) {
-	cap := CheckNativeCapabilityForArch(validNativePreset(), "amd64")
-	require.True(t, cap.Supported, "reasons: %v", cap.Reasons)
-	require.Empty(t, cap.Reasons)
-	require.Empty(t, cap.Degraded)
+	nc := CheckNativeCapabilityForArch(validNativePreset(), "amd64")
+	require.True(t, nc.Supported, "reasons: %v", nc.Reasons)
+	require.Empty(t, nc.Reasons)
+	require.Empty(t, nc.Degraded)
 }
 
 func TestCheckNativeCapabilityForArch_PortraitAnd720p(t *testing.T) {
 	for _, res := range []string{"1080x1920", "1280x720"} {
 		p := validNativePreset()
 		p.Resolution = res
-		cap := CheckNativeCapabilityForArch(p, "amd64")
-		require.True(t, cap.Supported, "resolution %s: %v", res, cap.Reasons)
+		nc := CheckNativeCapabilityForArch(p, "amd64")
+		require.True(t, nc.Supported, "resolution %s: %v", res, nc.Reasons)
 	}
 }
 
 func TestCheckNativeCapabilityForArch_RejectsNonAMD64(t *testing.T) {
 	for _, arch := range []string{"arm64", "arm", "386", "riscv64"} {
-		cap := CheckNativeCapabilityForArch(validNativePreset(), arch)
-		require.False(t, cap.Supported, "arch %s must not be supported", arch)
-		require.NotEmpty(t, cap.Reasons)
+		nc := CheckNativeCapabilityForArch(validNativePreset(), arch)
+		require.False(t, nc.Supported, "arch %s must not be supported", arch)
+		require.NotEmpty(t, nc.Reasons)
 	}
 }
 
@@ -63,9 +63,9 @@ func TestCheckNativeCapabilityForArch_ProfileAndResolutionRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := validNativePreset()
 			tc.mutate(&p)
-			cap := CheckNativeCapabilityForArch(p, "amd64")
-			require.False(t, cap.Supported)
-			require.Contains(t, cap.Reasons, tc.reason)
+			nc := CheckNativeCapabilityForArch(p, "amd64")
+			require.False(t, nc.Supported)
+			require.Contains(t, nc.Reasons, tc.reason)
 		})
 	}
 }
@@ -77,23 +77,23 @@ func TestCheckNativeCapabilityForArch_BaselineAndDegradations(t *testing.T) {
 
 	p = validNativePreset()
 	p.Bframes = 2
-	cap := CheckNativeCapabilityForArch(p, "amd64")
-	require.True(t, cap.Supported)
-	require.Contains(t, cap.Degraded, "bframes=0 (requested 2)")
+	nc := CheckNativeCapabilityForArch(p, "amd64")
+	require.True(t, nc.Supported)
+	require.Contains(t, nc.Degraded, "bframes=0 (requested 2)")
 
 	p = validNativePreset()
 	p.Resolution = "1280x720"
 	p.Framerate = 30
 	p.Profile = "main"
 	// 1280x720 is exactly the CABAC threshold: Main must be preserved.
-	cap = CheckNativeCapabilityForArch(p, "amd64")
-	require.True(t, cap.Supported)
-	for _, d := range cap.Degraded {
+	nc = CheckNativeCapabilityForArch(p, "amd64")
+	require.True(t, nc.Supported)
+	for _, d := range nc.Degraded {
 		require.NotContains(t, d, "cabac=off")
 	}
 
 	p.Resolution = "640x480"
-	cap = CheckNativeCapabilityForArch(p, "amd64")
-	require.True(t, cap.Supported)
-	require.Contains(t, cap.Degraded, "cabac=off below 1280x720 (baseline)")
+	nc = CheckNativeCapabilityForArch(p, "amd64")
+	require.True(t, nc.Supported)
+	require.Contains(t, nc.Degraded, "cabac=off below 1280x720 (baseline)")
 }

@@ -91,7 +91,7 @@ func TestNativeTranscoder_BasicEncodeAndPTS(t *testing.T) {
 	getOut, waitCollector := collectTimed(t, lt.Output())
 
 	enc := newTestHEVCEncoder(t, w, h)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		require.NoError(t, lt.WriteInput(int64(i)*3000, encodeTestHEVCAU(t, enc, w, h, i)))
 	}
 	flushCtx, flushCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -174,7 +174,7 @@ func TestNativeTranscoder_LowFramerateDuplicatesAndHighFramerateDrops(t *testing
 		require.NoError(t, lt.Start(ctx))
 		getOut, waitCollector := collectTimed(t, lt.Output())
 		enc := newTestHEVCEncoder(t, w, h)
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			require.NoError(t, lt.WriteInput(int64(i)*1500, encodeTestHEVCAU(t, enc, w, h, i)))
 		}
 		flushCtx, flushCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -253,6 +253,7 @@ func TestNativeTranscoder_ValidationAndLifecycleErrors(t *testing.T) {
 	require.Empty(t, getOut())
 	require.Error(t, lt.WriteInput(0, AccessUnit{{1, 2}}), "write after Stop must fail")
 }
+
 func TestNativeTranscoder_DropsMidGOPBeforeSync(t *testing.T) {
 	const w, h = 160, 96
 	lt, err := NewNativeTranscoder(TranscoderConfig{
@@ -297,6 +298,7 @@ func TestNativeTranscoder_DropsMidGOPBeforeSync(t *testing.T) {
 	require.NoError(t, lt.Err())
 	require.Equal(t, int64(1), lt.Stats().PreSyncDropped)
 }
+
 func TestNativeTranscoder_SeedParameterSets(t *testing.T) {
 	const w, h = 160, 96
 	lt, err := NewNativeTranscoder(TranscoderConfig{

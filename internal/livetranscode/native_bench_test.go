@@ -78,7 +78,7 @@ func BenchmarkNativeTranscode1080p(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		lt, err := NewNativeTranscoder(TranscoderConfig{
 			InputCodec: CodecH265, Preset: preset,
 			// Benchmark harness preloads the whole clip; production hub input

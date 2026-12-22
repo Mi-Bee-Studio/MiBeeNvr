@@ -213,6 +213,7 @@ func TestNativeIntegration_FFmpegInterop(t *testing.T) {
 		})
 	}
 }
+
 func TestNativeIntegration_BitrateControl(t *testing.T) {
 	ffmpeg, ffprobe := requireFFmpeg(t)
 	dir := t.TempDir()
@@ -279,6 +280,7 @@ func TestNativeIntegration_BitrateControl(t *testing.T) {
 	peakKbps := float64(peak) * 8 / 1000
 	require.LessOrEqual(t, peakKbps, float64(targetKbps)*2, "1s bitrate peak (%.0f kbps)", peakKbps)
 }
+
 func TestH264Enc_FFmpegDecodeSizes(t *testing.T) {
 	ffmpeg, ffprobe := requireFFmpeg(t)
 	for _, dims := range [][2]int{{1920, 1080}, {1080, 1920}, {1280, 720}} {

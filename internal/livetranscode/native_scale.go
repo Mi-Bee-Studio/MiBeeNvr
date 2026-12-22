@@ -21,7 +21,7 @@ func makeAxisMap(srcN, dstN int) axisMap {
 		frac: make([]uint32, dstN),
 	}
 	maxFixed := int64(srcN-1) << 16
-	for i := 0; i < dstN; i++ {
+	for i := range dstN {
 		// srcPos = (i+0.5)*srcN/dstN - 0.5, in 16.16 fixed point.
 		f := ((int64(2*i+1)*int64(srcN))<<15)/int64(dstN) - 32768
 		if f < 0 {
@@ -70,7 +70,7 @@ func (ps *planeScaler) getRow(src []byte, srcStride, y int) []byte {
 	if ps.sameWidth() {
 		return row
 	}
-	for k := 0; k < 2; k++ {
+	for k := range 2 {
 		if ps.rowKeys[k] == y {
 			return ps.rows[k]
 		}
@@ -78,7 +78,7 @@ func (ps *planeScaler) getRow(src []byte, srcStride, y int) []byte {
 	dst := ps.rows[ps.next]
 	ps.rowKeys[ps.next] = y
 	ps.next ^= 1
-	for i := 0; i < ps.dstW; i++ {
+	for i := range ps.dstW {
 		x0, x1, fx := ps.x.idx0[i], ps.x.idx1[i], ps.x.frac[i]
 		a, b := uint32(row[x0]), uint32(row[x1])
 		dst[i] = uint8((a*(65536-fx) + b*fx + 32768) >> 16)
@@ -91,7 +91,7 @@ func (ps *planeScaler) scale(dst, src []byte, srcStride int) {
 	// but keys could match stale rows from the previous frame otherwise.
 	ps.rowKeys[0], ps.rowKeys[1] = -1, -1
 	ps.next = 0
-	for j := 0; j < ps.dstH; j++ {
+	for j := range ps.dstH {
 		y0, y1 := int(ps.y.idx0[j]), int(ps.y.idx1[j])
 		fy := ps.y.frac[j]
 		r0 := ps.getRow(src, srcStride, y0)
@@ -101,7 +101,7 @@ func (ps *planeScaler) scale(dst, src []byte, srcStride int) {
 			continue
 		}
 		r1 := ps.getRow(src, srcStride, y1)
-		for i := 0; i < ps.dstW; i++ {
+		for i := range ps.dstW {
 			a, b := uint32(r0[i]), uint32(r1[i])
 			out[i] = uint8((a*(65536-fy) + b*fy + 32768) >> 16)
 		}

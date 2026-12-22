@@ -155,9 +155,9 @@ func NewNativeTranscoder(cfg TranscoderConfig) (*NativeTranscoder, error) {
 	if cfg.InputCodec != CodecH265 {
 		return nil, fmt.Errorf("native transcode: unsupported input codec %d", cfg.InputCodec)
 	}
-	cap := CheckNativeCapabilityForArch(cfg.Preset, runtime.GOARCH)
-	if !cap.Supported {
-		return nil, fmt.Errorf("native transcode unsupported: %s", strings.Join(cap.Reasons, ", "))
+	nc := CheckNativeCapabilityForArch(cfg.Preset, runtime.GOARCH)
+	if !nc.Supported {
+		return nil, fmt.Errorf("native transcode unsupported: %s", strings.Join(nc.Reasons, ", "))
 	}
 	w, h, reason := parseNativeResolution(cfg.Preset.Resolution)
 	if reason != "" {
@@ -200,14 +200,14 @@ func NewNativeTranscoder(cfg TranscoderConfig) (*NativeTranscoder, error) {
 		}
 	}
 
-	degraded := make([]string, len(cap.Degraded))
-	copy(degraded, cap.Degraded)
+	degraded := make([]string, len(nc.Degraded))
+	copy(degraded, nc.Degraded)
 
 	return &NativeTranscoder{
 		cfg:      cfg,
 		preset:   cfg.Preset,
 		opts:     opts,
-		cap:      cap,
+		cap:      nc,
 		targetW:  w,
 		targetH:  h,
 		degraded: degraded,
@@ -594,7 +594,7 @@ func (t *NativeTranscoder) feedNALs(tag uint64, nals [][]byte) error {
 			}
 		}
 		if decodeErr != nil {
-			return fmt.Errorf("%w: %v", ErrUnsupportedBitstream, decodeErr)
+			return fmt.Errorf("%w: %w", ErrUnsupportedBitstream, decodeErr)
 		}
 	}
 	return nil
@@ -711,7 +711,7 @@ func copyTight(dst, src []byte, srcStride, w, h int) {
 		copy(dst[:w*h], src[:w*h])
 		return
 	}
-	for y := 0; y < h; y++ {
+	for y := range h {
 		copy(dst[y*w:(y+1)*w], src[y*srcStride:y*srcStride+w])
 	}
 }

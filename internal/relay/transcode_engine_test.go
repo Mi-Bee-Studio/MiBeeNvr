@@ -148,7 +148,6 @@ type fakeRelayEngine struct {
 	out         chan livetranscode.TimedAccessUnit
 	done        chan struct{}
 	startErr    error
-	mu          sync.Mutex
 	stopOnce    sync.Once
 }
 
@@ -165,6 +164,7 @@ func (f *fakeRelayEngine) Start(context.Context) error {
 	}
 	return nil
 }
+
 func (f *fakeRelayEngine) Stop() error {
 	f.stopOnce.Do(func() { close(f.done) })
 	return nil
@@ -173,9 +173,11 @@ func (f *fakeRelayEngine) WriteInput(int64, livetranscode.AccessUnit) error { re
 func (f *fakeRelayEngine) Output() <-chan livetranscode.TimedAccessUnit {
 	return f.out
 }
+
 func (f *fakeRelayEngine) ParamSets() livetranscode.ParamSets {
 	return livetranscode.ParamSets{SPS: rlSPS, PPS: rlPPS}
 }
+
 func (f *fakeRelayEngine) EncoderName() string {
 	if f.encoderName != "" {
 		return f.encoderName
@@ -217,8 +219,10 @@ func TestConnectRTMPWithTranscode_NativePath(t *testing.T) {
 	srv := startFakeRTMPServer(t)
 	hub := newHubForRelay()
 	reg := &PresetRegistry{presets: map[string]Preset{
-		"generic": {Name: "generic", GopSeconds: 1, VideoBitrateKbps: 800, AudioBitrateKbps: 128,
-			Resolution: "160x96", Framerate: 30, Profile: "main", Bframes: 0},
+		"generic": {
+			Name: "generic", GopSeconds: 1, VideoBitrateKbps: 800, AudioBitrateKbps: 128,
+			Resolution: "160x96", Framerate: 30, Profile: "main", Bframes: 0,
+		},
 	}}
 	target := NewPushTarget("cam1", PushTargetConfig{
 		ID: "native-rtmp", Protocol: "rtmp",
@@ -266,8 +270,10 @@ func TestConnectRTMPWithTranscode_AutoFallbackToFFmpegEngine(t *testing.T) {
 	srv := startFakeRTMPServer(t)
 	hub := newHubForRelay()
 	reg := &PresetRegistry{presets: map[string]Preset{
-		"generic": {Name: "generic", GopSeconds: 1, VideoBitrateKbps: 800, AudioBitrateKbps: 128,
-			Resolution: "160x96", Framerate: 30, Profile: "main", Bframes: 0},
+		"generic": {
+			Name: "generic", GopSeconds: 1, VideoBitrateKbps: 800, AudioBitrateKbps: 128,
+			Resolution: "160x96", Framerate: 30, Profile: "main", Bframes: 0,
+		},
 	}}
 	target := NewPushTarget("cam1", PushTargetConfig{
 		ID: "auto-rtmp", Protocol: "rtmp",

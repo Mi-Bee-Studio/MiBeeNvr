@@ -50,14 +50,14 @@ func planTranscodeEngine(requested string, preset ResolvedPreset, arch string) (
 	case "", livetranscode.EngineKindFFmpeg:
 		return transcodePlan{engine: livetranscode.EngineKindFFmpeg}, nil
 	case livetranscode.EngineKindAuto, livetranscode.EngineKindNative:
-		cap := livetranscode.CheckNativeCapabilityForArch(relayPresetToLT(preset), arch)
-		if cap.Supported {
+		caps := livetranscode.CheckNativeCapabilityForArch(relayPresetToLT(preset), arch)
+		if caps.Supported {
 			return transcodePlan{
 				engine:   livetranscode.EngineKindNative,
-				degraded: append([]string(nil), cap.Degraded...),
+				degraded: append([]string(nil), caps.Degraded...),
 			}, nil
 		}
-		reasons := strings.Join(cap.Reasons, ", ")
+		reasons := strings.Join(caps.Reasons, ", ")
 		if requested == livetranscode.EngineKindAuto {
 			return transcodePlan{
 				engine:         livetranscode.EngineKindFFmpeg,
@@ -181,7 +181,7 @@ func (t *PushTarget) connectWithTranscode(
 	// Strict native mode: no FFmpeg fallback by design (tests/diagnostics).
 	msg := err.Error()
 	t.setStatus(StatusError, msg)
-	return fmt.Errorf("%w: %v", errPermanent, err)
+	return fmt.Errorf("%w: %w", errPermanent, err)
 }
 
 func (t *PushTarget) buildTranscodeEngine(plan transcodePlan, resolved ResolvedPreset, encoderType livetranscode.EncoderType) (livetranscode.Engine, error) {

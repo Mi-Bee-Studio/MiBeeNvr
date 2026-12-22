@@ -97,10 +97,10 @@ func normalizePicture(p *hevc.Picture, scratch *normalizeScratch) (yuvFrameView,
 	}
 
 	lumaShift := uint(p.BitDepth - 8)
-	for j := 0; j < h; j++ {
+	for j := range h {
 		sy := p.CropY + j
 		dstRow := j * w
-		for i := 0; i < w; i++ {
+		for i := range w {
 			sx := p.CropX + i
 			if p.Y16 != nil {
 				scratch.y[dstRow+i] = uint8(p.Y16[sy*p.StrideY+sx] >> lumaShift)
@@ -123,9 +123,9 @@ func normalizePicture(p *hevc.Picture, scratch *normalizeScratch) (yuvFrameView,
 			}
 			return plane8[y*p.StrideC+x]
 		}
-		for j := 0; j < ch; j++ {
+		for j := range ch {
 			dstRow := j * cw
-			for i := 0; i < cw; i++ {
+			for i := range cw {
 				switch p.ChromaFormat {
 				case 1: // 4:2:0
 					sx := p.CropX/2 + i
@@ -144,8 +144,8 @@ func normalizePicture(p *hevc.Picture, scratch *normalizeScratch) (yuvFrameView,
 				case 3: // 4:4:4 — 2x2 average
 					sx, sy := p.CropX+2*i, p.CropY+2*j
 					var usum, vsum uint32
-					for dy := 0; dy < 2; dy++ {
-						for dx := 0; dx < 2; dx++ {
+					for dy := range 2 {
+						for dx := range 2 {
 							usum += uint32(sample(p.Cb, p.Cb16, sx+dx, sy+dy))
 							vsum += uint32(sample(p.Cr, p.Cr16, sx+dx, sy+dy))
 						}

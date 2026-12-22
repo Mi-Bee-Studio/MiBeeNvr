@@ -19,13 +19,13 @@ func TestNormalizePicture_8bit420FastPathCropAndStride(t *testing.T) {
 		Cb: make([]byte, 6*4),
 		Cr: make([]byte, 6*4),
 	}
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 12; x++ {
+	for y := range 8 {
+		for x := range 12 {
 			p.Y[y*12+x] = byte(10*y + x)
 		}
 	}
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 6; x++ {
+	for y := range 4 {
+		for x := range 6 {
 			p.Cb[y*6+x] = byte(100 + y*10 + x)
 			p.Cr[y*6+x] = byte(200 + y*10 + x)
 		}
@@ -67,7 +67,7 @@ func TestNormalizePicture_10bit420(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, v.w)
 	require.Equal(t, 2, v.h)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		require.Equal(t, byte(i*61), v.y[i], "luma %d", i)
 	}
 	require.Equal(t, []byte{128, 255}, v.u[:2])

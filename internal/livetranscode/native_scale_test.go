@@ -65,8 +65,8 @@ func TestYUV420Scaler_BilinearRamp(t *testing.T) {
 		y: make([]byte, 16), u: []byte{50, 50, 50, 50}, v: []byte{90, 90, 90, 90},
 		strideY: 4, strideC: 2, w: 4, h: 4,
 	}
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 4; x++ {
+	for y := range 4 {
+		for x := range 4 {
 			src.y[y*4+x] = byte(10*y + x*20) // rows 0,10,20,30; cols 0,20,40,60
 		}
 	}
