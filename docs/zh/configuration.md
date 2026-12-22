@@ -148,6 +148,7 @@ version: "1.0"
 - **描述**: Web 服务器监听地址和端口
 - **示例**: `":8080"` 或 `"192.168.1.100:9090"`
 - **环境变量覆盖**：`NVR_LISTEN_PORT` 环境变量在启动时覆盖端口部分（如 `NVR_LISTEN_PORT=8080`）。适用于无法编辑配置文件的 NAS host-networking 部署。也可通过 `install.sh --port <端口>` 或 Web UI 设置页设置。
+- **监听地址覆盖**：`NVR_LISTEN_HOST` 覆盖主机部分（如 `0.0.0.0` 仅 IPv4、`::` 启用 IPv6）。飞牛安装包默认 `0.0.0.0`，除非在安装向导中开启公网 IPv6。RTSP 输出与 FTP 监听同样适用。
 
 ### `server.tls_listen` / `server.cert_file` / `server.key_file`
 - **类型**: string

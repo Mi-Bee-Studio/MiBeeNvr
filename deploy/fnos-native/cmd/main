@@ -39,7 +39,8 @@ ensure_config() {
         chmod 600 "${TRIM_PKGVAR}/initial-admin-password.txt"
         cat > "${CONFIG_FILE}" <<EOF
 server:
-  listen: ":9091"
+  # IPv4 only: public IPv6 listening is off by default (fnOS store review).
+  listen: "0.0.0.0:9091"
   # fnOS unified gateway: desktop-embedded access (iframe at
   # /app/mibee-nvr-native) arrives via this socket with the verified
   # fnOS identity — no NVR login; direct :9091 access still needs it.

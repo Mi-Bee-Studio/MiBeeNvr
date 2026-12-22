@@ -215,6 +215,7 @@ When the container starts for the first time with no password configured, the NV
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NVR_LISTEN_PORT` | `9090` | Web interface port |
+| `NVR_LISTEN_HOST` | (all interfaces) | Bind host for the web/RTSP/FTP listeners; `0.0.0.0` = IPv4 only |
 | `NVR_DATA_DIR` | `/data` | Data storage path |
 | `NVR_PASSWORD` — | — | Admin password |
 | `NVR_WEBDAV_ENABLED` | `true` | Enable WebDAV |

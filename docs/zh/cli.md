@@ -398,6 +398,7 @@ mibee-nvr gen-gb35114-certs --platform-id 34020000002000000001 \
 |------|------|
 | `NVR_PASSWORD` | 首次启动设置管理员密码（无密码时 API 返回 503） |
 | `NVR_LISTEN_PORT` | 覆盖监听端口 |
+| `NVR_LISTEN_HOST` | 覆盖监听地址（`0.0.0.0` = 仅 IPv4） |
 | `NVR_DATA_DIR` | Docker 数据目录（`health` 子命令自动探测用） |
 | `NVR_UID` / `NVR_GID` | 容器内运行用户（对齐宿主目录权限） |
 

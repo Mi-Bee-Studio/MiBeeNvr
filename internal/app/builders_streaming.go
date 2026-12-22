@@ -636,7 +636,7 @@ func buildSRTListener(cfg *config.Config, camMgr *camera.CameraManager) *srt.Lis
 func buildRTSPOutServer(cfg *config.Config, camMgr *camera.CameraManager) *rtsp.Server {
 	return rtsp.NewServer(
 		rtsp.Config{
-			Addr:     fmt.Sprintf(":%d", cfg.Server.RTSP.Port),
+			Addr:     config.ListenAddr(cfg.Server.RTSP.Port),
 			Username: cfg.Server.RTSP.Username,
 			Password: cfg.Server.RTSP.Password,
 		},
