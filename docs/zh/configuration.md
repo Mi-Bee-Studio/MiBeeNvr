@@ -880,8 +880,9 @@ cameras:
   - `enabled` (boolean, required) — 目标是否启用
   - `platform` (string, optional) — 平台预设：`"bilibili"`、`"douyin"`、`"youtube"`、`"kuaishou"`、`"generic"`，或留空表示自定义
   - `transcode_policy` (string, optional, 默认: 空 —— H.265 源按 `auto` 转码) — `"auto"`（探测硬件，回退软件转码）、`"force_sw"`（始终使用 libx264）、`"off"`（拒绝 H.265 源）、`"passthrough"`（H.265 源不转码，以 enhanced-RTMP hvc1 原样直推；仅适用于支持 enhanced-RTMP H.265 的接收端 —— 另一台本 NVR、SRS、FFmpeg 6.1+，第三方直播平台大多不收）
+  - `transcode_engine` (string, optional, 默认: `"ffmpeg"`) — 直播视频转码引擎：`"ffmpeg"`（FFmpeg 子进程，全平台）、`"auto"`（仅 amd64：能力检查通过时使用进程内原生 Go 转码器，否则或运行期失败时回落到 FFmpeg 并在状态中给出原因）、`"native"`（严格使用进程内原生 Go 转码器；能力不满足直接报错，不回落 FFmpeg；用于诊断/测试）。详见[推流转发指南](./relay-guide.md)
   - `video_preset_override` (object, optional) — 覆盖预设参数：`{ resolution, framerate, video_bitrate_kbps, gop_seconds, profile, bframes }`
-- **注意**: H.264 源零拷贝直接转发。H.265 源在转码策略下会实时转码为 H.264（内置 libx264，另有 FFmpeg 兼容模式）。热监控保护 ARM 单板计算机在转码期间免受过热影响。参见[推流转发指南](./relay-guide.md)了解详情。
+- **注意**: H.264 源零拷贝直接转发。H.265 源在转码策略下会实时转码为 H.264（默认 FFmpeg `libx264`，也可选用原生 Go 管线；另有 FFmpeg 兼容模式）。热监控保护 ARM 单板计算机在转码期间免受过热影响。参见[推流转发指南](./relay-guide.md)了解详情。
 
 ### `cameras[].push_retention_days`
 - **类型**: integer（可空指针）

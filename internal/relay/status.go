@@ -37,12 +37,16 @@ type TargetStatus struct {
 	UpdatedAt time.Time   `json:"updated_at"`      // last status change / sample time
 
 	// Extended runtime status fields (populated when target is streaming).
-	Platform            string  `json:"platform"`             // platform preset name
-	TranscodePolicy     string  `json:"transcode_policy"`     // auto/force_sw/off
-	TranscodeStatus     string  `json:"transcode_status"`     // "idle"/"active_hw"/"active_sw"/"throttled"/"error"
-	TranscodeResolution string  `json:"transcode_resolution"` // current output resolution
-	AudioCodec          string  `json:"audio_codec"`          // "aac"/"g711_mu"/"g711_a"/"silent"
-	TemperatureC        int     `json:"temperature_c"`        // 0 when not transcoding
-	RestartCount        int     `json:"restart_count"`        // transcoder restart count
-	AVDriftMs           float64 `json:"av_drift_ms"`          // current A/V PTS drift in ms
+	Platform            string `json:"platform"`             // platform preset name
+	TranscodePolicy     string `json:"transcode_policy"`     // auto/force_sw/off
+	TranscodeStatus     string `json:"transcode_status"`     // "idle"/"active_hw"/"active_sw"/"throttled"/"error"
+	TranscodeResolution string `json:"transcode_resolution"` // current output resolution
+	// Live transcode engine selection/fallback observability.
+	TranscodeEngine         string   `json:"transcode_engine,omitempty"`          // "native"/"ffmpeg"; empty when idle
+	TranscodeFallbackReason string   `json:"transcode_fallback_reason,omitempty"` // why auto mode fell back to FFmpeg
+	TranscodeDegraded       []string `json:"transcode_degraded,omitempty"`        // explicit capability degradations (e.g. bframes=0)
+	AudioCodec              string   `json:"audio_codec"`                         // "aac"/"g711_mu"/"g711_a"/"silent"
+	TemperatureC            int      `json:"temperature_c"`                       // 0 when not transcoding
+	RestartCount            int      `json:"restart_count"`                       // transcoder restart count
+	AVDriftMs               float64  `json:"av_drift_ms"`                         // current A/V PTS drift in ms
 }

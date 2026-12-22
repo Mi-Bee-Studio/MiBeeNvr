@@ -53,6 +53,14 @@ type TranscoderConfig struct {
 	FFmpegPath  string
 	Preset      ResolvedPreset
 	HardwareCap *transcoding.HardwareCapabilities
+	// Native tunes the in-process native engine (ignored by FFmpeg).
+	Native NativeOptions
+	// ParamSetSource optionally returns the source camera's current
+	// VPS/SPS/PPS (H.265, NAL units without start codes). The native engine
+	// polls it during pre-sync so out-of-band SDP parameter sets become
+	// available even when the recorder publishes them just after the relay
+	// target starts.
+	ParamSetSource func() (vps, sps, pps []byte)
 }
 
 // LiveTranscoder wraps FFmpeg as a subprocess for live H.265→H.264

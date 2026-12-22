@@ -134,6 +134,7 @@ func buildStreamingDeps(deps *appDeps) (flvMgr *flv.Manager, gbLibEvents *gbsip.
 	// H.265 passthrough policy (#433) needs the VPS alongside SPS/PPS, and
 	// audio-aware targets use the audio fields.
 	relayMgr.SetCodecInfoProvider(camMgr.GetCodecInfo)
+	relayMgr.SetMetrics(deps.metrics)
 	camMgr.SetRelayManager(relayMgr)
 
 	// Step 7.6c: sub-stream recycle callback (#513). When the on-demand

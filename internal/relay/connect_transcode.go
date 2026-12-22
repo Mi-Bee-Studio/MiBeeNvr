@@ -2,12 +2,14 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
-
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/livetranscode"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/bluenviron/gortmplib"
@@ -20,45 +22,316 @@ import (
 	"github.com/pion/rtp"
 )
 
-// --- Transcode relay path ---
+// errNativeEngine marks failures originating in the in-process native engine.
+// Only these errors are eligible for auto-mode fallback to FFmpeg; transport
+// errors from the RTMP/RTSP target are not.
+var errNativeEngine = errors.New("native transcode engine failure")
 
-// connectRTMPWithTranscode transcodes H.265→H.264 via FFmpeg and pushes to
-// the RTMP target. Audio is passed through unchanged (same as normal path).
-func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
-	// 1. Resolve encoding preset from platform config.
-	resolved := t.presetRegistry.Resolve(t.Config)
+type transcodePlan struct {
+	engine         string
+	fallbackReason string
+	degraded       []string
+}
 
-	// 2. Map TranscodePolicy to EncoderType.
-	encoderType := livetranscode.EncoderAuto
-	if t.Config.TranscodePolicy == "force_sw" {
-		encoderType = livetranscode.EncoderSW
+func normalizeTranscodeEngine(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return livetranscode.EngineKindFFmpeg
+	}
+	return s
+}
+
+// planTranscodeEngine resolves transcode_engine against the preset/platform.
+// ffmpeg (default) and auto never return an error: auto falls back to FFmpeg
+// with a visible reason when the native engine is unsupported. Strict native
+// returns a permanent error listing the unsupported capability reasons.
+func planTranscodeEngine(requested string, preset ResolvedPreset, arch string) (transcodePlan, error) {
+	switch requested {
+	case "", livetranscode.EngineKindFFmpeg:
+		return transcodePlan{engine: livetranscode.EngineKindFFmpeg}, nil
+	case livetranscode.EngineKindAuto, livetranscode.EngineKindNative:
+		caps := livetranscode.CheckNativeCapabilityForArch(relayPresetToLT(preset), arch)
+		if caps.Supported {
+			return transcodePlan{
+				engine:   livetranscode.EngineKindNative,
+				degraded: append([]string(nil), caps.Degraded...),
+			}, nil
+		}
+		reasons := strings.Join(caps.Reasons, ", ")
+		if requested == livetranscode.EngineKindAuto {
+			return transcodePlan{
+				engine:         livetranscode.EngineKindFFmpeg,
+				fallbackReason: reasons,
+			}, nil
+		}
+		return transcodePlan{}, fmt.Errorf("%w: native transcode unsupported: %s", errPermanent, reasons)
+	default:
+		return transcodePlan{}, fmt.Errorf("%w: invalid transcode_engine %q", errPermanent, requested)
+	}
+}
+
+func (t *PushTarget) transcodeArchitecture() string {
+	if t.transcodeArch != "" {
+		return t.transcodeArch
+	}
+	return runtime.GOARCH
+}
+
+func (t *PushTarget) recordEngineMetric(engine, result string) {
+	if t.metrics != nil {
+		t.metrics.RecordRelayTranscodeEngine(engine, result)
+	}
+}
+
+func (t *PushTarget) recordFallbackMetric(reason string) {
+	if t.metrics != nil {
+		t.metrics.RecordRelayTranscodeFallback(fallbackCategory(reason))
+	}
+}
+
+func fallbackCategory(reason string) string {
+	r := strings.ToLower(strings.TrimSpace(reason))
+	switch {
+	case r == "":
+		return "unknown"
+	case strings.Contains(r, "profile_high"):
+		return "profile_high"
+	case strings.Contains(r, "unsupported_arch"):
+		return "unsupported_arch"
+	case strings.Contains(r, "resolution_not_even"):
+		return "resolution_not_even"
+	case strings.Contains(r, "invalid_resolution"):
+		return "invalid_resolution"
+	case strings.Contains(r, "resolution_too_large"):
+		return "resolution_too_large"
+	case strings.Contains(r, "invalid_framerate"):
+		return "invalid_framerate"
+	case strings.Contains(r, "invalid_bitrate"):
+		return "invalid_bitrate"
+	case strings.Contains(r, "invalid_gop"):
+		return "invalid_gop"
+	case strings.Contains(r, "queue full"):
+		return "input_queue_full"
+	case strings.Contains(r, "unsupported bitstream"):
+		return "unsupported_bitstream"
+	case strings.Contains(r, "resolution changed"):
+		return "resolution_changed"
+	case strings.Contains(r, "color range changed"):
+		return "color_range_changed"
+	case strings.Contains(r, "malformed nal"):
+		return "malformed_nal"
+	case strings.Contains(r, "param sets"):
+		return "param_sets_timeout"
+	default:
+		return "native_runtime"
+	}
+}
+
+// connectWithTranscode applies engine selection, records fallback observability
+// and executes the engine-specific connection callback. In auto mode a native
+// engine failure (marked errNativeEngine) triggers one immediate FFmpeg retry;
+// strict native mode surfaces the failure as a permanent target error.
+func (t *PushTarget) connectWithTranscode(
+	ctx context.Context,
+	resolved ResolvedPreset,
+	requested string,
+	run func(context.Context, transcodePlan) error,
+) error {
+	requested = normalizeTranscodeEngine(requested)
+	plan, err := planTranscodeEngine(requested, resolved, t.transcodeArchitecture())
+	if err != nil {
+		msg := err.Error()
+		t.setStatus(StatusError, msg)
+		return err
+	}
+	t.setFallbackReason(plan.fallbackReason)
+	if plan.fallbackReason != "" {
+		t.recordEngineMetric(livetranscode.EngineKindFFmpeg, "fallback")
+		t.recordFallbackMetric(plan.fallbackReason)
+		engineLogger.Info("relay transcode engine selected (capability fallback)",
+			"camera_id", t.CameraID, "target_id", t.Config.ID,
+			"requested", requested, "engine", plan.engine, "reason", plan.fallbackReason)
 	}
 
-	// 3. Create and start the transcoder.
-	lt := livetranscode.NewLiveTranscoder(livetranscode.TranscoderConfig{
+	if plan.engine != livetranscode.EngineKindNative {
+		return run(ctx, plan)
+	}
+
+	err = run(ctx, plan)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if !errors.Is(err, errNativeEngine) {
+		return err
+	}
+
+	if requested == livetranscode.EngineKindAuto {
+		reason := strings.TrimPrefix(err.Error(), errNativeEngine.Error()+": ")
+		t.setFallbackReason(reason)
+		t.recordEngineMetric(livetranscode.EngineKindFFmpeg, "fallback")
+		t.recordFallbackMetric(reason)
+		engineLogger.Warn("native transcode failed, falling back to FFmpeg",
+			"camera_id", t.CameraID, "target_id", t.Config.ID, "reason", reason)
+		return run(ctx, transcodePlan{engine: livetranscode.EngineKindFFmpeg})
+	}
+
+	// Strict native mode: no FFmpeg fallback by design (tests/diagnostics).
+	msg := err.Error()
+	t.setStatus(StatusError, msg)
+	return fmt.Errorf("%w: %w", errPermanent, err)
+}
+
+func (t *PushTarget) buildTranscodeEngine(plan transcodePlan, resolved ResolvedPreset, encoderType livetranscode.EncoderType) (livetranscode.Engine, error) {
+	cfg := livetranscode.TranscoderConfig{
 		InputCodec:  livetranscode.CodecH265,
 		EncoderType: encoderType,
 		FFmpegPath:  t.ffmpegPath,
 		Preset:      relayPresetToLT(resolved),
 		HardwareCap: t.hardwareCap,
+	}
+	if plan.engine == livetranscode.EngineKindNative && t.codecInfoProvider != nil {
+		cfg.ParamSetSource = func() (vps, sps, pps []byte) {
+			ci := t.codecInfoProvider()
+			if ci.IsH264 {
+				return nil, nil, nil
+			}
+			return ci.VPS, ci.SPS, ci.PPS
+		}
+	}
+	var eng livetranscode.Engine
+	var err error
+	if t.engineFactory != nil {
+		eng, err = t.engineFactory(plan.engine, cfg)
+	} else if plan.engine == livetranscode.EngineKindNative {
+		eng, err = livetranscode.NewNativeTranscoder(cfg)
+	} else {
+		eng = livetranscode.NewFFmpegEngine(cfg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// RTSP H.265 cameras often carry VPS/SPS/PPS only in the SDP; seed the
+	// native decoder with the source codec snapshot so in-band parameter sets
+	// are not required before the first IDR.
+	if seeder, ok := eng.(livetranscode.ParamSetSeeder); ok && t.codecInfoProvider != nil {
+		ci := t.codecInfoProvider()
+		if !ci.IsH264 && len(ci.SPS) > 0 && len(ci.PPS) > 0 {
+			seeder.SeedParameterSets(ci.VPS, ci.SPS, ci.PPS)
+		}
+	}
+	return eng, nil
+}
+
+// waitForEngineParams polls the engine's parameter sets until SPS/PPS arrive,
+// the timeout expires, or the engine exits. It deliberately does not drain
+// Output, so the first IDR access unit is preserved for the streaming loop.
+func waitForEngineParams(ctx context.Context, eng livetranscode.Engine, timeout time.Duration) (livetranscode.ParamSets, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+
+	check := func() (livetranscode.ParamSets, bool) {
+		ps := eng.ParamSets()
+		return ps, len(ps.SPS) > 0 && len(ps.PPS) > 0
+	}
+	if ps, ok := check(); ok {
+		return ps, nil
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return livetranscode.ParamSets{}, ctx.Err()
+		case <-timer.C:
+			if ps, ok := check(); ok {
+				return ps, nil
+			}
+			return livetranscode.ParamSets{}, fmt.Errorf("timed out after %v waiting for transcoder SPS/PPS", timeout)
+		case <-eng.Done():
+			if ps, ok := check(); ok {
+				return ps, nil
+			}
+			if err := eng.Err(); err != nil {
+				return livetranscode.ParamSets{}, err
+			}
+			return livetranscode.ParamSets{}, fmt.Errorf("transcoder output channel closed while waiting for params")
+		case <-ticker.C:
+			if ps, ok := check(); ok {
+				return ps, nil
+			}
+		}
+	}
+}
+
+func engineTerminalError(eng livetranscode.Engine, engineKind string) error {
+	if err := eng.Err(); err != nil {
+		if engineKind == livetranscode.EngineKindNative {
+			return fmt.Errorf("%w: %w", errNativeEngine, err)
+		}
+		return fmt.Errorf("transcoder exited: %w", err)
+	}
+	if engineKind == livetranscode.EngineKindNative {
+		return fmt.Errorf("%w: native engine exited before cancel", errNativeEngine)
+	}
+	return fmt.Errorf("transcoder output channel closed")
+}
+
+func wrapEngineErr(engineKind string, format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	if engineKind == livetranscode.EngineKindNative {
+		return fmt.Errorf("%w: %w", errNativeEngine, err)
+	}
+	return err
+}
+
+// --- Transcode relay path ---
+
+// connectRTMPWithTranscode transcodes H.265→H.264 via the selected engine
+// (FFmpeg or native) and pushes to the RTMP target. Audio is passed through
+// unchanged (same as normal path).
+func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
+	resolved := t.presetRegistry.Resolve(t.Config)
+	return t.connectWithTranscode(ctx, resolved, t.Config.TranscodeEngine, func(ctx context.Context, plan transcodePlan) error {
+		return t.connectRTMPWithTranscodeEngine(ctx, resolved, plan)
 	})
-	t.activeTranscoder.Store(lt)
+}
+
+func (t *PushTarget) connectRTMPWithTranscodeEngine(ctx context.Context, resolved ResolvedPreset, plan transcodePlan) error {
+	encoderType := livetranscode.EncoderAuto
+	if t.Config.TranscodePolicy == "force_sw" {
+		encoderType = livetranscode.EncoderSW
+	}
+	eng, err := t.buildTranscodeEngine(plan, resolved, encoderType)
+	if err != nil {
+		return wrapEngineErr(plan.engine, "transcoder init: %w", err)
+	}
+	active := &activeTranscodeState{
+		engine:     eng,
+		engineType: plan.engine,
+		degraded:   append([]string(nil), plan.degraded...),
+	}
+	t.activeTranscoder.Store(active)
 	defer t.activeTranscoder.Store(nil)
 
 	t.setStatus(StatusConnecting, "starting transcoder")
-	if err := lt.Start(ctx); err != nil {
-		return fmt.Errorf("transcoder start: %w", err)
+	if err := eng.Start(ctx); err != nil {
+		return wrapEngineErr(plan.engine, "transcoder start: %w", err)
 	}
-	defer lt.Stop()
+	t.recordEngineMetric(plan.engine, "started")
+	defer func() { _ = eng.Stop() }()
 
-	// 4. Subscribe to source hub — feed H.265 frames to transcoder NOW so FFmpeg
-	//    has input data before we wait for SPS/PPS output.
+	// Subscribe to source hub — feed H.265 frames to the transcoder NOW so it
+	// has input data before we wait for SPS/PPS output.
 	consumerID := "relay-rtmp-tc-" + t.Config.ID
 	cbErr := make(chan error, 1)
 	if err := t.hub.Subscribe(consumerID, func(pts int64, au [][]byte) {
-		if err := lt.WriteInput(au); err != nil {
+		if werr := eng.WriteInput(pts, au); werr != nil {
+			werr = wrapEngineErr(plan.engine, "transcoder write input: %w", werr)
 			select {
-			case cbErr <- fmt.Errorf("transcoder write input: %w", err):
+			case cbErr <- werr:
 			default:
 			}
 		}
@@ -67,29 +340,44 @@ func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
 	}
 	defer t.hub.Unsubscribe(consumerID)
 
-	// Start thermal monitoring for temperature reporting.
+	// Start thermal monitoring for temperature reporting. Exit on ctx.Done or
+	// thermalDone even when no thermal zones exist (the monitor channel is
+	// never closed in that no-op case).
 	thermalMonitor := livetranscode.NewThermalMonitor(85)
 	thermalCh := thermalMonitor.Start(ctx)
+	thermalDone := make(chan struct{})
+	defer close(thermalDone)
 	defer thermalMonitor.Stop()
 	go func() {
-		for evt := range thermalCh {
-			t.latestTemperatureC.Store(int64(evt.Temperature))
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-thermalDone:
+				return
+			case evt, ok := <-thermalCh:
+				if !ok {
+					return
+				}
+				t.latestTemperatureC.Store(int64(evt.Temperature))
+			}
 		}
 	}()
 
-	// 5. Wait for first output AU — we need the transcoder's SPS/PPS for the H.264
-	//    track init. The hub subscription above is already feeding H.265 frames,
-	//    so FFmpeg will produce H.264 output including SPS/PPS.
-	ps, err := waitForTranscoderParams(ctx, lt, 15*time.Second)
+	// Wait for first output AU — we need the transcoder's SPS/PPS for the
+	// H.264 track init. The hub subscription above is already feeding H.265
+	// frames, so the engine will produce H.264 output including SPS/PPS.
+	ps, err := waitForEngineParams(ctx, eng, 15*time.Second)
 	if err != nil {
-		return fmt.Errorf("transcoder param sets: %w", err)
+		return wrapEngineErr(plan.engine, "transcoder param sets: %w", err)
 	}
 
 	engineLogger.Info("transcoder ready, engaging RTMP relay (transcoded)",
 		"camera_id", t.CameraID, "target_id", t.Config.ID,
-		"encoder", lt.EncoderName(), "preset", resolved.Name)
+		"engine", plan.engine, "encoder", eng.EncoderName(), "preset", resolved.Name,
+		"degraded", plan.degraded)
 
-	// 5. Parse target URL.
+	// Parse target URL.
 	t.setStatus(StatusConnecting, "connecting to RTMP target")
 	u, err := url.Parse(t.Config.URL)
 	if err != nil || (u.Scheme != "rtmp" && u.Scheme != "rtmps") {
@@ -97,13 +385,13 @@ func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
 		return errPermanent
 	}
 
-	// 6. Build H.264 video track using transcoder's SPS/PPS (not source).
+	// Build H.264 video track using transcoder's SPS/PPS (not source).
 	videoTrack := &gortmplib.Track{Codec: &codecs.H264{
 		SPS: append([]byte(nil), ps.SPS...),
 		PPS: append([]byte(nil), ps.PPS...),
 	}}
 
-	// 7. Audio setup — identical to normal RTMP path.
+	// Audio setup — identical to normal RTMP path.
 	silentCtx, silentCancel := context.WithCancel(ctx)
 	defer silentCancel()
 
@@ -160,7 +448,7 @@ func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
 		tracks = append(tracks, g711Track)
 	}
 
-	// 8. Connect RTMP and initialize writer.
+	// Connect RTMP and initialize writer.
 	client := &gortmplib.Client{URL: u, Publish: true}
 	if err := client.Initialize(ctx); err != nil {
 		return err
@@ -172,10 +460,10 @@ func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
 		return err
 	}
 
-	// 9. Prepare streaming loop state.
+	// Prepare streaming loop state.
 	start := time.Now()
 
-	// 10. Audio subscriptions — AAC passthrough.
+	// Audio subscriptions — AAC passthrough.
 	if audioSubID != "" {
 		if err := t.hub.SubscribeAudio(audioSubID, func(pts int64, codec model.AudioCodec, data []byte) {
 			if codec != model.AudioAAC {
@@ -243,75 +531,82 @@ func (t *PushTarget) connectRTMPWithTranscode(ctx context.Context) error {
 		}()
 	}
 
-	// 11. Main streaming loop: transcoder output → RTMP writer.
+	// Main streaming loop: transcoder output → RTMP writer.
 	t.setStatus(StatusStreaming, "")
 	engineLogger.Info("relay target streaming (transcoded)",
 		"camera_id", t.CameraID, "target_id", t.Config.ID,
-		"protocol", "rtmp", "url", t.Config.URL, "encoder", lt.EncoderName())
+		"protocol", "rtmp", "url", t.Config.URL, "engine", plan.engine, "encoder", eng.EncoderName())
 
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case au, ok := <-lt.Output():
+		case tau, ok := <-eng.Output():
 			if !ok {
-				return fmt.Errorf("transcoder output channel closed")
+				return engineTerminalError(eng, plan.engine)
 			}
-			d := time.Since(start)
+			d := durationFromPTS(tau.PTS)
 			if d < 0 {
 				d = 0
 			}
-			if werr := writer.WriteH264(videoTrack, d, d, au); werr != nil {
+			if werr := writer.WriteH264(videoTrack, d, d, tau.AU); werr != nil {
 				return werr
 			}
 			var n int64
-			for _, nalu := range au {
+			for _, nalu := range tau.AU {
 				n += int64(len(nalu))
 			}
 			t.bytesSent.Add(n)
+		case <-eng.Done():
+			return engineTerminalError(eng, plan.engine)
 		case err := <-cbErr:
 			return err
 		}
 	}
 }
 
-// connectRTSPWithTranscode transcodes H.265→H.264 via FFmpeg and pushes to
-// the RTSP target. Audio is passed through unchanged (same as normal path).
+// connectRTSPWithTranscode transcodes H.265→H.264 via the selected engine and
+// pushes to the RTSP target. Audio is passed through unchanged.
 func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
-	// 1. Resolve encoding preset from platform config.
 	resolved := t.presetRegistry.Resolve(t.Config)
+	return t.connectWithTranscode(ctx, resolved, t.Config.TranscodeEngine, func(ctx context.Context, plan transcodePlan) error {
+		return t.connectRTSPWithTranscodeEngine(ctx, resolved, plan)
+	})
+}
 
-	// 2. Map TranscodePolicy to EncoderType.
+func (t *PushTarget) connectRTSPWithTranscodeEngine(ctx context.Context, resolved ResolvedPreset, plan transcodePlan) error {
 	encoderType := livetranscode.EncoderAuto
 	if t.Config.TranscodePolicy == "force_sw" {
 		encoderType = livetranscode.EncoderSW
 	}
-
-	// 3. Create and start the transcoder.
-	lt := livetranscode.NewLiveTranscoder(livetranscode.TranscoderConfig{
-		InputCodec:  livetranscode.CodecH265,
-		EncoderType: encoderType,
-		FFmpegPath:  t.ffmpegPath,
-		Preset:      relayPresetToLT(resolved),
-		HardwareCap: t.hardwareCap,
-	})
-	t.activeTranscoder.Store(lt)
+	eng, err := t.buildTranscodeEngine(plan, resolved, encoderType)
+	if err != nil {
+		return wrapEngineErr(plan.engine, "transcoder init: %w", err)
+	}
+	active := &activeTranscodeState{
+		engine:     eng,
+		engineType: plan.engine,
+		degraded:   append([]string(nil), plan.degraded...),
+	}
+	t.activeTranscoder.Store(active)
 	defer t.activeTranscoder.Store(nil)
 
 	t.setStatus(StatusConnecting, "starting transcoder")
-	if err := lt.Start(ctx); err != nil {
-		return fmt.Errorf("transcoder start: %w", err)
+	if err := eng.Start(ctx); err != nil {
+		return wrapEngineErr(plan.engine, "transcoder start: %w", err)
 	}
-	defer lt.Stop()
+	t.recordEngineMetric(plan.engine, "started")
+	defer func() { _ = eng.Stop() }()
 
-	// 4. Subscribe to source hub — feed H.265 frames to transcoder NOW so FFmpeg
-	//    has input data before we wait for SPS/PPS output.
+	// Subscribe to source hub — feed H.265 frames to transcoder NOW so it has
+	// input data before we wait for SPS/PPS output.
 	consumerID := "relay-rtsp-tc-" + t.Config.ID
 	cbErr := make(chan error, 1)
 	if err := t.hub.Subscribe(consumerID, func(pts int64, au [][]byte) {
-		if err := lt.WriteInput(au); err != nil {
+		if werr := eng.WriteInput(pts, au); werr != nil {
+			werr = wrapEngineErr(plan.engine, "transcoder write input: %w", werr)
 			select {
-			case cbErr <- fmt.Errorf("transcoder write input: %w", err):
+			case cbErr <- werr:
 			default:
 			}
 		}
@@ -320,34 +615,47 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 	}
 	defer t.hub.Unsubscribe(consumerID)
 
-	// Start thermal monitoring for temperature reporting.
+	// Start thermal monitoring for temperature reporting. Exit on ctx.Done or
+	// thermalDone even when no thermal zones exist (the monitor channel is
+	// never closed in that no-op case).
 	thermalMonitor := livetranscode.NewThermalMonitor(85)
 	thermalCh := thermalMonitor.Start(ctx)
+	thermalDone := make(chan struct{})
+	defer close(thermalDone)
 	defer thermalMonitor.Stop()
 	go func() {
-		for evt := range thermalCh {
-			t.latestTemperatureC.Store(int64(evt.Temperature))
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-thermalDone:
+				return
+			case evt, ok := <-thermalCh:
+				if !ok {
+					return
+				}
+				t.latestTemperatureC.Store(int64(evt.Temperature))
+			}
 		}
 	}()
 
-	// 5. Wait for first output AU to extract SPS/PPS from transcoder. The hub
-	//    subscription above is already feeding H.265 frames, so FFmpeg will
-	//    produce H.264 output including SPS/PPS.
-	ps, err := waitForTranscoderParams(ctx, lt, 15*time.Second)
+	// Wait for first output AU to extract SPS/PPS from transcoder.
+	ps, err := waitForEngineParams(ctx, eng, 15*time.Second)
 	if err != nil {
-		return fmt.Errorf("transcoder param sets: %w", err)
+		return wrapEngineErr(plan.engine, "transcoder param sets: %w", err)
 	}
 
 	engineLogger.Info("transcoder ready, engaging RTSP relay (transcoded)",
 		"camera_id", t.CameraID, "target_id", t.Config.ID,
-		"encoder", lt.EncoderName(), "preset", resolved.Name)
+		"engine", plan.engine, "encoder", eng.EncoderName(), "preset", resolved.Name,
+		"degraded", plan.degraded)
 
-	// 5. Parse URL and connect RTSP.
+	// Parse URL and connect RTSP.
 	t.setStatus(StatusConnecting, "connecting to RTSP target")
 	tcpProt := gortsplib.ProtocolTCP
 	client := &gortsplib.Client{Protocol: &tcpProt, ReadTimeout: config.DefaultRTSPTimeout, WriteTimeout: config.DefaultRTSPTimeout}
 
-	// 6. Build H.264 video format using transcoder's SPS/PPS.
+	// Build H.264 video format using transcoder's SPS/PPS.
 	videoForma := &format.H264{
 		PayloadTyp:        96,
 		SPS:               append([]byte(nil), ps.SPS...),
@@ -355,7 +663,7 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 		PacketizationMode: 1,
 	}
 
-	// 7. Audio media setup — identical to normal RTSP path.
+	// Audio media setup — identical to normal RTSP path.
 	medias := []*description.Media{{
 		Type:    description.MediaTypeVideo,
 		Formats: []format.Format{videoForma},
@@ -411,14 +719,14 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 	}
 	defer client.Close()
 
-	// 8. Create video RTP encoder.
+	// Create video RTP encoder.
 	videoRtpEnc, err := videoForma.CreateEncoder()
 	if err != nil {
 		return err
 	}
 	videoMedia := desc.Medias[0]
 
-	// 9. Create audio RTP encoder (if configured).
+	// Create audio RTP encoder (if configured).
 	var audioRtpEnc interface{}
 	var audioMedia *description.Media
 	if audioForma != nil {
@@ -445,7 +753,7 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 		}
 	}
 
-	// 11. Audio subscription (if configured).
+	// Audio subscription (if configured).
 	if audioMedia != nil && audioRtpEnc != nil {
 		audioConsumerID := consumerID + "-audio"
 		if err := t.hub.SubscribeAudio(audioConsumerID, func(pts int64, _ model.AudioCodec, data []byte) {
@@ -482,12 +790,11 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 		defer t.hub.UnsubscribeAudio(audioConsumerID)
 	}
 
-	// 12. Main streaming loop: transcoder output → RTSP RTP packets.
-	start := time.Now()
+	// Main streaming loop: transcoder output → RTSP RTP packets.
 	t.setStatus(StatusStreaming, "")
 	engineLogger.Info("relay target streaming (transcoded)",
 		"camera_id", t.CameraID, "target_id", t.Config.ID,
-		"protocol", "rtsp", "url", t.Config.URL, "encoder", lt.EncoderName())
+		"protocol", "rtsp", "url", t.Config.URL, "engine", plan.engine, "encoder", eng.EncoderName())
 
 	waitErr := make(chan error, 1)
 	go func() { waitErr <- client.Wait() }()
@@ -496,13 +803,12 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case au, ok := <-lt.Output():
+		case tau, ok := <-eng.Output():
 			if !ok {
-				return fmt.Errorf("transcoder output channel closed")
+				return engineTerminalError(eng, plan.engine)
 			}
-			// Use wall-clock time for PTS (transcoder doesn't preserve source timing).
-			pts := uint32(time.Since(start) / (time.Second / 90000))
-			pkts, eerr := videoRtpEnc.Encode(au)
+			pts := uint32(tau.PTS)
+			pkts, eerr := videoRtpEnc.Encode(tau.AU)
 			if eerr != nil {
 				continue
 			}
@@ -517,41 +823,12 @@ func (t *PushTarget) connectRTSPWithTranscode(ctx context.Context) error {
 				}
 				t.bytesSent.Add(int64(pkt.MarshalSize()))
 			}
+		case <-eng.Done():
+			return engineTerminalError(eng, plan.engine)
 		case err := <-cbErr:
 			return err
 		case err := <-waitErr:
 			return err
-		}
-	}
-}
-
-// waitForTranscoderParams drains the transcoder output until valid SPS/PPS are
-// observed, or the timeout expires. These parameter sets are used to initialise
-// the target connection (the transcoder's H.264 output, not the source H.265).
-func waitForTranscoderParams(ctx context.Context, lt *livetranscode.LiveTranscoder, timeout time.Duration) (livetranscode.ParamSets, error) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return livetranscode.ParamSets{}, ctx.Err()
-		case <-timer.C:
-			// Check once more before declaring timeout.
-			ps := lt.ParamSets()
-			if len(ps.SPS) > 0 && len(ps.PPS) > 0 {
-				return ps, nil
-			}
-			return livetranscode.ParamSets{}, fmt.Errorf("timed out after %v waiting for transcoder SPS/PPS", timeout)
-		case au, ok := <-lt.Output():
-			if !ok {
-				return livetranscode.ParamSets{}, fmt.Errorf("transcoder output channel closed while waiting for params")
-			}
-			_ = au // drain — param sets are extracted by the parser internally
-			ps := lt.ParamSets()
-			if len(ps.SPS) > 0 && len(ps.PPS) > 0 {
-				return ps, nil
-			}
 		}
 	}
 }

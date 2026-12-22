@@ -43,6 +43,8 @@ type Metrics struct {
 	TranscodingDurationSeconds   *prometheus.HistogramVec // labels: codec_from, codec_to, encoder
 	TranscodingBytesProcessed    prometheus.Counter
 	TranscodingFFmpegStatus      prometheus.Gauge
+	RelayTranscodeEngineTotal    *prometheus.CounterVec // labels: engine, result (started|fallback)
+	RelayTranscodeFallbacksTotal *prometheus.CounterVec // labels: reason
 	RemoteLogSentTotal           prometheus.Counter
 	RemoteLogDroppedTotal        prometheus.Counter
 	RemoteLogBatchSize           prometheus.Histogram
@@ -363,6 +365,15 @@ func NewMetrics() *Metrics {
 		Name: "nvr_transcoding_ffmpeg_status",
 		Help: "FFmpeg status: 0=not_installed, 1=downloading, 2=available",
 	})
+
+	relayTranscodeEngineTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_relay_transcode_engine_total",
+		Help: "Relay live transcode engine sessions by engine (native|ffmpeg) and result (started|fallback).",
+	}, []string{"engine", "result"})
+	relayTranscodeFallbacksTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nvr_relay_transcode_fallbacks_total",
+		Help: "Relay live transcode automatic fallbacks from the native engine to FFmpeg, by reason category.",
+	}, []string{"reason"})
 
 	remoteLogSentTotal := prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "nvr_remote_log_sent_total",
@@ -818,6 +829,8 @@ func NewMetrics() *Metrics {
 		transcodingDurationSeconds,
 		transcodingBytesProcessed,
 		transcodingFFmpegStatus,
+		relayTranscodeEngineTotal,
+		relayTranscodeFallbacksTotal,
 		remoteLogSentTotal,
 		remoteLogDroppedTotal,
 		remoteLogBatchSize,
@@ -934,6 +947,8 @@ func NewMetrics() *Metrics {
 		TranscodingDurationSeconds:     transcodingDurationSeconds,
 		TranscodingBytesProcessed:      transcodingBytesProcessed,
 		TranscodingFFmpegStatus:        transcodingFFmpegStatus,
+		RelayTranscodeEngineTotal:      relayTranscodeEngineTotal,
+		RelayTranscodeFallbacksTotal:   relayTranscodeFallbacksTotal,
 		RemoteLogSentTotal:             remoteLogSentTotal,
 		RemoteLogDroppedTotal:          remoteLogDroppedTotal,
 		RemoteLogBatchSize:             remoteLogBatchSize,

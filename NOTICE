@@ -47,6 +47,21 @@ Attribution-required components:
     MIT-licensed remain available under the MIT License (Copyright its
     authors, all rights reserved).
 
+Attribution-required components (native live transcoding):
+
+  * github.com/unitedrhino/video v0.3.0 (Apache-2.0) — the relay's
+    in-process live H.264 encoder uses only the
+    github.com/unitedrhino/video/h264/h264enc package (no cgo, no other
+    packages from that module). h264enc derives from lieff/minih264
+    (CC0 / public domain) with additional permissively licensed code;
+    license and attribution files are retained in the upstream module
+    (h264/LICENSE-CC0 and repository LICENSE).
+    https://github.com/unitedrhino/video
+
+  * github.com/gen2brain/h265 v0.3.2 (MIT) — streaming HEVC decoder used
+    by the native live transcode engine (and existing codec paths).
+    https://github.com/gen2brain/h265
+
 Permissive dependencies (MIT / BSD / Apache-2.0 / Zlib) are listed with
 versions in go.mod and web/package.json; their copyright and license
 notices are preserved in their respective source distributions.

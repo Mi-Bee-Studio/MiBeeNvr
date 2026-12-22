@@ -13,6 +13,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/backoff"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/livetranscode"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
@@ -47,9 +48,18 @@ type PushTargetConfig struct {
 	Enabled             bool
 	Platform            string                // preset: bilibili/douyin/youtube/kuaishou/generic/empty
 	TranscodePolicy     string                // auto/force_sw/off
+	TranscodeEngine     string                // ffmpeg/auto/native (empty = ffmpeg)
 	VideoPresetOverride *VideoPresetOverrides // optional override
 	UseFFmpeg           bool                  // if true, use FFmpeg subprocess for relay (compatibility mode)
 	SourceURL           string                // optional: override auto-resolved source URL for FFmpeg relay
+}
+
+// activeTranscodeState is the status snapshot of the running transcode
+// engine. Stored via atomic.Pointer so Status() can read it without locks.
+type activeTranscodeState struct {
+	engine     livetranscode.Engine
+	engineType string
+	degraded   []string
 }
 
 // VideoPresetOverrides mirrors config.VideoPresetOverrides to avoid an
@@ -111,10 +121,16 @@ type PushTarget struct {
 	// Runtime monitoring state (set during connect, cleared on disconnect).
 	// Thread-safe via atomic.Pointer and atomic.Int64 so Status() can read
 	// them concurrently from any goroutine without holding mu.
-	activeTranscoder   atomic.Pointer[livetranscode.LiveTranscoder]
+	activeTranscoder   atomic.Pointer[activeTranscodeState]
 	activeDriftMonitor atomic.Pointer[DriftMonitor]
 	latestTemperatureC atomic.Int64
 	restartCount       atomic.Int64
+	fallbackReason     atomic.Pointer[string]
+	metrics            *metrics.Metrics
+	// engineFactory overrides engine construction in tests (nil = production).
+	engineFactory func(kind string, cfg livetranscode.TranscoderConfig) (livetranscode.Engine, error)
+	// transcodeArch overrides runtime.GOARCH in engine capability planning tests.
+	transcodeArch string
 
 	// Stall watchdog threshold; overridable in tests, defaults to
 	// relayStallAfter (issue #429).
@@ -227,15 +243,25 @@ func (t *PushTarget) Status() TargetStatus {
 	// Transcode status from active transcoder (if transcoding).
 	transcodeStatus := "idle"
 	transcodeResolution := ""
-	if lt := t.activeTranscoder.Load(); lt != nil {
-		en := lt.EncoderName()
+	transcodeEngine := ""
+	var transcodeDegraded []string
+	if at := t.activeTranscoder.Load(); at != nil && at.engine != nil {
+		en := at.engine.EncoderName()
 		switch {
 		case strings.Contains(en, "v4l2m2m"), strings.Contains(en, "omx"):
 			transcodeStatus = "active_hw"
 		case en != "":
 			transcodeStatus = "active_sw"
 		}
-		transcodeResolution = lt.PresetResolution()
+		transcodeResolution = at.engine.PresetResolution()
+		transcodeEngine = at.engineType
+		if len(at.degraded) > 0 {
+			transcodeDegraded = append([]string(nil), at.degraded...)
+		}
+	}
+	fallbackReason := ""
+	if fp := t.fallbackReason.Load(); fp != nil {
+		fallbackReason = *fp
 	}
 
 	// Audio codec from codecInfoProvider (best-effort, may be silent when not streaming).
@@ -273,14 +299,17 @@ func (t *PushTarget) Status() TargetStatus {
 		Error:     errMsg,
 		UpdatedAt: now,
 		// Extended runtime fields
-		Platform:            platform,
-		TranscodePolicy:     transcodePolicy,
-		TranscodeStatus:     transcodeStatus,
-		TranscodeResolution: transcodeResolution,
-		AudioCodec:          audioCodec,
-		TemperatureC:        tempC,
-		RestartCount:        restartCount,
-		AVDriftMs:           avDriftMs,
+		Platform:                platform,
+		TranscodePolicy:         transcodePolicy,
+		TranscodeStatus:         transcodeStatus,
+		TranscodeResolution:     transcodeResolution,
+		TranscodeEngine:         transcodeEngine,
+		TranscodeFallbackReason: fallbackReason,
+		TranscodeDegraded:       transcodeDegraded,
+		AudioCodec:              audioCodec,
+		TemperatureC:            tempC,
+		RestartCount:            restartCount,
+		AVDriftMs:               avDriftMs,
 	}
 }
 
@@ -425,4 +454,13 @@ func (t *PushTarget) setStatus(st RelayStatus, errMsg string) {
 		t.since = time.Now()
 	}
 	t.mu.Unlock()
+}
+
+func (t *PushTarget) setFallbackReason(reason string) {
+	if reason == "" {
+		t.fallbackReason.Store(nil)
+		return
+	}
+	r := reason
+	t.fallbackReason.Store(&r)
 }
