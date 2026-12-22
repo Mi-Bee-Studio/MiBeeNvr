@@ -472,11 +472,34 @@ jobs:
 
       - name: Create DMG
         run: |
+          # macOS runners occasionally run out of space while hdiutil builds
+          # the compressed image ("No space left on device"). Free caches this
+          # job never uses, then retry the create a few times.
+          echo "Disk before:"; df -h /
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData" 2>/dev/null || true
+          rm -rf "$HOME/Library/Caches"/* 2>/dev/null || true
+          brew cleanup -s >/dev/null 2>&1 || true
+          echo "Disk after cleanup:"; df -h /
+
+          rm -rf staging
           mkdir staging
           cp -R MiBeeNVR.app staging/
           ln -s /Applications staging/Applications
-          hdiutil create -volname "MiBee NVR" -srcfolder staging -ov -format UDZO \
-            "MiBeeNVR-${DMG_VERSION}-macOS-universal.dmg"
+
+          out="MiBeeNVR-${DMG_VERSION}-macOS-universal.dmg"
+          for attempt in 1 2 3; do
+            rm -f "$out"
+            if hdiutil create -volname "MiBee NVR" -srcfolder staging -ov -format UDZO "$out"; then
+              echo "DMG created on attempt $attempt"
+              exit 0
+            fi
+            echo "hdiutil failed on attempt $attempt; freeing space and retrying..."
+            df -h /
+            rm -rf "$HOME/Library/Caches"/* 2>/dev/null || true
+            sleep 15
+          done
+          echo "::error::hdiutil failed after 3 attempts"
+          exit 1
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
