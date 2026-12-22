@@ -213,6 +213,7 @@ services:
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `NVR_LISTEN_PORT` | `9090` | Web 界面端口 |
+| `NVR_LISTEN_HOST` | （全部接口） | Web/RTSP/FTP 监听主机；`0.0.0.0` = 仅 IPv4 |
 | `NVR_DATA_DIR` | `/data` | 数据存储路径 |
 | `NVR_PASSWORD` | — | 管理员密码 |
 | `NVR_WEBDAV_ENABLED` | `true` | WebDAV 是否启用 |

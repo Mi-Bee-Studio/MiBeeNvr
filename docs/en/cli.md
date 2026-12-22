@@ -399,6 +399,7 @@ mibee-nvr gen-gb35114-certs --platform-id 34020000002000000001 \
 |----------|-------------|
 | `NVR_PASSWORD` | Set the admin password on first start (API returns 503 until a password exists) |
 | `NVR_LISTEN_PORT` | Override the listen port |
+| `NVR_LISTEN_HOST` | Override the listen host (`0.0.0.0` = IPv4 only) |
 | `NVR_DATA_DIR` | Docker data directory (used by `health` auto-detection) |
 | `NVR_UID` / `NVR_GID` | In-container run user (align with host directory ownership) |
 

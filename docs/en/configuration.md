@@ -203,6 +203,7 @@ version: "1.0"
 - **Description**: The address and port for the web server to listen on
 - **Example**: `":8080"` or `"192.168.1.100:9090"`
 - **Env override**: The `NVR_LISTEN_PORT` environment variable overrides the port portion at startup (e.g. `NVR_LISTEN_PORT=8080`). Useful for NAS host-networking deployments where you can't edit the config file. You can also set it via `install.sh --port <port>` or the Web UI Settings page.
+- **Host override**: `NVR_LISTEN_HOST` replaces the host part (e.g. `0.0.0.0` to bind IPv4 only, `::` for IPv6). The fnOS package sets `0.0.0.0` unless public IPv6 is enabled in the install wizard. The same host applies to the RTSP-output and FTP listeners.
 
 ### `server.tls_listen` / `server.cert_file` / `server.key_file`
 - **Type**: string

@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -37,6 +38,17 @@ func applyConfigDefaults(cfg *Config) {
 			env = ":" + env
 		}
 		cfg.Server.Listen = env
+	}
+	// NVR_LISTEN_HOST pins the bind host of every TCP listener (env wins over
+	// the config file). The fnOS package sets 0.0.0.0 unless the user enables
+	// public IPv6 in the install wizard; ListenAddr applies the same host to
+	// the RTSP-output and FTP listeners.
+	if host := ListenHost(); host != "" {
+		if _, port, err := net.SplitHostPort(cfg.Server.Listen); err == nil {
+			cfg.Server.Listen = net.JoinHostPort(host, port)
+		} else {
+			cfg.Server.Listen = net.JoinHostPort(host, strings.TrimPrefix(cfg.Server.Listen, ":"))
+		}
 	}
 	// NVR_FRAME_ANCESTORS overrides security.frame_ancestors (env wins over the
 	// config file). Lets NAS platforms that embed the UI in a cross-origin iframe

@@ -58,3 +58,43 @@ func TestApplyDefaults_ListenPortEnvOverride(t *testing.T) {
 		}
 	})
 }
+
+// TestApplyDefaults_ListenHostEnvOverride verifies NVR_LISTEN_HOST narrows
+// server.listen's bind host (fnOS store review: no public IPv6 by default).
+func TestApplyDefaults_ListenHostEnvOverride(t *testing.T) {
+	t.Setenv("NVR_LISTEN_PORT", "")
+
+	t.Run("unset_keeps_all_interfaces", func(t *testing.T) {
+		t.Setenv("NVR_LISTEN_HOST", "")
+		var cfg Config
+		cfg.ApplyDefaults()
+		if cfg.Server.Listen != ":9090" {
+			t.Fatalf("expected :9090, got %q", cfg.Server.Listen)
+		}
+	})
+	t.Run("ipv4_host_replaces_wildcard", func(t *testing.T) {
+		t.Setenv("NVR_LISTEN_HOST", "0.0.0.0")
+		var cfg Config
+		cfg.ApplyDefaults()
+		if cfg.Server.Listen != "0.0.0.0:9090" {
+			t.Fatalf("expected 0.0.0.0:9090, got %q", cfg.Server.Listen)
+		}
+	})
+	t.Run("host_wins_over_config_value", func(t *testing.T) {
+		t.Setenv("NVR_LISTEN_HOST", "0.0.0.0")
+		cfg := Config{Server: ServerConfig{Listen: "127.0.0.1:8080"}}
+		cfg.ApplyDefaults()
+		if cfg.Server.Listen != "0.0.0.0:8080" {
+			t.Fatalf("expected 0.0.0.0:8080, got %q", cfg.Server.Listen)
+		}
+	})
+	t.Run("combines_with_port_env", func(t *testing.T) {
+		t.Setenv("NVR_LISTEN_HOST", "0.0.0.0")
+		t.Setenv("NVR_LISTEN_PORT", "9191")
+		var cfg Config
+		cfg.ApplyDefaults()
+		if cfg.Server.Listen != "0.0.0.0:9191" {
+			t.Fatalf("expected 0.0.0.0:9191, got %q", cfg.Server.Listen)
+		}
+	})
+}

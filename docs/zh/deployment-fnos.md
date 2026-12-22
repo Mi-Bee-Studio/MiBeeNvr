@@ -7,7 +7,7 @@
 
 ## 为什么用 host 网络
 
-ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认 bridge 会阻断它。因此包内容器用 `network_mode: host`，摄像头自动发现正常工作。manifest 用 `service_port=${wizard_port}` + `checkport=true`（要求 fnOS 1.2.1200+），在安装向导里选择 Web 端口，应用中心会在启动前检查占用；其它监听（RTSP/FTP/WebDAV/WebRTC）默认关闭，不在 manifest 中声明。若安装后发现端口冲突：Web 端口可在 **Web UI → 设置 → 通用 → "Web 界面端口"** 修改，FTP 端口改 `mibee-nvr.yaml` 里的 `ftp.port`。
+ONVIF WS-Discovery 使用 UDP 多播（`239.255.255.250:3702`），Docker 默认 bridge 会阻断它。因此包内容器用 `network_mode: host`，摄像头自动发现正常工作。manifest 用 `service_port=${wizard_port}` + `checkport=true`（要求 fnOS 1.2.1200+），在安装向导里选择 Web 端口，应用中心会在启动前检查占用；其它监听不在 manifest 中声明：安装向导的「公网 IPv6 监听」默认关闭，Web、RTSP 输出（8554）与 FTP（2121）只绑定 IPv4 `0.0.0.0`；需要公网 IPv6 访问时再在向导中开启。若安装后发现端口冲突：Web 端口可在 **Web UI → 设置 → 通用 → "Web 界面端口"** 修改，FTP 端口改 `mibee-nvr.yaml` 里的 `ftp.port`。
 
 ## 离线版 vs 在线版
 

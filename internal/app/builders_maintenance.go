@@ -371,7 +371,7 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 
 	// Step 10: Optional FTP server
 	if cfg.FTP.Enabled != nil && *cfg.FTP.Enabled {
-		ftpAddr := fmt.Sprintf(":%d", cfg.FTP.Port)
+		ftpAddr := config.ListenAddr(cfg.FTP.Port)
 		ftpUser, ftpPass := cfg.Auth.Username, cfg.Auth.Password
 		if cfg.FTP.Username != "" && cfg.FTP.Password != "" {
 			ftpUser, ftpPass = cfg.FTP.Username, cfg.FTP.Password
