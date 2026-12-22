@@ -28,8 +28,11 @@ item = matches[0]
 if item.get("type") not in ("switch", "select"):
     raise SystemExit(f"wizard_ipv6 has unsupported control type {item.get('type')!r}")
 init = item.get("initValue")
-if init not in (False, "false", "0", 0):
-    raise SystemExit(f"wizard_ipv6 must default to off, got initValue={init!r}")
+# fnpack's schema validates initValue as a STRING (a JSON boolean fails the
+# whole package build: 'File "install" is not valid due to JSON format or
+# content validation failure'). Keep it a string and keep it off.
+if not isinstance(init, str) or init.lower() not in ("false", "0", "off"):
+    raise SystemExit(f"wizard_ipv6 must default to off as a string, got initValue={init!r}")
 PY
 
 # --- 2. cmd/main must pass the resolved host to docker run. ------------------
