@@ -184,7 +184,7 @@ Version numbers, configuration syntax, and CLI flags are authoritative **only** 
 
 Project layout — `cmd/mibee-nvr/` CLI entry, `internal/` core packages, `web/` Svelte 5 SPA, `deploy/` service files, `docs/` bilingual documentation, `tests/` cross-package integration tests. Details in the [architecture overview](docs/en/architecture.md).
 
-Thanks to everyone who has contributed:
+Thanks to everyone who has contributed, including the v0.17.0 contributors: [@genelee26](https://github.com/genelee26) (timeline zoom/pan, merged AI-event lane, HLS crash fix, AI duration events), [@vefose](https://github.com/vefose) (FLV/AVI demuxer fixes) and [@ejo090](https://github.com/ejo090) (Japanese UI translation).
 
 [![Contributors](https://contrib.rocks/image?repo=Mi-Bee-Studio/MiBeeNvr)](https://github.com/Mi-Bee-Studio/MiBeeNvr/graphs/contributors)
 

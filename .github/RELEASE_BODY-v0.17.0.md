@@ -111,6 +111,12 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/install
 
 ---
 
+## 🙏 贡献者
+
+感谢本版的新贡献者：[@genelee26](https://github.com/genelee26)（#1371、#1380、#1381、#1382、#1393）、[@vefose](https://github.com/vefose)（#1418、#1433）、[@ejo090](https://github.com/ejo090)（#1388）。
+
+---
+
 ## English summary
 
 **v0.17.0 feature release** — configuration hot reload: settings saved in the Web UI now apply live instead of requiring a restart, alongside a settings IA redesign, timeline zoom/pan with an AI-event lane, Xiaomi QR login, P2P QR binding, browser-side AI events, a Japanese UI and a batch of stability fixes.
@@ -124,6 +130,8 @@ curl -fsSL https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/main/install
 - **Media** (#1407, #1409, #1418, #1380, #1373): transcoding diagnostics/fallbacks, FLV HEVC fix, muxer `stss`.
 - **Stability** (#1417, #1430, #1375, #1376, #1377): disk-pressure write guard with AI lease, session renewal, P2P reconnect ladder, health scoring.
 - **Distribution**: fnOS signed store package (#1387), Docker Hub + winget auto-submit (#1395), dual image names (#1414), HACS-ready HA packaging (#1405), and a new Homebrew tap.
+
+**Contributors:** @genelee26, @vefose, @ejo090.
 
 **Images:** `ghcr.io/mi-bee-studio/mibee-nvr:0.17.0` / `:latest` (also `mibeestudio/mibee-nvr` on Docker Hub, legacy alias `mibeenvr`) — multi-arch amd64/arm64/armv7.
 
