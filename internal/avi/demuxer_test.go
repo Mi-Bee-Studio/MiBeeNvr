@@ -512,3 +512,85 @@ func TestAVIDemuxer_CorruptAfterHeaders(t *testing.T) {
 		t.Logf("Got expected error for truncated: %v", err)
 	}
 }
+
+func TestAVIDemuxer_ShortListChunkReturnsError(t *testing.T) {
+	// Malformed hdrl LIST with size < 4 must return an error instead of underflowing uint32.
+	shortHdrl := []byte{
+		'R', 'I', 'F', 'F', 24, 0, 0, 0, 'A', 'V', 'I', ' ',
+		'L', 'I', 'S', 'T', 2, 0, 0, 0, 'h', 'd', 'r', 'l',
+	}
+	if _, err := NewDemuxer(bytes.NewReader(shortHdrl)); err == nil {
+		t.Fatalf("expected error for hdrl LIST with size < 4, got nil")
+	}
+
+	// Build a valid AVI header and replace movi payload with a malformed LIST (size=0).
+	var buf bytes.Buffer
+	m := NewMuxer(&buf, 640, 480, 8000, false)
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	data := append([]byte(nil), buf.Bytes()...)
+	moviIdx := bytes.Index(data, []byte("movi"))
+	if moviIdx < 0 {
+		t.Fatalf("movi not found")
+	}
+	// Replace bytes right after "movi" with a LIST chunk of size 0 + "rec ".
+	malformed := append(append([]byte(nil), data[:moviIdx+4]...),
+		'L', 'I', 'S', 'T', 0, 0, 0, 0, 'r', 'e', 'c', ' ')
+
+	d, err := NewDemuxer(bytes.NewReader(malformed))
+	if err != nil {
+		t.Fatalf("NewDemuxer: %v", err)
+	}
+	if _, err := d.NextChunk(); err == nil || errors.Is(err, io.EOF) {
+		t.Fatalf("NextChunk on size-0 LIST: got %v, want non-EOF error", err)
+	}
+}
+
+func TestAVIDemuxer_OddSizedListInMovi(t *testing.T) {
+	var buf bytes.Buffer
+	m := NewMuxer(&buf, 640, 480, 8000, false)
+	frame := makeJPEGFrame(t, 0x42, 64)
+	if err := m.WriteVideo(frame, 0); err != nil {
+		t.Fatalf("WriteVideo: %v", err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	orig := buf.Bytes()
+	moviIdx := bytes.Index(orig, []byte("movi"))
+	if moviIdx < 0 {
+		t.Fatalf("movi not found")
+	}
+
+	// Insert an odd-sized LIST ('rec ' + 1 payload byte = size 5, plus 1 RIFF pad byte) before 00dc.
+	oddList := []byte{'L', 'I', 'S', 'T', 5, 0, 0, 0, 'r', 'e', 'c', ' ', 0xAA, 0x00}
+	var modified bytes.Buffer
+	modified.Write(orig[:moviIdx+4])
+	modified.Write(oddList)
+	modified.Write(orig[moviIdx+4:])
+
+	d, err := NewDemuxer(bytes.NewReader(modified.Bytes()))
+	if err != nil {
+		t.Fatalf("NewDemuxer: %v", err)
+	}
+	ch, err := d.NextChunk()
+	if err != nil {
+		t.Fatalf("NextChunk after odd-sized LIST: %v", err)
+	}
+	if ch.Type != ChunkVideo || !bytes.Equal(ch.Data, frame) {
+		t.Fatalf("unexpected chunk after odd-sized LIST: type=%v len=%d", ch.Type, len(ch.Data))
+	}
+
+	d2, err := NewDemuxer(bytes.NewReader(modified.Bytes()))
+	if err != nil {
+		t.Fatalf("NewDemuxer (index): %v", err)
+	}
+	frames, err := d2.VideoFrameIndex()
+	if err != nil {
+		t.Fatalf("VideoFrameIndex after odd-sized LIST: %v", err)
+	}
+	if len(frames) != 1 || frames[0].Size != uint32(len(frame)) {
+		t.Fatalf("VideoFrameIndex got %+v, want 1 frame of size %d", frames, len(frame))
+	}
+}
