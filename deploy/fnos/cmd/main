@@ -28,6 +28,14 @@ NVR_IMAGE_TAG="${APP_VERSION}"
 IMAGE="mibee-nvr:${NVR_IMAGE_TAG}"
 LOG="${TRIM_TEMP_LOGFILE:-${TRIM_PKGVAR:-/tmp}/mibee-nvr-main.log}"
 PORT="${wizard_port:-${TRIM_SERVICE_PORT:-9090}}"
+# Public IPv6 is opt-in (fnOS store review): the install wizard switch
+# defaults to off, so every TCP listener is pinned to IPv4. Go's ":port"
+# wildcard is dual-stack on Linux and shows up as [::] in ss, which is what
+# the review flagged. "::" keeps dual-stack when the user explicitly opts in.
+LISTEN_HOST="0.0.0.0"
+case "${wizard_ipv6:-0}" in
+  1|true|TRUE|True|on|yes) LISTEN_HOST="::" ;;
+esac
 DATA_DIR="${TRIM_PKGVAR:-/var/lib/mibee-nvr}/data"
 # frame-ancestors: allow the fnOS desktop to embed the UI. The desktop is
 # cross-origin (served from a different port than the NVR's :9090), so 'self'
@@ -249,13 +257,14 @@ case "$1" in
     # Remove a stale socket left by an unclean shutdown before the new
     # container binds it (net.Listen on a stale file fails with EADDRINUSE).
     [ -n "${TRIM_APPDEST:-}" ] && rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
-    log "docker run $IMAGE (host net, port $PORT, data $DATA_DIR)"
+    log "docker run $IMAGE (host net, port $PORT, listen $LISTEN_HOST, data $DATA_DIR)"
     docker run -d \
       --name "$CONTAINER" \
       --restart unless-stopped \
       --network host \
       -e NVR_DATA_DIR=/data \
       -e "NVR_LISTEN_PORT=$PORT" \
+      -e "NVR_LISTEN_HOST=$LISTEN_HOST" \
       -e "NVR_FRAME_ANCESTORS=$FRAME_ANCESTORS" \
       -v "${DATA_DIR}:/data" \
       "${GW_ARGS[@]}" \

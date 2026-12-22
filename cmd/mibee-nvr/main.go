@@ -349,7 +349,7 @@ func main() {
 		if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 			return nil, fmt.Errorf("load tls certificate: %w", err)
 		}
-		ln, lerr := net.Listen("tcp", addr)
+		ln, lerr := listenTCP(addr)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -426,11 +426,11 @@ func main() {
 		listenMu.Lock()
 		defer listenMu.Unlock()
 
-		addr = strings.TrimSpace(addr)
+		addr = config.ApplyListenHost(strings.TrimSpace(addr))
 		if addr == cfg.Server.Listen {
 			return nil
 		}
-		newLn, lerr := net.Listen("tcp", addr)
+		newLn, lerr := listenTCP(addr)
 		if lerr != nil {
 			return fmt.Errorf("无法监听 %s（地址无效或端口被占用）：%w", addr, lerr)
 		}
@@ -648,8 +648,15 @@ func ensureEmbeddedUI(a *app.App) {
 	}
 }
 
+// listenTCP pins the socket family to the address: a literal IPv4 host
+// (notably the fnOS default 0.0.0.0) must stay AF_INET instead of Go's
+// implicit dual-stack [::] wildcard (fnOS store review: public IPv6).
+func listenTCP(addr string) (net.Listener, error) {
+	return net.Listen(config.ListenNetwork(addr), addr)
+}
+
 func mustListenTCP(addr string) net.Listener {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := listenTCP(addr)
 	if err != nil {
 		slog.Error("http listen", "addr", addr, "error", err)
 		os.Exit(1)

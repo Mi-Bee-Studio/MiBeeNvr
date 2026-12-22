@@ -20,8 +20,9 @@ desktop_uidir=ui
 desktop_applaunchname=mibee-nvr.main
 # Host networking is required for ONVIF WS-Discovery (UDP multicast). The web
 # port comes from the install wizard (default 9090); fnOS checks it before
-# start. Other listeners (RTSP/FTP/WebDAV/WebRTC) are opt-in and disabled by
-# default, so they are intentionally not declared here.
+# start. RTSP (8554) and FTP (2121) are enabled by default but bind IPv4 only
+# unless the user enables public IPv6 in the wizard, so they are intentionally
+# not declared here.
 service_port=${wizard_port}
 checkport=true
 ctl_stop=true

@@ -174,6 +174,13 @@ jobs:
       - name: Check docs relative links + zh/en parity
         run: python3 tests/check_docs_links.py
 
+      # fnOS packaging contract: the install wizard's IPv6 switch must actually
+      # reach cmd/main (NVR_LISTEN_HOST) for the web/RTSP/FTP listeners. The
+      # 0.17.1 store rejection was exactly this wiring missing while the release
+      # notes claimed it existed.
+      - name: Check fnOS IPv6 bind wiring
+        run: bash tests/fnos-listen-bind.sh
+
       # Public-repo red lines: credentials, internal addresses, private repo
       # names, commercial intent. High-confidence patterns only — see
       # tests/check_sensitive_content.py.

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/afero"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 )
@@ -35,6 +37,7 @@ type Server struct {
 	storageMgr *storage.Manager
 	db         *storage.DB
 	ftpServer  *ftpserverlib.FtpServer
+	listener   net.Listener
 }
 
 // NewServer creates a new FTP server bound to addr with the given credentials.
@@ -50,13 +53,27 @@ func NewServer(addr, portRange, username, password string, storageMgr *storage.M
 	}
 }
 
+// listen binds the FTP control socket, pinning AF_INET for a literal IPv4
+// host (fnOS defaults to 0.0.0.0): net.Listen("tcp", ...) would otherwise
+// create a dual-stack [::] listener (fnOS store review: public IPv6).
+func (s *Server) listen() (net.Listener, error) {
+	return net.Listen(config.ListenNetwork(s.addr), s.addr)
+}
+
 // Start starts the FTP server. It blocks until ctx is cancelled or an error occurs.
 // On context cancellation the listener is closed for graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	ln, err := s.listen()
+	if err != nil {
+		return fmt.Errorf("ftp: failed to listen on %s: %w", s.addr, err)
+	}
+	s.listener = ln
 	ftpServer := ftpserverlib.NewFtpServer(s)
 	s.ftpServer = ftpServer
 
 	if err := ftpServer.Listen(); err != nil {
+		_ = ln.Close()
+		s.listener = nil
 		return fmt.Errorf("ftp: failed to listen on %s: %w", s.addr, err)
 	}
 
@@ -73,6 +90,7 @@ func (s *Server) Close() {
 	if s.ftpServer != nil {
 		_ = s.ftpServer.Stop()
 	}
+	s.listener = nil
 }
 
 // ---- MainDriver interface (ftpserverlib) ----
@@ -82,6 +100,12 @@ func (s *Server) GetSettings() (*ftpserverlib.Settings, error) {
 	settings := &ftpserverlib.Settings{
 		ListenAddr: s.addr,
 		Banner:     "MiBee NVR FTP Server",
+	}
+	// Start owns the listener so the socket family follows ListenNetwork;
+	// ftpserverlib uses it verbatim when set. Nil before Start (tests and
+	// direct GetSettings callers) keeps the plain ListenAddr path.
+	if s.listener != nil {
+		settings.Listener = s.listener
 	}
 
 	if s.portRange != "" {

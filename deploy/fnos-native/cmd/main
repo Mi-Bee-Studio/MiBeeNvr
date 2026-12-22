@@ -73,7 +73,11 @@ start_process() {
         return 0
     fi
     ensure_config
-    log_msg "Starting mibee-nvr (native) ..."
+    # Optional listeners (RTSP/FTP) follow the same bind host as the web
+    # listener: IPv4-only by default (fnOS store review). Export
+    # NVR_LISTEN_HOST=:: in the service environment to opt into dual-stack.
+    export NVR_LISTEN_HOST="${NVR_LISTEN_HOST:-0.0.0.0}"
+    log_msg "Starting mibee-nvr (native), listen host ${NVR_LISTEN_HOST} ..."
     bash -c "${CMD}" >> "${LOG_FILE}" 2>&1 &
     printf "%s" "$!" > "${PID_FILE}"
     chmod_gateway_socket

@@ -35,6 +35,10 @@ services:
       # Port from the install wizard (ui/config opens the iframe on the same
       # port via ${wizard_port}). The app reads NVR_LISTEN_PORT to bind it.
       NVR_LISTEN_PORT: "${wizard_port:-9090}"
+      # Bind host for the web/RTSP/FTP listeners. cmd/main resolves it from the
+      # install wizard's IPv6 switch: 0.0.0.0 (IPv4 only) is the default, ::
+      # enables dual-stack when the user opts in. Reference only.
+      NVR_LISTEN_HOST: "${NVR_LISTEN_HOST:-0.0.0.0}"
       # The fnOS desktop embeds the UI in a cross-origin iframe (desktop page
       # origin != the NVR's :wizard_port origin), so CSP frame-ancestors must
       # allow the embedder. Use scheme-sources 'http:'/'https:' so it matches the

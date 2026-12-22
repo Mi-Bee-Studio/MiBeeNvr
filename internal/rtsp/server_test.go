@@ -24,6 +24,22 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 )
 
+// The RTSP listener must be AF_INET for a literal IPv4 wildcard: Go's
+// net.Listen("tcp", "0.0.0.0:0") upgrades to the dual-stack [::] wildcard,
+// which fnOS store review flagged as public IPv6 exposure.
+func TestServerIPv4WildcardListenHook(t *testing.T) {
+	s := NewServer(Config{Addr: "0.0.0.0:0"}, func(string) (StreamInfo, bool) {
+		return StreamInfo{}, false
+	})
+	require.NotNil(t, s.gs.Listen, "NewServer must install a listener hook")
+	ln, err := s.gs.Listen("tcp", "0.0.0.0:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	require.NotNil(t, addr.IP.To4(), "expected IPv4 wildcard, got %s", addr)
+}
+
 // Minimal-but-plausible parameter sets (contents are opaque to the server;
 // SDP only base64-carries them).
 var (
