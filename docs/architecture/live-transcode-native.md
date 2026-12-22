@@ -85,39 +85,76 @@ integration bitrate test checks average ≤1.15× and 1 s peak ≤2×.
 - Prometheus: `nvr_relay_transcode_engine_total{engine,result}` and
   `nvr_relay_transcode_fallbacks_total{reason}`.
 
-## Measurements (x86_64)
+## Reproducible verification report (2026-12-23)
 
-Test clip: 10 s 1920×1080 30 fps `testsrc2`, libx265 ultrafast, 300 frames,
-`bframes=0`. Target 4000 kbps, 1920×1080, 30 fps, GOP 60. FFmpeg baseline:
-`libx264 -preset ultrafast -tune zerolatency -b:v 4000k -maxrate 4000k
--bufsize 8000k -g 60 -bf 0 -s 1920x1080 -r 30 -f null -`.
+Environment: Intel Core i5-12600KF, WSL2 Linux (16 logical CPUs), Go 1.27.4,
+FFmpeg 7.1.5 (libx264/libx265). Clip: 10 s 1920×1080@30 `testsrc2`, libx265
+ultrafast (`keyint=60`, `bframes=0`), target 4000 kbps, GOP 60, `main` profile.
+Both engines consumed the same input access units. FFmpeg reference command
+matches the relay FFmpeg engine arguments: `-f hevc -i ... -c:v libx264
+-preset ultrafast -tune zerolatency -g 60 -keyint_min 60 -sc_threshold 0 -bf 0
+-b:v 4000k -maxrate 4000k -bufsize 8000k -s 1920x1080 -r 30 -pix_fmt yuv420p
+-f h264`.
 
-### Modern reference: Intel Core i5-12600KF (WSL2, 16 logical CPUs)
+### Throughput, CPU, memory
 
-| Engine | Wall | Process CPU | Output bytes | Notes |
-|---|---:|---:|---:|---|
-| FFmpeg 9.1 (libx264 ultrafast) | 2.63–2.93 s | 6.02–6.25 s | — (discarded) | baseline |
-| Native (Go 1.27.4, gen2brain/h265 v0.3.2, h264enc v0.3.0) | 4.12–4.23 s | 13.78–14.02 s | 5,043,336 (4035 kbps) | ~72–74 enc fps wall; CPU ≈ 2.3× FFmpeg |
+| Engine | Wall (s) | CPU (s) | Max RSS (MB) | Output bytes | Avg kbps | 1 s peak kbps |
+|---|---:|---:|---:|---:|---:|---:|
+| FFmpeg 7.1.5 (libx264) | 1.62–1.85 | 4.74–5.39 | 293.7–294.0 | 5,180,200 | 4148 | 4782 |
+| Native (h264enc) | 3.70–3.77 | 9.37–9.60 | 104.5–111.7 | 5,011,085 | 4009 | 4319 (1.08× target) |
 
-Error-free FFmpeg decode of native output was verified for 1920×1080,
-1080×1920 and 1280×720 (SPS cropping for non-16-multiple dimensions), and for
-8-bit 4:2:0, 10-bit 4:2:0 and 10-bit 4:2:2 sources.
+- Native/FFmpeg CPU ratio: 1.74–2.03× (median 1.95×) → **fails the ≤1.5× CPU
+  gate**. (An earlier ad-hoc run on a different source clip measured ≈2.3×;
+  both exceed the gate.) Software HEVC decoding remains the dominant cost
+  (~70%).
+- Native RSS: 104.5–111.7 MB peak (baseline ~28 MB, delta 76–83 MB), with no
+  child FFmpeg process; FFmpeg child peak 293.7–294.0 MB. **Passes.**
+- Bitrate control: average 4008.9 kbps = 1.002× target (gate ≤1.15×); 1-second
+  peak 4319 kbps = 1.08× target (gate ≤2×). Validated by the engine's PTS
+  buckets and by remuxing output to MP4 and bucketing ffprobe packet sizes.
 
-### Older reference: Intel Core i3-2370M (Debian, 4 logical CPUs)
+### Latency (paced input at 30 fps)
 
-| Engine | Wall | Process CPU | Notes |
-|---|---:|---:|---|
-| FFmpeg 7.1.5 (libx264 ultrafast) | 4.8–5.0 s | 13.5–13.7 s | baseline |
-| Native | 23.7–24.0 s | 64.3–64.4 s | ~12.6 enc fps; CPU ≈ 4.7× FFmpeg |
+| Engine | First output (ms) | Steady-state P50 (ms) | P95 (ms) | Max (ms) |
+|---|---:|---:|---:|---:|
+| FFmpeg 7.1.5 | 1725–1745 | 539.0 | 1317–1351 | 1725–1745 |
+| Native | 63.3 | 46.5 | 58.1 | 70.6 |
 
-The CPU gate for switching the default (single-stream CPU ≤ 1.5× FFmpeg
-baseline) is **not met** on these software-only x86 measurements. Profiling
-shows HEVC software decoding (`gen2brain/h265`) dominates (~70% of native CPU),
-while the pure-Go H.264 encoder is close to libx264 in CPU cost. Consequently
-Phase 1 keeps `transcode_engine: ffmpeg` as the default; `auto`/`native` are
-opt-in, and ARM SBCs (M5/R4S) remain on FFmpeg. Closing the CPU gap is a
-follow-up decision (for example evaluating a faster HEVC decoder backend or
-hardware decode), not part of this phase's completion claim.
+Latency gate (native ≤ FFmpeg baseline + 50 ms): **passes**. The FFmpeg figure
+reflects the production pipe-stdin/stdout pipeline with default decoder/encoder
+threading on this host.
+
+### Quality (vs lossless `testsrc2` source)
+
+| Engine | PSNR avg (dB) | SSIM All |
+|---|---:|---:|
+| FFmpeg 7.1.5 (libx264) | 38.190 | 0.9818 |
+| Native (h264enc) | 38.162 | 0.9799 |
+| Delta | −0.028 dB | −0.0019 (−0.19%) |
+
+Quality gate (PSNR drop ≤1.5 dB, SSIM not visibly degraded): **passes**.
+FFmpeg decodes both 10 s outputs with zero error-level stderr.
+
+### Soak
+
+- 2-stream 1080p30 real-time smoke (45 s, 2 × 1,351 frames): zero input errors,
+  drops, duplicates or corrupt frames; post-warmup RSS 179.6–184.7 MB
+  (variation 2.81%, gate <10%); goroutines 10→9.
+- Full 2 h two-stream 1080p30 and 24 h soaks are tracked follow-ups; run them
+  with the harness below on an idle host before any default switch.
+- Harness commands:
+  `NATIVE_BENCH_HEVC=clip.h265 go test ./internal/livetranscode -run
+  TestNativeBenchmarkReport -v` (set `NATIVE_BENCH_PACE=1` for the latency
+  run) and `NATIVE_SOAK_HEVC=clip.h265 NATIVE_SOAK_DURATION=2h go test
+  ./internal/livetranscode -run TestNativeSoak -v -timeout 0`.
+
+### Gate outcome (2026-12-23)
+
+- CPU gate **not met**; latency, memory, bitrate and quality gates **met**.
+- Scope narrowed per the pre-agreed gate: keep `transcode_engine: ffmpeg` as
+  the default, keep `auto`/`native` opt-in on amd64, and defer the default
+  switch until a faster HEVC decode backend (hardware/accelerated or a better
+  pure-Go decoder) is evaluated. ARM targets remain on FFmpeg.
 
 ## Verification matrix
 
@@ -139,8 +176,8 @@ hardware decode), not part of this phase's completion claim.
 
 ## Limitations / follow-ups
 
-- 2 h two-stream and 24 h soak gates are not yet satisfied; default switch is
-  therefore intentionally not done.
+- Full 2 h / 24 h soak runs remain follow-ups; the 45 s two-stream smoke
+  passed. Default switch is intentionally not done.
 - CPU parity gate not met on software-only x86 with the current HEVC decoder;
   keep native opt-in and track as follow-up.
 - H.264/HEVC patent licensing is independent of the source license; evaluate
