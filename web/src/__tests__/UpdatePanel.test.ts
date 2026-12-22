@@ -127,3 +127,26 @@ describe('UpdatePanel apply UI (#648)', () => {
     );
   });
 });
+
+describe('UpdatePanel changelog rendering', () => {
+  it('renders safe HTML release notes and strips active content', async () => {
+    prime({
+      changelog:
+        '<p align="center"><img src="https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/v0.17.0/logo.svg" alt="MiBee NVR"></p>' +
+        '<script>window.__xss = 1</script>' +
+        '<p>Release <strong>notes</strong> <a href="javascript:alert(1)">bad</a></p>',
+    });
+    const { container, findByText } = render(UpdatePanel);
+    await findByText('v1.0.0');
+    const wrap = container.querySelector('.update-changelog');
+    expect(wrap).toBeTruthy();
+    expect(wrap?.querySelector('img')?.getAttribute('src')).toBe(
+      'https://raw.githubusercontent.com/Mi-Bee-Studio/MiBeeNvr/v0.17.0/logo.svg',
+    );
+    expect(wrap?.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(wrap?.querySelector('script')).toBeNull();
+    expect(wrap?.querySelector('strong')?.textContent).toBe('notes');
+    expect(wrap?.textContent).not.toContain('<p align');
+    expect(wrap?.textContent).not.toContain('javascript:');
+  });
+});
