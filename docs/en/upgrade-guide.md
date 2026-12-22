@@ -6,6 +6,7 @@ This guide covers upgrade paths and breaking changes between MiBee NVR releases.
 
 | From → To | Status | Action required |
 |-----------|--------|-----------------|
+| **v0.16.x → v0.17.0** | 🟡 **Read: DB schema v50, hot reload and disk guard** | Automatic DB migration with no downgrade; settings now apply live (Web UI path only); the disk write guard and AI-processing lease change cleanup behavior; health events gained a count cap. See [v0.16.x → v0.17.0](#v016x--v0170). |
 | **v0.15.x → v0.16.0** | 🟡 **Read: permissions, budgets and platform defaults** | Multi-user RBAC is now enforced; resource tiers change cache/buffer budgets; GB28181 catalog retirement changes platform-side channel cleanup; source builds require Go 1.27; snapshots and hub pixel gating work without FFmpeg (HEVC snapshots are slower on low-end ARM). See [v0.15.x → v0.16.0](#v015x--v0160). |
 | **v0.14.x → v0.15.0** | 🟡 **Automatic migration; verify mixed-archive playback afterward** | Database/storage upgrades are automatic; note the merge artifact-shape changes, `merge.transcode_merge` off by default, and the Home Assistant compatibility boundary. See [v0.14.x → v0.15.0](#v014x--v0150). |
 | **0.12.x → 0.13.0** | 🟡 **Read: security tightening & default changes** | Several endpoints moved behind auth; `?token=` passthrough removed; DB schema v40 (no downgrade); HLS/MJPEG/merge default changes. See [0.12.x → 0.13.0](#012x--0130). |
@@ -16,6 +17,56 @@ This guide covers upgrade paths and breaking changes between MiBee NVR releases.
 | v0.8.x → v0.9.x | 🟡 Back up first | Large storage-layer refactor. Back up the DB, then upgrade. |
 | v0.8.x → 0.10.0 | 🟡 Two hops | Upgrade to v0.9.x first, then to 0.10.0. |
 | **< v0.9.x → 0.10.0** | 🔴 **Not supported (direct)** | You **must** upgrade to 0.9.x first — see [below](#below-v09x--v0100-not-supported-direct) for why. |
+
+---
+
+## v0.16.x → v0.17.0
+
+v0.17.0 is a feature release: configuration hot reload, a settings IA redesign, timeline zoom with an AI-event lane, Xiaomi QR login, P2P QR binding, browser-side AI events, a Japanese UI, transcoding diagnostics and stability fixes such as the disk-pressure write guard. Database and config upgrades remain automatic, but review the behavior changes below before upgrading.
+
+### 🟡 Database schema v46 → v50 (automatic, no downgrade)
+
+The first start migrates incrementally and only adds columns: `ai_events.ended_at` (v47), `cameras.config_json` (v48), `transcoding_tasks.command` (v49), `recordings.ai_processing_at` (v50). **You cannot roll back to a v0.16.x binary after migrating** - back up `mibee-nvr.db` and your config first.
+
+### 🟡 Configuration hot reload (#1360–#1374)
+
+- Settings saved through the **Web UI** apply live: timezone, cleanup, WebDAV, transcode workers, Vision, notifications, DLNA, doorbell, RTMP/SRT/RTSP outputs, FLV, TLS, GB28181 SIP, S3 offload, merge and more.
+- **Hand-editing `mibee-nvr.yaml` does not trigger a reload** (nothing watches the file) - restart as before. Settings that still need a restart are marked in the UI.
+- If behavior after saving looks off, one restart clears any stale hot-reload state.
+
+### 🟡 Disk write guard and AI-processing lease (#1417)
+
+- `cleanup.disk_usage_threshold` (default 85%) is now also a hard write guard: at the threshold new segments are refused (recorders keep the live stream and skip disk writes), and writes resume once usage drops 3 points below it. Recordings can no longer fill the volume to 100% even if cleanup stalls.
+- Recordings with `ai_status=processing` are protected by a **30-minute lease**; a crashed or offline AI consumer can no longer pin the eviction queue.
+
+### 🟡 Cleanup and retention
+
+- `cleanup.retention_days` now also prunes periodic-merge outputs (rows and files under `periodic-merge/`, #1427).
+- Health events use a time + count dual cap: rows beyond the newest `health.events_max_count` (default 10000) are trimmed; the `events_retention` time cap is unchanged.
+
+### 🟡 UI behavior
+
+- The timeline **no longer zooms on a plain wheel** - use Ctrl/⌘ + wheel; pan and touch gestures remain (#1382, #1401).
+- Settings moved to task-oriented grouped navigation; old URLs keep working through deep links (#1424).
+
+### 🟢 Compatibility
+
+- Go minimum unchanged (1.27); no breaking config renames, only the new optional `health.events_max_count`.
+- API is additive only (314 → 328 routes, none removed); AI events gained `ended_at` and `POST /api/ai/events/browser`.
+
+### 🐛 Known issues
+
+- HEVC snapshots on low-end ARM run at ~1.5s/frame and may hit the client's 3–5s timeout; concurrent snapshots have no singleflight. The 1-second cache and FFmpeg-first decoding mitigate this - configure a camera snapshot URL or keep FFmpeg if needed.
+
+### Build and deploy
+
+- **Docker**: use image tag `0.17.0` (same tag on Docker Hub; container name `mibee-nvr` or the legacy alias `mibeenvr`).
+- **fnOS**: upgrade through App Center; offline `mibee-nvr-fnos-0.17.0.fpk`, online `mibee-nvr-fnos-online-0.17.0.fpk`.
+- **Windows / macOS**: reinstall with `MiBeeNVR-Setup-v0.17.0-windows-amd64.exe` or `MiBeeNVR-v0.17.0-macOS-universal.dmg`; on Windows, `winget install MiBee.NVR` once the package is live.
+- **macOS / Linux**: `brew tap Mi-Bee-Studio/tap && brew install mibee-nvr` (add `--cask` for the macOS desktop app).
+- **Bare-metal Linux**: deb / rpm or `install.sh`; auto-update keeps signature verification and the health-gated rollback.
+
+Full assets and changes: [v0.17.0 Release](https://github.com/Mi-Bee-Studio/MiBeeNvr/releases/tag/v0.17.0).
 
 ---
 

@@ -1,6 +1,6 @@
 # Feature Overview
 
-> Applies to MiBeeNvr v0.16.0
+> Applies to MiBeeNvr v0.17.0
 
 Everything MiBee NVR can do, on one page. Each section links to its dedicated guide — treat this as the map, and dive into the spots that interest you.
 

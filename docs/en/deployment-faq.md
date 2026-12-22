@@ -1,6 +1,6 @@
 # Deployment FAQ — NAS Packaging, Port Conflicts, Auto-Upgrade
 
-> Applies to MiBeeNvr v0.16.0+. Covers upgrade mechanics and port-conflict protection across NAS platforms.
+> Applies to MiBeeNvr v0.17.0+. Covers upgrade mechanics and port-conflict protection across NAS platforms.
 > Chinese version: `docs/zh/deployment-faq.md`.
 
 ## Contents

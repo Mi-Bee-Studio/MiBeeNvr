@@ -66,7 +66,7 @@ UID 1000，不以 root 运行。`config/resource` 为 `{}`（无 docker-project�
 先安装 [`fnpack`](https://github.com/ckcoding/fnnas-docs/blob/main/docs/cli/fnpack.md)，然后：
 
 ```bash
-./deploy/fnos/build.sh 0.16.0              # 离线包：需要本地已构建双架构镜像
+./deploy/fnos/build.sh 0.17.0              # 离线包：需要本地已构建双架构镜像
 ./deploy/fnos/build.sh --online 0.13.0    # 在线包：不含镜像，无需 docker
 ```
 
