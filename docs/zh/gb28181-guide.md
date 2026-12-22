@@ -117,7 +117,6 @@ cameras:
 1. NVR 日志依次出现 `device registered` → `catalog received` → `session created` → `first RTP received — session confirmed`；
 2. 摄像头列表出现新相机并进入录制状态，滚动录像段落开始落盘；
 
-![摄像头管理页的入册卡片](images/gb28181-hikvision-cameras.webp)
 
 3. 打开该相机的直播页即可看到画面。
 
