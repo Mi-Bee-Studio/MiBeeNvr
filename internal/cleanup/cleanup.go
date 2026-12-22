@@ -68,7 +68,6 @@ type CleanupManager struct {
 	// provider pattern used by the merge coordinators. (staleRecordCleanup
 	// does not use it: the ghost-row sweep queries pending rows directly.)
 	activeCameraProvider       func() []config.CameraConfig
-	ffprobePath                string // optional ffprobe fallback for probeDuration; empty = pure-Go mediaprobe only
 	eventBus                   *event.EventBus
 	consecutivePassiveFailures int  // tracks consecutive PASSIVE checkpoint failures for escalation to TRUNCATE
 	motionAwareDisk            bool // disk-threshold path deletes boring-first (issue #435); default true

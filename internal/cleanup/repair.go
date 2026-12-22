@@ -5,7 +5,7 @@ package cleanup
 //     file no longer exists (and never did — ghost rows) → deleted, once
 //     older than ghostPendingGrace.
 //   - repairZeroDurationRecordings: recordings with duration=0 are re-probed
-//     (pure-Go mediaprobe, ffprobe fallback) and updated with the real duration.
+//     with pure-Go mediaprobe and updated with the real duration.
 //
 // Both run once per RunOnce cycle.
 //
@@ -17,10 +17,7 @@ package cleanup
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mediaprobe"
@@ -79,8 +76,7 @@ func (cm *CleanupManager) recordingFileMissing(rec *model.Recording) bool {
 
 // repairZeroDurationRecordings fixes recordings with duration=0 by probing actual
 // media files. Uses the pure-Go mediaprobe by default (no external binary);
-// falls back to ffprobe when configured (cm.ffprobePath non-empty and available)
-// for non-MP4 inputs or when mediaprobe fails.
+// only (no external binary; returns 0 for non-MP4 or unreadable inputs).
 func (cm *CleanupManager) repairZeroDurationRecordings(ctx context.Context) {
 	recordings, err := cm.db.RepairZeroDurationRecordings(ctx)
 	if err != nil {
@@ -96,7 +92,7 @@ func (cm *CleanupManager) repairZeroDurationRecordings(ctx context.Context) {
 		if _, err := os.Stat(rec.FilePath); err != nil {
 			continue
 		}
-		duration := cm.probeDuration(ctx, rec.FilePath)
+		duration := cm.probeDuration(rec.FilePath)
 		// < 1ms in seconds — skip sub-ms values that truncate to zero
 		// when converted to time.Duration (anti-pattern: avoid duration <= 0)
 		if duration < 0.001 {
@@ -118,40 +114,13 @@ func (cm *CleanupManager) repairZeroDurationRecordings(ctx context.Context) {
 	}
 }
 
-// probeDuration returns the duration (in seconds) of a media file.
-//
-// It tries the pure-Go mediaprobe first (reads MP4 box metadata only — no
-// external process, ~10-100x faster than ffprobe). If that fails or the file
-// is not MP4, it falls back to ffprobe when cm.ffprobePath is configured and
-// available. Returns 0 on any error (best-effort, never fatal).
-func (cm *CleanupManager) probeDuration(ctx context.Context, filePath string) float64 {
-	// Fast path: pure-Go probe — works without any external binary.
+// probeDuration returns the duration (in seconds) of a media file using the
+// pure-Go mediaprobe (reads MP4 box metadata only — no external process).
+// Returns 0 on any error (non-MP4, corrupt metadata, missing file) — best
+// effort, never fatal.
+func (cm *CleanupManager) probeDuration(filePath string) float64 {
 	if d, err := mediaprobe.ProbeDuration(filePath); err == nil && d > 0 {
 		return d
 	}
-
-	// Fallback: ffprobe subprocess (only when explicitly configured).
-	if cm.ffprobePath == "" {
-		return 0
-	}
-	cmd := exec.CommandContext(
-		ctx, cm.ffprobePath,
-		"-v", "quiet",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		filePath,
-	)
-	out, err := cmd.Output()
-	if err != nil {
-		logger.Warn("zero-duration repair: ffprobe failed", "path", filePath, "error", err)
-		return 0
-	}
-	// Parse float from output (e.g. "32.400000\n")
-	trimmed := strings.TrimSpace(string(out))
-	d, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil {
-		logger.Warn("zero-duration repair: failed to parse ffprobe output", "path", filePath, "output", trimmed, "error", err)
-		return 0
-	}
-	return d
+	return 0
 }
