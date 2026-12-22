@@ -140,8 +140,14 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
 - 2-stream 1080p30 real-time smoke (45 s, 2 × 1,351 frames): zero input errors,
   drops, duplicates or corrupt frames; post-warmup RSS 179.6–184.7 MB
   (variation 2.81%, gate <10%); goroutines 10→9.
-- Full 2 h two-stream 1080p30 and 24 h soaks are tracked follow-ups; run them
-  with the harness below on an idle host before any default switch.
+- 2 h two-stream 1080p30 soak (30 s samples, 60 s warmup): **PASS** — 239
+  samples; each stream processed 216,001 input AUs → 216,001 decoded →
+  216,001 encoded with zero write/engine errors, drops, duplicates, corrupt
+  frames or pre-sync drops (3,599,292,958 output bytes each, average
+  3999 kbps). Post-warmup RSS 181.9–187.5 MB (mean 185.2 MB, variation 3.02%,
+  gate <10%); goroutines 11→9 (growth −18.2%, gate <5%); failures: none.
+- 24 h two-stream 1080p30 soak is still in progress (started
+  2026-12-22T16:32Z); its result will be appended when complete.
 - Harness commands:
   `NATIVE_BENCH_HEVC=clip.h265 go test ./internal/livetranscode -run
   TestNativeBenchmarkReport -v` (set `NATIVE_BENCH_PACE=1` for the latency
@@ -176,8 +182,8 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
 
 ## Limitations / follow-ups
 
-- Full 2 h / 24 h soak runs remain follow-ups; the 45 s two-stream smoke
-  passed. Default switch is intentionally not done.
+- 2 h two-stream soak passed; the 24 h soak is still in progress. Default
+  switch is intentionally not done.
 - CPU parity gate not met on software-only x86 with the current HEVC decoder;
   keep native opt-in and track as follow-up.
 - H.264/HEVC patent licensing is independent of the source license; evaluate
