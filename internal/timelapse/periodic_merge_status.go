@@ -182,8 +182,6 @@ func filterMergedSegments(recordings []model.Recording) []model.Recording {
 // hasUnmergedRawSegments returns true if any segment is a directory of raw
 // frames (JPEG/H.264/H.265) rather than a rolling-merged .mp4 file. This
 // happens when merge_enabled=false skips rolling merge — the segments are
-// frame directories that must go through Go keyframe merge (Tier 4) directly.
-
 // hasUnmergedRawSegments returns true if any segment is a directory of raw
 // frames (JPEG/H.264/H.265) rather than a rolling-merged .mp4 file. This
 // happens when merge_enabled=false skips rolling merge — the segments are
@@ -196,6 +194,3 @@ func hasUnmergedRawSegments(segments []model.Recording) bool {
 	}
 	return false
 }
-
-// checkSegmentCompatibility checks if all segments have compatible resolution and codec.
-// Uses the pure-Go mediaprobe by default, falling back to ffprobe when needed.

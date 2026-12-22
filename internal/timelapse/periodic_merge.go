@@ -791,11 +791,3 @@ func (m *PeriodicMergeManager) handleSingleSegment(ctx context.Context, seg mode
 	)
 	return nil
 }
-
-// goConcatMerge merges MP4 segments losslessly using the pure-Go merge package
-// (equivalent to `ffmpeg -f concat -c copy`). Requires all segments to share
-// the same codec and SPS/PPS (H.264) or VPS/SPS/PPS (H.265) — enforced by
-// merge.MergeMP4Segments. No external process, no pixel decoding.
-//
-// Returns an error (caller falls back to FFmpeg concat or Go keyframe merge)
-// if segments are not MP4, fail to parse, or have mismatched params.
