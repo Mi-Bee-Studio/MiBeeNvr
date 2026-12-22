@@ -111,8 +111,10 @@ func SecurityHeaders(frameAncestors string, indexHTML []byte) func(http.Handler)
 			// live playback on plain HTTP without WebCodecs/HTTPS) and ONNX Runtime Web
 			// (browser-side AI inference). connect-src ws:/wss:: WebSocket live streaming.
 			// worker-src blob:: WasmPlayer's decoder worker.
+			// img-src GitHub hosts: release notes embedded in GitHub release HTML render
+			// their logo/art on the About page (UpdatePanel) — GitHub-owned origins only.
 			// frame-ancestors: controls cross-origin embedding (e.g. fnOS desktop iframe).
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' "+hashes+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src blob: data: 'self'; media-src blob: 'self'; connect-src 'self' ws: wss:; worker-src 'self' blob:; frame-ancestors "+ancestors)
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' "+hashes+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src blob: data: 'self' https://*.githubusercontent.com https://github.com; media-src blob: 'self'; connect-src 'self' ws: wss:; worker-src 'self' blob:; frame-ancestors "+ancestors)
 			next.ServeHTTP(w, r)
 		})
 	}

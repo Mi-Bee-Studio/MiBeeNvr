@@ -15,7 +15,7 @@ export interface UpdateStatus {
   published_at?: string;
   /** GitHub release page URL. */
   html_url?: string;
-  /** Release notes body (GitHub markdown). Render with sanitization. */
+  /** Release notes body (GitHub markdown, may embed display HTML). Render with renderReleaseNotes(). */
   changelog?: string;
   /** Where the app runs: "docker" | "binary" | "" — drives upgrade-instruction text. */
   deployment: string;
