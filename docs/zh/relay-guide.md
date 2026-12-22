@@ -325,6 +325,26 @@ relay:
 | `"off"` | 用永久错误拒绝 H.265 源 | 仅用于仅 H.264 工作流 |
 | `"passthrough"` | H.265 源不转码，以 enhanced-RTMP（hvc1）原样直推 | **NVR → NVR 转推**（另一台本 NVR 的推流接入、SRS、FFmpeg 6.1+ 均支持）；发送端 CPU 零转码开销，ARM 单板多路并发首选。第三方直播平台（斗鱼、B 站等）大多不收 hvc1，推平台请继续用 `auto` |
 
+### 原生直播转码引擎（transcode_engine）
+
+`transcode_engine` 按推流目标选择 H.265→H.264 直播视频转码后端；音频路径不变（纯 Go 透传或静音 AAC 兜底）。
+
+| 取值 | 行为 |
+|---|---|
+| `"ffmpeg"`（默认；留空等同 `"ffmpeg"`） | 现有 FFmpeg 子进程（`libx264` 或探测到的硬件编码）。行为零变化；全平台可用。 |
+| `"auto"` | 仅 amd64。能力检查通过时使用进程内原生 Go 引擎；否则使用 FFmpeg 并在状态中给出 `transcode_fallback_reason`。原生引擎初始化/运行期失败（输入队列溢出、异常或不支持的码流、分辨率/色彩范围变化、无输出）也会自动回落到 FFmpeg。 |
+| `"native"` | 严格使用进程内原生 Go 引擎；能力不满足或运行期失败直接以永久错误终止该目标（不回落 FFmpeg）。仅用于测试/诊断。 |
+
+原生引擎细节：
+
+- **管线：** HEVC Annex-B 访问单元 → `gen2brain/h265` 流式解码（通过 `Picture.Tag` 在重排中保留显示时间戳）→ 8bit 4:2:0 归一化（conformance window、stride、10bit / 4:2:2 / 4:4:4 / 单色）→ 双线性缩放到预设分辨率（拉伸，不加黑边）→ 帧率选帧/复制 → `h264enc` 编码 → Annex-B 拆分并提取 SPS/PPS。
+- **能力检查：** 支持 `main`/`baseline`；`profile: "high"` 在 `auto` 下回落 FFmpeg（`native` 下失败）；奇数/非法分辨率、非 amd64 或非法码率/帧率/GOP 判为不支持；`bframes > 0` 以显式降级 `bframes=0 (requested N)` 运行；低于 1280×720 时关闭 CABAC（Baseline/CAVLC，记录 `cabac=off below 1280x720 (baseline)`）。
+- **码控：** 目标码率映射为 `DesiredFrameBytes`、约 `2 × 目标码率` 的 VBV 容量与 QP 上下界。默认使用帧级码控：实测 `h264enc` v0.3.0 的精细码控会把 1080p 4000 kbps 目标超到约 4 倍，而帧级码控落在目标约 1% 以内。
+- **背压：** StreamHub 回调只做非阻塞入队；输入队列溢出即致命错误（绝不静默丢弃 HEVC 访问单元），`auto` 模式触发回落。解码器标记 `Corrupt` 的图片会被跳过。
+- **时间戳：** 输出 PTS 以 90kHz 目标帧率时钟单调递增，由源访问单元 PTS 经解码重排缓冲映射得到；复制帧复用上一张输出图像。
+- **可观测：** push-status 新增 `transcode_engine`、`transcode_fallback_reason`、`transcode_degraded`；日志包含引擎/编码器/降级原因与原生引擎停止统计（输入/解码/编码/复制/丢帧/损坏计数、输出字节数、平均 kbps、队列深度）；Prometheus 暴露 `nvr_relay_transcode_engine_total{engine,result}` 与 `nvr_relay_transcode_fallbacks_total{reason}`。
+- **范围：** Phase 1 仅在 x86_64（Linux/Windows）可选启用；ARM 单板（M5/R4S）与 `profile: "high"` 继续使用 FFmpeg。在基准与浸泡门槛满足前默认仍为 `ffmpeg`。实测数据与设计说明见 [原生直播转码架构](../architecture/live-transcode-native.md)。
+
 ## 手动平台测试
 
 ### 分步测试：哔哩哔哩

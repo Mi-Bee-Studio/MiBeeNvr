@@ -288,6 +288,13 @@ func validateConfigDetails(cfg *Config) error {
 			default:
 				return fmt.Errorf("camera[%d].push_targets[%d].transcode_policy must be one of \"auto\", \"force_sw\", \"off\", \"passthrough\" (got %q)", i, j, pt.TranscodePolicy)
 			}
+			// Validate transcode engine (live relay video transcoder backend).
+			switch pt.TranscodeEngine {
+			case "", "ffmpeg", "auto", "native":
+				// valid; empty defaults to ffmpeg for backward compatibility
+			default:
+				return fmt.Errorf("camera[%d].push_targets[%d].transcode_engine must be one of \"ffmpeg\", \"auto\", \"native\" (got %q)", i, j, pt.TranscodeEngine)
+			}
 			// Validate video preset overrides.
 			if pt.VideoPresetOverride != nil {
 				v := pt.VideoPresetOverride

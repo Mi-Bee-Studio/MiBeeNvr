@@ -306,3 +306,24 @@ func (m *Metrics) SetP2PNATClass(class string) {
 		}
 	}
 }
+
+// RecordRelayTranscodeEngine counts one relay live-transcode engine session by
+// engine (native|ffmpeg) and result (started|fallback). Nil-safe.
+func (m *Metrics) RecordRelayTranscodeEngine(engine, result string) {
+	if m == nil || m.RelayTranscodeEngineTotal == nil {
+		return
+	}
+	m.RelayTranscodeEngineTotal.WithLabelValues(engine, result).Inc()
+}
+
+// RecordRelayTranscodeFallback counts one automatic fallback from the native
+// live-transcode engine to FFmpeg, by bounded reason category. Nil-safe.
+func (m *Metrics) RecordRelayTranscodeFallback(reason string) {
+	if m == nil || m.RelayTranscodeFallbacksTotal == nil {
+		return
+	}
+	if reason == "" {
+		reason = "unknown"
+	}
+	m.RelayTranscodeFallbacksTotal.WithLabelValues(reason).Inc()
+}

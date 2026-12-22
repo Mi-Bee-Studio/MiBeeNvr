@@ -33,6 +33,8 @@ func TestNewMetrics_RegistersRecentCollectors(t *testing.T) {
 	m.PixgateDecodePathTotal.WithLabelValues("purego").Inc()
 	m.PixgateProbeBudgetExceeded.Inc()
 	m.PixgateFallbackCameras.WithLabelValues("cam").Inc()
+	m.RelayTranscodeEngineTotal.WithLabelValues("native", "started").Inc()
+	m.RelayTranscodeFallbacksTotal.WithLabelValues("profile_high").Inc()
 
 	fams, err := m.Registry.Gather()
 	require.NoError(t, err)
@@ -57,6 +59,8 @@ func TestNewMetrics_RegistersRecentCollectors(t *testing.T) {
 		"nvr_pixgate_decode_path_total",
 		"nvr_pixgate_probe_budget_exceeded_total",
 		"nvr_pixgate_fallback_cameras_total",
+		"nvr_relay_transcode_engine_total",
+		"nvr_relay_transcode_fallbacks_total",
 	} {
 		require.True(t, registered[name],
 			"%s carries data but is absent from the served registry — registration missing", name)

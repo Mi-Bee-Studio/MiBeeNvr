@@ -53,6 +53,8 @@ type TranscoderConfig struct {
 	FFmpegPath  string
 	Preset      ResolvedPreset
 	HardwareCap *transcoding.HardwareCapabilities
+	// Native tunes the in-process native engine (ignored by FFmpeg).
+	Native NativeOptions
 }
 
 // LiveTranscoder wraps FFmpeg as a subprocess for live H.265→H.264

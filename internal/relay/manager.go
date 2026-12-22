@@ -8,6 +8,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
@@ -55,6 +56,7 @@ type Manager struct {
 	hardwareCap       *transcoding.HardwareCapabilities
 	ffmpegPath        string
 	streamURLProvider StreamURLProvider // optional, resolves camera stream URL for FFmpeg relay
+	metrics           *metrics.Metrics
 }
 
 type runningTarget struct {
@@ -117,6 +119,13 @@ func (m *Manager) SetFFmpegPath(path string) {
 func (m *Manager) SetStreamURLProvider(p StreamURLProvider) {
 	m.mu.Lock()
 	m.streamURLProvider = p
+	m.mu.Unlock()
+}
+
+// SetMetrics wires optional relay transcode metrics (nil-safe).
+func (m *Manager) SetMetrics(metrics *metrics.Metrics) {
+	m.mu.Lock()
+	m.metrics = metrics
 	m.mu.Unlock()
 }
 
@@ -183,7 +192,7 @@ func (m *Manager) SetCameraTargets(cameraID string, cfgs []config.PushTargetConf
 		}
 		local[i] = PushTargetConfig{
 			ID: c.ID, Name: c.Name, Protocol: c.Protocol, URL: c.URL, Enabled: c.Enabled,
-			Platform: c.Platform, TranscodePolicy: c.TranscodePolicy,
+			Platform: c.Platform, TranscodePolicy: c.TranscodePolicy, TranscodeEngine: c.TranscodeEngine,
 			VideoPresetOverride: vpo, SourceURL: c.SourceURL, UseFFmpeg: c.UseFFmpeg,
 		}
 	}
@@ -262,6 +271,7 @@ func (m *Manager) SetCameraTargets(cameraID string, cfgs []config.PushTargetConf
 		if m.streamURLProvider != nil {
 			t.SetStreamURLProvider(func(cameraID string) string { return m.streamURLProvider(cameraID) })
 		}
+		t.metrics = m.metrics
 		ctx, cancel := context.WithCancel(m.ctx)
 		t.done = make(chan struct{})
 		rt := &runningTarget{target: t, cancel: cancel}
@@ -352,6 +362,7 @@ func targetConfigEqual(a, b PushTargetConfig) bool {
 	if a.ID != b.ID || a.Name != b.Name || a.Protocol != b.Protocol ||
 		a.URL != b.URL || a.Enabled != b.Enabled ||
 		a.Platform != b.Platform || a.TranscodePolicy != b.TranscodePolicy ||
+		a.TranscodeEngine != b.TranscodeEngine ||
 		a.UseFFmpeg != b.UseFFmpeg || a.SourceURL != b.SourceURL {
 		return false
 	}

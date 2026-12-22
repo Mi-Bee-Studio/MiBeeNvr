@@ -164,6 +164,8 @@ export interface PushTargetConfig {
   enabled: boolean;
   platform?: string;
   transcode_policy?: 'auto' | 'force_sw' | 'off' | 'passthrough';
+  /** Live video transcode engine: ffmpeg (default) | auto | native. */
+  transcode_engine?: 'ffmpeg' | 'auto' | 'native';
   video_preset_override?: VideoPresetOverrides;
   use_ffmpeg?: boolean;
 }
@@ -193,6 +195,9 @@ export interface PushTargetStatus {
   // T17 enhanced fields (may be missing from older backend)
   transcode_status?: string;
   transcode_resolution?: string;
+  transcode_engine?: string;
+  transcode_fallback_reason?: string;
+  transcode_degraded?: string[];
   audio_codec?: string;
   temperature_c?: number;
   restart_count?: number;

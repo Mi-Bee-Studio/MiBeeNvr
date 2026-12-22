@@ -325,6 +325,26 @@ relay:
 | `"off"` | Reject H.265 sources with permanent error | Only for H.264-only workflows |
 | `"passthrough"` | Forward H.265 natively via enhanced-RTMP (hvc1), no transcoding | **NVR → NVR relay** (another MiBee NVR's ingest, SRS, and FFmpeg 6.1+ all accept hvc1); zero transcode cost on the sender — the first choice for multiple concurrent streams on ARM SBCs. Most third-party live platforms reject hvc1; for those keep using `auto`. |
 
+### Native Live Transcode Engine (`transcode_engine`)
+
+`transcode_engine` selects the live H.265→H.264 video transcoder per target; audio handling is unchanged (pure-Go passthrough or silent AAC fallback).
+
+| Value | Behavior |
+|---|---|
+| `"ffmpeg"` (default; empty = `"ffmpeg"`) | Existing FFmpeg subprocess (`libx264` or detected hardware). Zero behavior change; supports all platforms. |
+| `"auto"` | amd64 only. If the capability check passes, use the in-process native Go engine; otherwise use FFmpeg and report `transcode_fallback_reason`. Native init/runtime failures (input queue overflow, malformed/unsupported stream, resolution/colour-range change, missing output) also fall back to FFmpeg automatically. |
+| `"native"` | Strict in-process native Go engine; unsupported capability or runtime failure terminates the target with a permanent error (never falls back to FFmpeg). For tests/diagnostics. |
+
+Native engine details:
+
+- **Pipeline:** HEVC Annex-B access unit → `gen2brain/h265` streaming decode (presentation PTS carried through reordering via `Picture.Tag`) → 8-bit 4:2:0 normalization (conformance window, stride, 10-bit / 4:2:2 / 4:4:4 / monochrome) → bilinear scaling to the preset resolution (stretch, no letterbox) → frame cadence select/duplicate → `h264enc` encode → Annex-B split with SPS/PPS.
+- **Capability checks:** profile `main`/`baseline` supported; `profile: "high"` falls back to FFmpeg in `auto` (fails in `native`); odd/invalid resolutions, non-amd64 or invalid bitrate/framerate/GOP fail capability; `bframes > 0` runs with the explicit `bframes=0 (requested N)` degradation; below 1280×720 CABAC is disabled (Baseline/CAVLC, reported as `cabac=off below 1280x720 (baseline)`).
+- **Rate control:** target bitrate maps to `DesiredFrameBytes`, a VBV capacity of roughly `2 × bitrate` and QP bounds. Frame-level rate control is used by default: `h264enc` v0.3.0 fine rate control overshot a 4000 kbps 1080p target by ~4× in testing, while the frame-level loop lands within ~1%.
+- **Backpressure:** the StreamHub callback only enqueues non-blocking. An input queue overflow is fatal (an HEVC AU is never silently dropped) and triggers `auto` fallback. Decoder-marked `Corrupt` pictures are skipped.
+- **Timestamps:** output PTS is a monotonic 90 kHz target-cadence clock mapped from each source AU PTS through the decoder reorder buffer; duplicate frames reuse the previous output picture.
+- **Observability:** push-status adds `transcode_engine`, `transcode_fallback_reason` and `transcode_degraded`; logs carry the engine/encoder/degraded reasons plus native stop stats (input/decoded/encoded/duplicated/dropped/corrupt counts, output bytes, average kbps, queue depths); Prometheus exposes `nvr_relay_transcode_engine_total{engine,result}` and `nvr_relay_transcode_fallbacks_total{reason}`.
+- **Scope:** Phase 1 is opt-in on x86_64 (Linux/Windows). ARM SBCs (M5/R4S) and `profile: "high"` stay on FFmpeg. The default remains `ffmpeg` until the project benchmark and soak gates are met. See [Native live transcode architecture](../architecture/live-transcode-native.md) for measurements and design notes.
+
 ## Manual Platform Testing
 
 ### Step-by-Step Bilibili Testing
