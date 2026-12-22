@@ -34,8 +34,10 @@
   "dependencies": {
     "@yume-chan/libde265": "^1.0.0",
     "chart.js": "^4.5.1",
+    "dompurify": "^3.5.2",
     "hls.js": "^1.7.3",
     "lucide-svelte": "^1.0.1",
+    "marked": "^18.4.2",
     "mpegts.js": "^1.8.2",
     "onnxruntime-web": "^1.30.0",
     "uqr": "^0.1.3"

@@ -11,6 +11,7 @@
     downloadDiagnosticsBundle,
   } from '$lib/api';
   import type { UpdateStatus, UpdateApplyStatus, UpdateHistoryEntry } from '$lib/api';
+  import { renderReleaseNotes } from '$lib/release-notes';
   import { t } from '$lib/i18n';
   import { withBase } from '$lib/base-path';
   import { showToast } from '$lib/toast.svelte';
@@ -182,65 +183,6 @@
       history = await getUpdateHistory();
     } catch {
       history = [];
-    }
-  }
-
-  // Minimal, SAFE markdown → HTML. HTML is escaped FIRST, then a tiny subset of
-  // markdown is applied to the escaped text. No raw remote HTML ever reaches the
-  // DOM. Supports: ATX headings (## ), bullets (- / *), bold (**..**), links
-  // ([text](url)) with href sanitization (http/https only). Everything else is
-  // shown as escaped text inside <p> blocks.
-  function renderMarkdown(md: string): string {
-    if (!md) return '';
-    const esc = (s: string) =>
-      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const lines = md.replace(/\r\n/g, '\n').split('\n');
-    const out: string[] = [];
-    let inList = false;
-    const closeList = () => {
-      if (inList) {
-        out.push('</ul>');
-        inList = false;
-      }
-    };
-    for (const raw of lines) {
-      const line = raw.trimEnd();
-      if (line.trim() === '') {
-        closeList();
-        continue;
-      }
-      const h = /^(#{1,6})\s+(.*)$/.exec(line);
-      if (h) {
-        closeList();
-        const level = h[1].length;
-        out.push(`<h${level}>${inlineFmt(h[2])}</h${level}>`);
-        continue;
-      }
-      const b = /^[-*]\s+(.*)$/.exec(line);
-      if (b) {
-        if (!inList) {
-          out.push('<ul>');
-          inList = true;
-        }
-        out.push(`<li>${inlineFmt(b[1])}</li>`);
-        continue;
-      }
-      closeList();
-      out.push(`<p>${inlineFmt(line)}</p>`);
-    }
-    closeList();
-    return out.join('\n');
-
-    function inlineFmt(s: string): string {
-      let r = esc(s);
-      // **bold**
-      r = r.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      // [text](url) — http/https only
-      r = r.replace(
-        /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
-      );
-      return r;
     }
   }
 
@@ -436,8 +378,8 @@
       <div>
         <h4 class="text-sm font-medium th-text-secondary mb-2">{t('about.changelog')}</h4>
         <div class="p-4 rounded-lg th-bg-secondary border th-border-primary prose-sm max-w-none overflow-auto update-changelog">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -- content is HTML-escaped inside renderMarkdown before any markup is applied -->
-          {@html renderMarkdown(status.changelog)}
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderReleaseNotes sanitizes marked output with DOMPurify (display-only whitelist) -->
+          {@html renderReleaseNotes(status.changelog)}
         </div>
       </div>
     {/if}
@@ -530,5 +472,65 @@
   .update-changelog :global(a) {
     color: #2563eb;
     text-decoration: underline;
+  }
+  .update-changelog :global(ol) {
+    list-style: decimal;
+    padding-left: 1.4em;
+    margin: 0.4em 0;
+  }
+  .update-changelog :global(blockquote) {
+    border-left: 3px solid var(--border-primary, #d1d5db);
+    margin: 0.5em 0;
+    padding: 0.1em 0 0.1em 0.9em;
+    color: var(--txt-secondary, #4b5563);
+  }
+  .update-changelog :global(hr) {
+    border: 0;
+    border-top: 1px solid var(--border-primary, #d1d5db);
+    margin: 0.9em 0;
+  }
+  .update-changelog :global(code) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.14);
+  }
+  .update-changelog :global(pre) {
+    overflow-x: auto;
+    padding: 0.75em;
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.14);
+    margin: 0.5em 0;
+  }
+  .update-changelog :global(pre code) {
+    padding: 0;
+    background: transparent;
+  }
+  .update-changelog :global(img) {
+    max-width: 100%;
+    height: auto;
+  }
+  .update-changelog :global(p[align='center']),
+  .update-changelog :global(div[align='center']) {
+    text-align: center;
+  }
+  .update-changelog :global(table) {
+    border-collapse: collapse;
+    margin: 0.5em 0;
+    width: auto;
+  }
+  .update-changelog :global(th),
+  .update-changelog :global(td) {
+    border: 1px solid var(--border-primary, #d1d5db);
+    padding: 0.3em 0.6em;
+    text-align: left;
+  }
+  .update-changelog :global(details) {
+    margin: 0.4em 0;
+  }
+  .update-changelog :global(summary) {
+    cursor: pointer;
+    font-weight: 500;
   }
 </style>
