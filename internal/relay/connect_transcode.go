@@ -192,13 +192,37 @@ func (t *PushTarget) buildTranscodeEngine(plan transcodePlan, resolved ResolvedP
 		Preset:      relayPresetToLT(resolved),
 		HardwareCap: t.hardwareCap,
 	}
+	if plan.engine == livetranscode.EngineKindNative && t.codecInfoProvider != nil {
+		cfg.ParamSetSource = func() (vps, sps, pps []byte) {
+			ci := t.codecInfoProvider()
+			if ci.IsH264 {
+				return nil, nil, nil
+			}
+			return ci.VPS, ci.SPS, ci.PPS
+		}
+	}
+	var eng livetranscode.Engine
+	var err error
 	if t.engineFactory != nil {
-		return t.engineFactory(plan.engine, cfg)
+		eng, err = t.engineFactory(plan.engine, cfg)
+	} else if plan.engine == livetranscode.EngineKindNative {
+		eng, err = livetranscode.NewNativeTranscoder(cfg)
+	} else {
+		eng = livetranscode.NewFFmpegEngine(cfg)
 	}
-	if plan.engine == livetranscode.EngineKindNative {
-		return livetranscode.NewNativeTranscoder(cfg)
+	if err != nil {
+		return nil, err
 	}
-	return livetranscode.NewFFmpegEngine(cfg), nil
+	// RTSP H.265 cameras often carry VPS/SPS/PPS only in the SDP; seed the
+	// native decoder with the source codec snapshot so in-band parameter sets
+	// are not required before the first IDR.
+	if seeder, ok := eng.(livetranscode.ParamSetSeeder); ok && t.codecInfoProvider != nil {
+		ci := t.codecInfoProvider()
+		if !ci.IsH264 && len(ci.SPS) > 0 && len(ci.PPS) > 0 {
+			seeder.SeedParameterSets(ci.VPS, ci.SPS, ci.PPS)
+		}
+	}
+	return eng, nil
 }
 
 // waitForEngineParams polls the engine's parameter sets until SPS/PPS arrive,

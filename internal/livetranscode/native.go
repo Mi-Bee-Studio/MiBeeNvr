@@ -43,6 +43,7 @@ type NativeStats struct {
 	DuplicatedFrames int64
 	DroppedFrames    int64
 	CorruptSkipped   int64
+	PreSyncDropped   int64
 	OutputBytes      int64
 	InputQueueDepth  int64
 	OutputQueueDepth int64
@@ -98,7 +99,13 @@ type NativeTranscoder struct {
 	scaler      *yuv420Scaler
 	enc         *h264enc.Encoder
 
+	seedMu                    sync.Mutex
+	seedVPS, seedSPS, seedPPS []byte
+	seedFed                   bool
+
 	srcW, srcH          int
+	synced              bool
+	sawParamSets        bool
 	firstFullRange      bool
 	haveBase            bool
 	firstPTS            int64
@@ -116,6 +123,7 @@ type nativeStatsAtomic struct {
 	duplicatedFrames atomic.Int64
 	droppedFrames    atomic.Int64
 	corruptSkipped   atomic.Int64
+	preSyncDropped   atomic.Int64
 	outputBytes      atomic.Int64
 }
 
@@ -127,6 +135,7 @@ func (s *nativeStatsAtomic) snapshot(t *NativeTranscoder) NativeStats {
 		DuplicatedFrames: s.duplicatedFrames.Load(),
 		DroppedFrames:    s.droppedFrames.Load(),
 		CorruptSkipped:   s.corruptSkipped.Load(),
+		PreSyncDropped:   s.preSyncDropped.Load(),
 		OutputBytes:      s.outputBytes.Load(),
 		InputQueueDepth:  int64(len(t.inputQ)),
 		OutputQueueDepth: int64(len(t.outQ)),
@@ -330,6 +339,46 @@ func (t *NativeTranscoder) Flush(ctx context.Context) error {
 	}
 }
 
+// SeedParameterSets stores out-of-band VPS/SPS/PPS NALUs (from the source
+// SDP) to bootstrap the HEVC decoder before the first in-band IDR. Safe to
+// call before Start (relay does) or while running before frames arrive.
+func (t *NativeTranscoder) SeedParameterSets(vps, sps, pps []byte) {
+	t.seedMu.Lock()
+	t.seedVPS = append([]byte(nil), vps...)
+	t.seedSPS = append([]byte(nil), sps...)
+	t.seedPPS = append([]byte(nil), pps...)
+	t.seedMu.Unlock()
+}
+
+func (t *NativeTranscoder) feedSeedParameterSets() error {
+	if t.seedFed {
+		return nil
+	}
+	t.seedMu.Lock()
+	haveSeed := len(t.seedSPS) > 0 && len(t.seedPPS) > 0
+	t.seedMu.Unlock()
+	if !haveSeed && t.cfg.ParamSetSource != nil {
+		if v, s, p := t.cfg.ParamSetSource(); len(s) > 0 && len(p) > 0 {
+			t.SeedParameterSets(v, s, p)
+		}
+	}
+	t.seedMu.Lock()
+	vps, sps, pps := t.seedVPS, t.seedSPS, t.seedPPS
+	t.seedMu.Unlock()
+	if len(sps) == 0 || len(pps) == 0 {
+		return nil
+	}
+	var nals [][]byte
+	for _, n := range [][]byte{vps, sps, pps} {
+		if len(n) >= 2 {
+			nals = append(nals, n)
+		}
+	}
+	t.sawParamSets = true
+	t.seedFed = true
+	return t.feedNALs(0, nals)
+}
+
 func (t *NativeTranscoder) Output() <-chan TimedAccessUnit { return t.outQ }
 
 func (t *NativeTranscoder) ParamSets() ParamSets {
@@ -382,8 +431,12 @@ func (t *NativeTranscoder) fail(err error) {
 
 func (t *NativeTranscoder) worker() {
 	defer t.wg.Done()
+	seedErr := t.feedSeedParameterSets()
 	defer func() {
-		t.dec.Reset()
+		// NOTE: do not call dec.Reset() here. gen2brain/h265 frame-threaded
+		// decoding may still have filter goroutines in flight when the worker
+		// exits on cancellation, and Reset races inside the decoder. Let GC
+		// reclaim the decoder; all pictures we handled were released.
 		close(t.outQ)
 		close(t.done)
 		st := t.Stats()
@@ -398,6 +451,7 @@ func (t *NativeTranscoder) worker() {
 			"duplicated_frames", st.DuplicatedFrames,
 			"dropped_frames", st.DroppedFrames,
 			"corrupt_skipped", st.CorruptSkipped,
+			"pre_sync_dropped", st.PreSyncDropped,
 			"output_bytes", st.OutputBytes,
 			"avg_kbps", int(avgKbps),
 			"input_queue_depth", st.InputQueueDepth,
@@ -405,6 +459,10 @@ func (t *NativeTranscoder) worker() {
 			"error", t.Err())
 	}()
 
+	if seedErr != nil {
+		t.fail(seedErr)
+		return
+	}
 	for {
 		select {
 		case <-t.ctx.Done():
@@ -450,15 +508,82 @@ func (t *NativeTranscoder) flushDecoder() error {
 }
 
 func (t *NativeTranscoder) processInput(in nativeInput) error {
+	hasVCL, hasIRAP, hasParamSet := false, false, false
+	for _, nal := range in.nals {
+		if len(nal) < 2 || nal[0]&0x80 != 0 || nal[1]&0x07 == 0 {
+			return fmt.Errorf("%w: invalid NAL header", ErrMalformedNAL)
+		}
+		typ := int((nal[0] >> 1) & 0x3f)
+		switch {
+		case typ <= 31:
+			hasVCL = true
+			if typ >= 16 && typ <= 23 {
+				hasIRAP = true
+			}
+		case typ == 32 || typ == 33 || typ == 34:
+			hasParamSet = true
+		}
+	}
+	if hasParamSet {
+		t.sawParamSets = true
+	}
+
+	// Joining a live stream mid-GOP delivers P slices before an IDR and often
+	// before VPS/SPS/PPS. Feeding those to the decoder produces a spurious
+	// "invalid bitstream" fatal error. Keep parameter sets, drop non-IRAP VCL
+	// access units until the first decodable IRAP arrives.
+	if !t.synced && !t.seedFed {
+		if err := t.feedSeedParameterSets(); err != nil {
+			return err
+		}
+	}
+	if !t.synced {
+		if hasVCL && (!hasIRAP || !t.sawParamSets) {
+			t.stats.preSyncDropped.Add(1)
+			return t.feedParamSetsOnly(in.nals)
+		}
+		if !hasVCL {
+			return t.feedNALs(0, in.nals)
+		}
+		t.synced = true
+	}
+	if !hasVCL {
+		// Post-sync parameter-set-only access unit: feed without a PTS tag.
+		return t.feedNALs(0, in.nals)
+	}
+
 	t.nextTag++
 	tag := t.nextTag
 	t.tagPTS[tag] = in.pts
-	for _, nal := range in.nals {
+	return t.feedNALs(tag, in.nals)
+}
+
+func (t *NativeTranscoder) feedParamSetsOnly(nals [][]byte) error {
+	var ps [][]byte
+	for _, nal := range nals {
+		if len(nal) < 2 {
+			continue
+		}
+		typ := int((nal[0] >> 1) & 0x3f)
+		if typ == 32 || typ == 33 || typ == 34 {
+			ps = append(ps, nal)
+		}
+	}
+	if len(ps) == 0 {
+		return nil
+	}
+	return t.feedNALs(0, ps)
+}
+
+func (t *NativeTranscoder) feedNALs(tag uint64, nals [][]byte) error {
+	for _, nal := range nals {
 		nu, ok := hevc.ParseNAL(nal)
 		if !ok {
 			return fmt.Errorf("%w: bad NAL header", ErrMalformedNAL)
 		}
-		nu.Tag = tag
+		if tag != 0 {
+			nu.Tag = tag
+		}
 		pics, decodeErr := t.dec.DecodeNAL(nu)
 		for i, p := range pics {
 			if err := t.handlePicture(p); err != nil {

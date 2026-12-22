@@ -13,6 +13,7 @@ import (
 
 	"github.com/gen2brain/h265/hevc"
 	"github.com/stretchr/testify/require"
+	"github.com/unitedrhino/video/h264/h264enc"
 )
 
 func requireFFmpeg(t *testing.T) (ffmpeg, ffprobe string) {
@@ -277,4 +278,41 @@ func TestNativeIntegration_BitrateControl(t *testing.T) {
 	}
 	peakKbps := float64(peak) * 8 / 1000
 	require.LessOrEqual(t, peakKbps, float64(targetKbps)*2, "1s bitrate peak (%.0f kbps)", peakKbps)
+}
+func TestH264Enc_FFmpegDecodeSizes(t *testing.T) {
+	ffmpeg, ffprobe := requireFFmpeg(t)
+	for _, dims := range [][2]int{{1920, 1080}, {1080, 1920}, {1280, 720}} {
+		w, h := dims[0], dims[1]
+		t.Run(strconv.Itoa(w)+"x"+strconv.Itoa(h), func(t *testing.T) {
+			enc, err := h264enc.NewEncoder(h264enc.CreateParam{
+				Width: w, Height: h, GOP: 60, ConstInputFlag: 1, CABAC: true,
+				VBVSizeBytes: 1_000_000,
+			})
+			require.NoError(t, err)
+			y := make([]byte, w*h)
+			u := make([]byte, w/2*h/2)
+			v := make([]byte, w/2*h/2)
+			for i := range y {
+				y[i] = byte((i*5 + i/w*3) & 0xff)
+			}
+			for i := range u {
+				u[i] = 100
+				v[i] = 160
+			}
+			raw, err := enc.EncodeFrame(h264enc.RunParam{
+				EncodeSpeed: 8, QPMin: 18, QPMax: 45,
+				DesiredFrameBytes: 4000 * 1000 / 8 / 30, Deblock: true,
+			}, h264enc.IoYuv{Yuv: [3][]byte{y, u, v}, Stride: [3]int{w, w / 2, w / 2}})
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), "one.h264")
+			require.NoError(t, os.WriteFile(path, append([]byte(nil), raw...), 0o644))
+			out, err := runCmd(t, ffmpeg, "-v", "error", "-i", path, "-f", "null", "-")
+			require.NoError(t, err, "decode: %s", out)
+			require.Empty(t, strings.TrimSpace(string(out)))
+			probe, err := runCmd(t, ffprobe, "-v", "error", "-select_streams", "v:0",
+				"-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", path)
+			require.NoError(t, err, "ffprobe: %s", probe)
+			require.Equal(t, "h264,"+strconv.Itoa(w)+","+strconv.Itoa(h), strings.TrimSpace(string(probe)))
+		})
+	}
 }

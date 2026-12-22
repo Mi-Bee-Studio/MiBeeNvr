@@ -43,6 +43,13 @@ type TimedAccessUnit struct {
 	Duplicated bool
 }
 
+// ParamSetSeeder is implemented by engines that can bootstrap their decoder
+// from out-of-band SDP parameter sets (typical RTSP H.265 cameras carry
+// VPS/SPS/PPS only in the SDP, not in every in-band IDR access unit).
+type ParamSetSeeder interface {
+	SeedParameterSets(vps, sps, pps []byte)
+}
+
 // Engine is the common contract implemented by both the FFmpeg subprocess
 // backend and the in-process native backend. Relay code only depends on this
 // interface, which keeps fallback and status reporting engine-agnostic.
