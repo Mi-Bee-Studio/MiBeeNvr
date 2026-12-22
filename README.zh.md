@@ -28,14 +28,19 @@
 
 ## 截图
 
-![监控宫格](docs/zh/images/surveillance.webp)
-*监控宫格：多相机实时画面（WebCodecs / MJPEG），带健康评分与 AI 叠加*
+<img src="docs/zh/images/surveillance.webp" width="720" alt="监控宫格：多相机实时画面，带健康评分与 AI 叠加" />
 
-![录像时间轴](docs/zh/images/recordings.webp)
-*录像：可按相机缩放的时间轴与 AI 事件标记；支持列表与延时视图*
+<sub>*监控宫格：多相机实时画面（WebCodecs / MJPEG），带健康评分与 AI 叠加*</sub>
 
-![摄像头管理](docs/zh/images/cameras.webp)
-*摄像头：发现扫描、拖拽分组、启停管理、转推输出一站式完成*
+<details>
+<summary>更多截图</summary>
+
+| 录像 | 摄像头管理 |
+|---|---|
+| <img src="docs/zh/images/recordings.webp" width="100%" alt="录像时间轴与 AI 事件标记" /> | <img src="docs/zh/images/cameras.webp" width="100%" alt="摄像头：发现、分组、启停与转推管理" /> |
+| *可按相机缩放的时间轴与 AI 事件标记；支持列表与延时视图* | *发现扫描、拖拽分组、启停管理、转推输出一站式完成* |
+
+</details>
 
 ## 快速开始
 
