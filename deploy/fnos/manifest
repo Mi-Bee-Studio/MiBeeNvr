@@ -8,7 +8,7 @@
 appname=mibee-nvr
 version=0.0.0
 display_name=MiBee NVR
-desc=轻量级网络录像机（NVR）：ONVIF/RTSP/MJPEG 摄像头、纯 Go 录像与合并、浏览器端 AI 检测、FTP/WebDAV/WebRTC 推流。录像与配置保存在本地 NAS。
+desc=MiBee NVR（蜂录）是一套可私有部署的开源网络录像机，能跑在 NAS、迷你主机、ARM 开发板或普通 PC 上，没有订阅和授权费用，录像文件、配置和账号数据都留在自己的设备里。<br /><br />硬件越好，能带的摄像头越多，软件本身不收额外费用。在 RK3399 级别的低端 NAS 上，实测可同时录制 28 路（CPU 20%–30%，瓶颈在 eMMC 存储）；一台 i5-12600KF 台式机同时录制 68 路（226 Mbps）并支撑 32 路并发观看，CPU 占用约 24%，API p50 低于 11 ms。从 ARM 小板到 x86 主机，换硬件就是扩容。<br /><br />摄像头接入不挑品牌。ONVIF / RTSP / MJPEG 设备可自动发现，海康、大华、宇视、Axis、Reolink 等 20 多个品牌可以直接接；小米 CS2 系列与 7 款旧版 TUTK 型号支持本地直录，不依赖云存储；GB/T 28181 支持国标注册、PTZ、双向对讲和下级平台级联；海康 ISAPI 热成像测温、SIP 门铃对讲、ESP32 自制摄像头，以及手机或 OBS 的 SRT / RTMP / WHIP 推流也都支持。<br /><br />录像策略可以按场景选择：7×24 连续录制、按事件录制，也可以开启自适应录制。自适应模式下，画面安静时减少写入，有动静时立刻恢复全帧率，静态场景实测可省盘 75%–98%；子码流负责 7×24 兜底，主码流按需补齐清晰度。磁盘使用率接近阈值时，系统会先触发清理，并拒绝新分段写入直到空间回落（v0.17 起为硬性保护），避免把盘写满。还支持按摄像头分盘、分层存储和冷备到 S3 兼容对象存储。<br /><br />回放面向日常使用：时间轴可缩放、可平移，AI 事件单独占一条泳道；支持跨录像段回放、合并片段，以及带二维码的分享链接。<br /><br />AI 检测不需要显卡。目标检测直接跑在打开网页的浏览器里，推理不占服务器；也可以接上 MiBeeVision 做区域入侵、越线、逗留等场景识别，结果自动回写为 AI 事件。告警可交给配套的 MiBeeBell（同样已在飞牛应用商店发布），支持企微、钉钉、飞书、Telegram 等多渠道推送和 AI 分拣降噪。<br /><br />远程访问和联动方面：可通过端口映射、反向代理或 VPN 接入；Home Assistant 集成通过 HACS 安装，MQTT 触发与状态发布、WebDAV / FTP 文件访问、DLNA 投屏、RTSP / WebRTC 推流输出同样具备。<br /><br />多用户场景也有覆盖：多角色权限、审计日志、API Key、备份与恢复、一键 HTTPS。v0.17 起，在 Web 界面保存的设置大多即时生效，不必重启服务。<br /><br />界面是一套 Svelte SPA，也可以当 PWA 安装：中文、English、Русский、日本語（v0.17 新增），支持深浅色主题。监控宫格容量可配置，照片墙模板会自动轮巡；仪表盘、摄像头页和设置页在 v0.17 做过一轮信息架构重构。<br /><br />它同时还是一台延时摄影机：RTSP / ONVIF / MJPEG 摄像头都能开，窗口从 1 小时到 30 天（含自然日、7 天）按场景选择，成片自动入库，可回放、可检索。<br /><br />部署方式：Docker（GHCR / Docker Hub / 阿里云 ACR）、Linux deb / rpm 或一键脚本、Windows 安装器、macOS DMG，以及 Homebrew。
 source=thirdparty
 platform=all
 maintainer=Mi-Bee Studio
@@ -26,4 +26,4 @@ service_port=${wizard_port}
 checkport=true
 ctl_stop=true
 disable_authorization_path=false
-changelog=适配飞牛应用商店：使用开发者证书签名，按最小权限运行，并在安装向导中声明 Web 端口。
+changelog=v0.17.0<br />• <strong>配置热重载</strong>：Web 界面保存的设置即时生效，仍需重启的项会在界面标注。<br />• <strong>界面重构</strong>：设置页分组导航、摄像头页搜索与引导添加、仪表盘关注摘要与资源卡片。<br />• <strong>时间轴</strong>：缩放/平移，AI 事件合并泳道。<br />• <strong>设备</strong>：新增小米扫码登录。<br />• <strong>AI 事件</strong>：时长事件、浏览器侧检测上报。<br />• <strong>国际化</strong>：新增日语界面。<br />• <strong>转码</strong>：高级选项、运行时硬件回退、重新探测与诊断。<br />• <strong>稳定性</strong>：磁盘压力写保护、AI 处理租约、周期合并产物按保留期清理、健康事件数量上限。<br />• <strong>修复</strong>：会话续期、AVI 解析边界、WebDAV 前缀保存等。<br />• <strong>升级提示</strong>：数据库自动迁移且不可降级，请先备份数据与配置。

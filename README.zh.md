@@ -184,7 +184,7 @@ cd MiBeeNvr && make build
 
 项目结构——`cmd/mibee-nvr/` CLI 入口、`internal/` 核心包、`web/` Svelte 5 SPA、`deploy/` 服务文件、`docs/` 中英双语文档、`tests/` 跨包集成测试。详见[架构总览](docs/zh/architecture.md)。
 
-感谢所有贡献者：
+感谢所有贡献者，包括 v0.17.0 的 [@genelee26](https://github.com/genelee26)（时间轴缩放、AI 事件合并泳道、HLS 崩溃修复、AI 时长事件）、[@vefose](https://github.com/vefose)（FLV/AVI 解析修复）与 [@ejo090](https://github.com/ejo090)（日语界面翻译）：
 
 [![Contributors](https://contrib.rocks/image?repo=Mi-Bee-Studio/MiBeeNvr)](https://github.com/Mi-Bee-Studio/MiBeeNvr/graphs/contributors)
 
