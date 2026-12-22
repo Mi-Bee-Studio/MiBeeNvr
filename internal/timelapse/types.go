@@ -26,8 +26,6 @@ func (m MergeMode) String() string { return string(m) }
 type MergeTier string
 
 const (
-	// TierFFmpeg uses FFmpeg for merging (requires external binary).
-	TierFFmpeg MergeTier = "ffmpeg"
 	// TierGo uses native Go implementation for merging.
 	TierGo MergeTier = "go"
 	// TierJPEG uses native Go JPEG processing for merging.

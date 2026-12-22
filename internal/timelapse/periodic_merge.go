@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,9 +14,6 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 )
-
-// frameProgressRegex matches frame=N in ffmpeg stderr progress output.
-var frameProgressRegex = regexp.MustCompile(`frame=\s*(\d+)`)
 
 // retryInfo tracks the retry count and timestamp for a segment merge attempt.
 
@@ -634,28 +630,15 @@ func (m *PeriodicMergeManager) runMergePipeline(ctx context.Context, segments []
 	}
 
 	// Attempt Go concat merge (pure-Go, lossless -c copy equivalent) if compatible.
-	// Falls back to FFmpeg concat, then to Go keyframe merge.
+	// Go concat failure falls through to the Go keyframe merge below.
 	if compatible {
 		// Prefer pure-Go concat (merge.MergeMP4Segments) — no external process.
 		if err := m.goConcatMerge(ctx, segments, outputPath); err == nil {
 			return m.finalizeMerge(ctx, segments, outputPath)
-		} else if m.merger != nil && m.merger.CanMerge() {
-			// Go concat failed (e.g. SPS/PPS mismatch that merge rejects) — try FFmpeg concat.
-			slog.Warn("periodic merge: Go concat failed, trying FFmpeg concat",
+		} else {
+			slog.Warn("periodic merge: Go concat failed, falling back to Go merge",
 				"error", err)
 			_ = os.Remove(outputPath)
-			if err := m.ffmpegConcatMerge(ctx, segments, outputPath); err == nil {
-				return m.finalizeMerge(ctx, segments, outputPath)
-			} else {
-				slog.Warn("periodic merge: FFmpeg concat failed, falling back to Go merge",
-					"error", err)
-				_ = os.Remove(outputPath)
-				_ = m.markMergeFailed(ctx, segments, err)
-				return err
-			}
-		} else {
-			_ = m.markMergeFailed(ctx, segments, err)
-			return err
 		}
 	}
 
@@ -808,11 +791,3 @@ func (m *PeriodicMergeManager) handleSingleSegment(ctx context.Context, seg mode
 	)
 	return nil
 }
-
-// goConcatMerge merges MP4 segments losslessly using the pure-Go merge package
-// (equivalent to `ffmpeg -f concat -c copy`). Requires all segments to share
-// the same codec and SPS/PPS (H.264) or VPS/SPS/PPS (H.265) — enforced by
-// merge.MergeMP4Segments. No external process, no pixel decoding.
-//
-// Returns an error (caller falls back to FFmpeg concat or Go keyframe merge)
-// if segments are not MP4, fail to parse, or have mismatched params.

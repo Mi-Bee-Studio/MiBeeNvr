@@ -243,12 +243,12 @@ func testMergeResultSuccess(t *testing.T) {
 func testMergeResultError(t *testing.T) {
 	t.Helper()
 	r := MergeResult{
-		Tier:       TierFFmpeg,
+		Tier:       TierGo,
 		Error:      "ffmpeg not found",
 		OutputPath: "/tmp/failed.mp4",
 	}
-	if r.Tier != TierFFmpeg {
-		t.Errorf("MergeResult.Tier = %v, want %v", r.Tier, TierFFmpeg)
+	if r.Tier != TierGo {
+		t.Errorf("MergeResult.Tier = %v, want %v", r.Tier, TierGo)
 	}
 	if r.Error != "ffmpeg not found" {
 		t.Errorf("MergeResult.Error = %q, want %q", r.Error, "ffmpeg not found")
@@ -298,7 +298,7 @@ func testTimelapseMergerMethodCount(t *testing.T) {
 
 func testTimelapseMergerAllTiers(t *testing.T) {
 	t.Helper()
-	for _, tier := range []MergeTier{TierFFmpeg, TierGo, TierJPEG} {
+	for _, tier := range []MergeTier{TierGo, TierJPEG} {
 		m := &mockMerger{canMerge: true, tier: tier}
 		if m.Tier() != tier {
 			t.Errorf("mockMerger with tier %v returned tier %v", tier, m.Tier())
@@ -336,11 +336,10 @@ func testConstantsHumanReadable(t *testing.T) {
 		}
 	}
 
-	// MergeTier.String() is defined in detect.go — verify it returns readable values
+	// MergeTier.String() is defined in types.go — verify it returns readable values
 	for name, tier := range map[string]MergeTier{
-		"TierFFmpeg": TierFFmpeg,
-		"TierGo":     TierGo,
-		"TierJPEG":   TierJPEG,
+		"TierGo":   TierGo,
+		"TierJPEG": TierJPEG,
 	} {
 		str := tier.String()
 		if str == "" {

@@ -1,51 +1,34 @@
 package timelapse
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mediaprobe"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/merge"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/procctl"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
 )
-
-// killMergeProcess terminates a merge subprocess and its process group —
-// kept from the retired FFmpegMerger (the ffmpeg concat strategy here still
-// spawns children).
-func killMergeProcess(cmd *exec.Cmd) {
-	if cmd.Process == nil {
-		return
-	}
-	if err := procctl.KillProcessGroup(cmd); err != nil {
-		slog.Warn("failed to kill ffmpeg merge process group", "pid", cmd.Process.Pid, "error", err)
-	}
-}
 
 // goConcatMerge merges MP4 segments losslessly using the pure-Go merge package
 // (equivalent to `ffmpeg -f concat -c copy`). Requires all segments to share
 // the same codec and SPS/PPS (H.264) or VPS/SPS/PPS (H.265) — enforced by
 // merge.MergeMP4Segments. No external process, no pixel decoding.
 //
-// Returns an error (caller falls back to FFmpeg concat or Go keyframe merge)
-// if segments are not MP4, fail to parse, or have mismatched params.
+// Returns an error (caller falls back to Go keyframe merge) if segments are
+// not MP4, fail to parse, or have mismatched params.
 func (m *PeriodicMergeManager) goConcatMerge(ctx context.Context, segments []model.Recording, outputPath string) error {
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
 		return fmt.Errorf("periodic merge: create output dir: %w", err)
 	}
 
 	// Parse each segment into a SegmentInfo for the merge package.
-	// Only MP4 files are supported; non-MP4 inputs cause a fallback to FFmpeg.
+	// Only MP4 files are supported; non-MP4 inputs fall through to Go keyframe merge.
 	segInfos := make([]*merge.SegmentInfo, 0, len(segments))
 	totalFrames := 0
 	for _, seg := range segments {
@@ -83,133 +66,6 @@ func (m *PeriodicMergeManager) goConcatMerge(ctx context.Context, segments []mod
 	if totalFrames > 0 {
 		m.updateProgressBatch(ctx, segments, 100)
 	}
-	return nil
-}
-
-// ffmpegConcatMerge merges segments using FFmpeg concat demuxer.
-
-// ffmpegConcatMerge merges segments using FFmpeg concat demuxer.
-func (m *PeriodicMergeManager) ffmpegConcatMerge(ctx context.Context, segments []model.Recording, outputPath string) error {
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
-		return fmt.Errorf("periodic merge: create output dir: %w", err)
-	}
-
-	listFile, err := os.CreateTemp("", "periodic_merge_*.txt")
-	if err != nil {
-		return fmt.Errorf("periodic merge: create list file: %w", err)
-	}
-	defer os.Remove(listFile.Name())
-
-	listWriter := bufio.NewWriter(listFile)
-	for _, seg := range segments {
-		absPath, err := filepath.Abs(seg.FilePath)
-		if err != nil {
-			listWriter.Flush()
-			listFile.Close()
-			return fmt.Errorf("periodic merge: resolve path %s: %w", seg.FilePath, err)
-		}
-		escapedPath := strings.ReplaceAll(absPath, "'", "'\\''")
-		fmt.Fprintf(listWriter, "file '%s'\n", escapedPath)
-	}
-	if err := listWriter.Flush(); err != nil {
-		listFile.Close()
-		return fmt.Errorf("periodic merge: flush list file: %w", err)
-	}
-	listFile.Close()
-
-	// Resolve FFmpeg like the rest of the app (#73): configured path first,
-	// then PATH — the old code only consulted the (never-instantiated)
-	// FFmpegMerger and otherwise ran the bare name, ignoring a configured
-	// ffmpeg_path. The "ffmpeg" fallback keeps the legacy failure mode
-	// (exec errors visibly when nothing is installed).
-	ffmpegPath := transcoding.LookupFFmpeg()
-	if ffmpegPath == "" {
-		ffmpegPath = "ffmpeg"
-	}
-
-	args := []string{
-		"-f", "concat",
-		"-safe", "0",
-		"-i", listFile.Name(),
-		"-c", "copy",
-		"-y",
-		outputPath,
-	}
-
-	slog.Debug(
-		"periodic merge: running ffmpeg concat",
-		"path", ffmpegPath,
-		"args", args,
-		"segments", len(segments),
-	)
-
-	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
-	procctl.SetProcessGroup(cmd)
-
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("periodic merge: stderr pipe: %w", err)
-	}
-
-	// Count total frames for progress estimation (best-effort).
-	totalFrames := 0
-	for _, seg := range segments {
-		frames, err := probeVideoFrameCount(ctx, seg.FilePath)
-		if err != nil {
-			slog.Warn("periodic merge: failed to probe frame count for progress",
-				"segment_id", seg.ID, "error", err)
-		}
-		totalFrames += frames
-	}
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("periodic merge: start ffmpeg: %w", err)
-	}
-
-	// Bulk background work — drop to nice 10 so a merge batch never starves
-	// the recording pipeline (same rationale as the transcoding queue, #47).
-	if err := procctl.LowerPriority(cmd.Process.Pid); err != nil {
-		slog.Warn("periodic merge: failed to lower ffmpeg priority", "pid", cmd.Process.Pid, "error", err)
-	}
-
-	// Read stderr for progress and error capture.
-	var lastLines []string
-	scanner := bufio.NewScanner(stderr)
-	for scanner.Scan() {
-		line := scanner.Text()
-		lastLines = append(lastLines, line)
-		if len(lastLines) > 10 {
-			lastLines = lastLines[1:]
-		}
-
-		// Parse frame count from ffmpeg progress output for progress tracking.
-		if totalFrames > 0 {
-			if match := frameProgressRegex.FindStringSubmatch(line); len(match) > 1 {
-				if frame, err := strconv.Atoi(match[1]); err == nil && frame > 0 {
-					pct := frame * 100 / totalFrames
-					if pct > 99 {
-						pct = 99
-					}
-					m.updateProgressBatch(ctx, segments, pct)
-				}
-			}
-		}
-	}
-	errOutput := strings.Join(lastLines, "\n")
-
-	if waitErr := cmd.Wait(); waitErr != nil {
-		if ctx.Err() != nil {
-			killMergeProcess(cmd)
-			os.Remove(outputPath)
-			return ctx.Err()
-		}
-		errMsg := fmt.Sprintf("ffmpeg concat failed: %v", waitErr)
-		if errOutput != "" {
-			errMsg = fmt.Sprintf("%s\nstderr: %s", errMsg, errOutput)
-		}
-		return fmt.Errorf("%s", errMsg)
-	}
-
 	return nil
 }
 

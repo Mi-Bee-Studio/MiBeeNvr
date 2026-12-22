@@ -5,30 +5,27 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mediaprobe"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 )
 
-// checkSegmentCompatibility checks if all segments have compatible resolution and codec.
-// Uses the pure-Go mediaprobe by default, falling back to ffprobe when needed.
-func checkSegmentCompatibility(ctx context.Context, segments []model.Recording) (bool, error) {
+// checkSegmentCompatibility checks if all segments have compatible resolution
+// and codec using the pure-Go mediaprobe (no external binaries).
+func checkSegmentCompatibility(_ context.Context, segments []model.Recording) (bool, error) {
 	if len(segments) < 2 {
 		return true, nil
 	}
 
-	refWidth, refHeight, refCodec, err := probeSegmentMetadata(ctx, segments[0].FilePath)
+	refWidth, refHeight, refCodec, err := probeSegmentMetadata(segments[0].FilePath)
 	if err != nil {
 		return false, fmt.Errorf("probe reference segment %s: %w", segments[0].ID, err)
 	}
 
 	for i := 1; i < len(segments); i++ {
-		width, height, codec, err := probeSegmentMetadata(ctx, segments[i].FilePath)
+		width, height, codec, err := probeSegmentMetadata(segments[i].FilePath)
 		if err != nil {
 			return false, fmt.Errorf("probe segment %s: %w", segments[i].ID, err)
 		}
@@ -57,104 +54,31 @@ func checkSegmentCompatibility(ctx context.Context, segments []model.Recording) 
 	return true, nil
 }
 
-// probeSegmentMetadata extracts video resolution and codec from a file.
-//
-// It prefers the pure-Go mediaprobe (no external process) and falls back to
-// ffprobe when mediaprobe fails or the file is not MP4. The returned codec
-// uses ffprobe-compatible names ("h264", "hevc") so compatibility comparisons
-// behave identically to the previous ffprobe-only implementation.
-
-// probeSegmentMetadata extracts video resolution and codec from a file.
-//
-// It prefers the pure-Go mediaprobe (no external process) and falls back to
-// ffprobe when mediaprobe fails or the file is not MP4. The returned codec
-// uses ffprobe-compatible names ("h264", "hevc") so compatibility comparisons
-// behave identically to the previous ffprobe-only implementation.
-func probeSegmentMetadata(ctx context.Context, filePath string) (width, height int, codec string, err error) {
-	// Fast path: pure-Go probe.
-	if mediaprobe.IsLikelyMP4(filePath) {
-		if info, e := mediaprobe.ProbeMP4(filePath); e == nil {
-			return info.Width, info.Height, info.CodecName, nil
-		}
+// probeSegmentMetadata extracts video resolution and codec from an MP4 via
+// the pure-Go mediaprobe. The returned codec uses legacy-compatible names
+// ("h264", "hevc") so compatibility comparisons behave as before.
+func probeSegmentMetadata(filePath string) (width, height int, codec string, err error) {
+	if !mediaprobe.IsLikelyMP4(filePath) {
+		return 0, 0, "", fmt.Errorf("mediaprobe: not an MP4 file: %s", filePath)
 	}
-
-	// Fallback: ffprobe subprocess (requires ffprobe on PATH).
-	args := []string{
-		"-v", "quiet",
-		"-print_format", "json",
-		"-show_streams",
-		filePath,
-	}
-
-	cmd := exec.CommandContext(ctx, "ffprobe", args...)
-	output, err := cmd.Output()
+	info, err := mediaprobe.ProbeMP4(filePath)
 	if err != nil {
-		return 0, 0, "", fmt.Errorf("ffprobe failed: %w", err)
+		return 0, 0, "", fmt.Errorf("mediaprobe failed: %w", err)
 	}
-
-	lines := strings.Split(string(output), "\n")
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, `"codec_name":`) {
-			codec = strings.Trim(strings.TrimPrefix(trimmed, `"codec_name":`), ` ",`)
-		} else if strings.HasPrefix(trimmed, `"width":`) {
-			fmt.Sscanf(trimmed, `"width": %d`, &width)
-		} else if strings.HasPrefix(trimmed, `"height":`) {
-			fmt.Sscanf(trimmed, `"height": %d`, &height)
-		}
-	}
-
-	if width == 0 || height == 0 || codec == "" {
-		return 0, 0, "", fmt.Errorf("incomplete metadata from ffprobe")
-	}
-
-	return width, height, codec, nil
+	return info.Width, info.Height, info.CodecName, nil
 }
 
-// probeVideoFrameCount returns the total number of video frames in a file.
-//
-// Uses the pure-Go mediaprobe (reads stsz box, no decoding) and falls back to
-// ffprobe -count_frames when mediaprobe fails or the file is not MP4. The
-// mediaprobe path is dramatically faster since ffprobe -count_frames must
-// decode the entire file to count frames.
-
-// probeVideoFrameCount returns the total number of video frames in a file.
-//
-// Uses the pure-Go mediaprobe (reads stsz box, no decoding) and falls back to
-// ffprobe -count_frames when mediaprobe fails or the file is not MP4. The
-// mediaprobe path is dramatically faster since ffprobe -count_frames must
-// decode the entire file to count frames.
-func probeVideoFrameCount(ctx context.Context, filePath string) (int, error) {
-	// Fast path: pure-Go probe — frame count comes from stsz.SampleCount.
-	if mediaprobe.IsLikelyMP4(filePath) {
-		if info, err := mediaprobe.ProbeMP4(filePath); err == nil {
-			return info.FrameCount, nil
-		}
+// probeVideoFrameCount returns the total number of video frames in an MP4 via
+// the pure-Go mediaprobe (reads stsz SampleCount — no decoding, no ffprobe).
+func probeVideoFrameCount(filePath string) (int, error) {
+	if !mediaprobe.IsLikelyMP4(filePath) {
+		return 0, fmt.Errorf("mediaprobe: not an MP4 file: %s", filePath)
 	}
-
-	// Fallback: ffprobe subprocess.
-	cmd := exec.CommandContext(
-		ctx, "ffprobe",
-		"-v", "error",
-		"-count_frames",
-		"-select_streams", "v:0",
-		"-show_entries", "stream=nb_read_frames",
-		"-of", "csv=p=0",
-		filePath,
-	)
-	output, err := cmd.Output()
+	info, err := mediaprobe.ProbeMP4(filePath)
 	if err != nil {
-		return 0, fmt.Errorf("ffprobe frame count failed: %w", err)
+		return 0, fmt.Errorf("mediaprobe frame count failed: %w", err)
 	}
-	s := strings.TrimSpace(string(output))
-	if s == "" {
-		return 0, fmt.Errorf("ffprobe returned empty frame count")
-	}
-	count, err := strconv.Atoi(s)
-	if err != nil {
-		return 0, fmt.Errorf("ffprobe frame count parse failed: %w", err)
-	}
-	return count, nil
+	return info.FrameCount, nil
 }
 
 // defaultExtractionInterval is the frame-sampling fallback when the camera's

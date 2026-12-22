@@ -1,82 +1,88 @@
 package cleanup
 
 // Tests for the DB self-repair strategies (repair.go): zero-duration repair
-// via the pure-Go probe + fake-ffprobe fallback, and stale MJPEG record
-// marking. The ffprobe fallback is exercised with a stub shell script so the
-// tests stay hermetic (no real ffprobe binary, works on any CI runner). See #565.
+// via the pure-Go mediaprobe, and stale MJPEG record marking. No external
+// ffprobe binary is ever spawned.
 
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/muxer"
 	"github.com/stretchr/testify/require"
 )
 
-// writeFakeFFprobe creates an executable stub that prints the given single
-// line of stdout, mimicking `ffprobe -show_entries format=duration`.
-func writeFakeFFprobe(t *testing.T, output string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "fake-ffprobe")
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' \""+output+"\"\n"), 0o755))
-	return path
-}
-
-// writeGarbageMedia writes a non-MP4 file so mediaprobe fails and the ffprobe
-// fallback path is taken.
+// writeGarbageMedia writes a non-MP4 file so mediaprobe cannot read it.
 func writeGarbageMedia(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("definitely-not-an-mp4"), 0o644))
 }
 
-func TestProbeDuration_FFprobeFallback(t *testing.T) {
-	env := newTestEnv(t)
-	defer env.close(t)
-
-	file := filepath.Join(env.dir, "garbage.mp4")
-	writeGarbageMedia(t, file)
-
-	cfg := defaultCleanupConfig()
-	cm, err := NewCleanupManager(env.db, env.store, cfg)
+// buildRepairMP4 writes a tiny valid H.264 MP4 using the internal muxer.
+func buildRepairMP4(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	sps := []byte{0x67, 0x42, 0x00, 0x0a, 0xe2, 0x40, 0x40, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xc8, 0x40}
+	pps := []byte{0x68, 0xce, 0x38, 0x80}
+	m := muxer.NewMP4Muxer(path)
+	trackID, err := m.AddH264Track(sps, pps)
 	require.NoError(t, err)
-	cm.ffprobePath = writeFakeFFprobe(t, "32.4")
-
-	d := cm.probeDuration(context.Background(), file)
-	require.InDelta(t, 32.4, d, 0.001, "ffprobe fallback should return the stub duration")
+	for i := range 30 {
+		nalu := []byte{0x41, 0x10, 0x00, byte(i)}
+		require.NoError(t, m.WriteSample(trackID, nalu, time.Duration(i)*33*time.Millisecond, 33*time.Millisecond))
+	}
+	require.NoError(t, m.Close())
 }
 
-func TestProbeDuration_FFprobeParseFailure(t *testing.T) {
+// TestProbeDuration_PureGoOnly proves the cleanup probe never spawns an
+// external ffprobe even when one is present on PATH, and returns 0 for
+// non-MP4 input.
+func TestProbeDuration_PureGoOnly(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.close(t)
 
 	file := filepath.Join(env.dir, "garbage.mp4")
 	writeGarbageMedia(t, file)
 
+	fakeBin := t.TempDir()
+	marker := filepath.Join(fakeBin, "ffprobe-called")
+	fakeFFprobe := filepath.Join(fakeBin, "ffprobe")
+	require.NoError(t, os.WriteFile(fakeFFprobe,
+		[]byte("#!/bin/sh\ntouch "+marker+"\necho 32.4\n"), 0o755))
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	cfg := defaultCleanupConfig()
 	cm, err := NewCleanupManager(env.db, env.store, cfg)
 	require.NoError(t, err)
-	cm.ffprobePath = writeFakeFFprobe(t, "not-a-number")
 
-	require.Equal(t, 0.0, cm.probeDuration(context.Background(), file), "unparseable ffprobe output must yield 0, not panic")
+	require.Equal(t, 0.0, cm.probeDuration(file),
+		"non-MP4 input must yield 0 without any fallback probe")
+	_, err = os.Stat(marker)
+	require.ErrorIs(t, err, os.ErrNotExist, "ffprobe must never be executed")
+	if _, lookErr := exec.LookPath("ffprobe"); lookErr != nil {
+		t.Fatalf("test setup: fake ffprobe not discoverable: %v", lookErr)
+	}
 }
 
-func TestProbeDuration_NoFFprobeConfigured(t *testing.T) {
+func TestProbeDuration_ValidMP4(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.close(t)
 
-	file := filepath.Join(env.dir, "garbage.mp4")
-	writeGarbageMedia(t, file)
+	file := filepath.Join(env.dir, "valid.mp4")
+	buildRepairMP4(t, file)
 
 	cfg := defaultCleanupConfig()
 	cm, err := NewCleanupManager(env.db, env.store, cfg)
 	require.NoError(t, err)
 
-	require.Equal(t, 0.0, cm.probeDuration(context.Background(), file),
-		"non-MP4 input with no ffprobe configured must return 0 (best-effort)")
+	d := cm.probeDuration(file)
+	require.InDelta(t, 0.99, d, 0.1, "30 samples × 33ms read from the MP4 moov")
 }
 
 // insertZeroDurationRecording inserts a duration=0 recording matching the
@@ -96,28 +102,49 @@ func insertZeroDurationRecording(t *testing.T, env *testEnv, id, filePath string
 	}
 }
 
-func TestRepairZeroDuration_RepairsViaFFprobeFallback(t *testing.T) {
+func TestRepairZeroDuration_RepairsViaPureGo(t *testing.T) {
 	ctx := context.Background()
 	env := newTestEnv(t)
 	defer env.close(t)
 
 	file := filepath.Join(env.dir, "repair.mp4")
-	insertZeroDurationRecording(t, env, "repair-me", file, true)
+	buildRepairMP4(t, file)
+	insertZeroDurationRecording(t, env, "repair-me", file, false)
 
 	cfg := defaultCleanupConfig()
 	cm, err := NewCleanupManager(env.db, env.store, cfg)
 	require.NoError(t, err)
-	cm.ffprobePath = writeFakeFFprobe(t, "32.4")
 
 	cm.repairZeroDurationRecordings(ctx)
 
 	rec, err := env.db.GetRecording(ctx, "repair-me")
 	require.NoError(t, err)
 	require.NotNil(t, rec)
-	require.InDelta(t, 32.4, rec.Duration, 0.001, "duration should be updated from the probe result")
-	expectedEnd := rec.StartedAt.Add(32400 * time.Millisecond)
+	require.InDelta(t, 0.99, rec.Duration, 0.1, "duration should be updated from mediaprobe")
+	expectedEnd := rec.StartedAt.Add(time.Duration(rec.Duration * float64(time.Second)))
 	require.WithinDuration(t, expectedEnd, rec.EndedAt, 2*time.Second,
 		"ended_at should be recomputed as started_at + probed duration")
+}
+
+func TestRepairZeroDuration_LeavesUnprobeableFile(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t)
+	defer env.close(t)
+
+	file := filepath.Join(env.dir, "garbage.mp4")
+	writeGarbageMedia(t, file)
+	insertZeroDurationRecording(t, env, "garbage-me", file, false)
+
+	cfg := defaultCleanupConfig()
+	cm, err := NewCleanupManager(env.db, env.store, cfg)
+	require.NoError(t, err)
+
+	cm.repairZeroDurationRecordings(ctx)
+
+	rec, err := env.db.GetRecording(ctx, "garbage-me")
+	require.NoError(t, err)
+	require.NotNil(t, rec)
+	require.Equal(t, 0.0, rec.Duration, "unprobeable file must be left untouched")
 }
 
 func TestRepairZeroDuration_SkipsMissingFile(t *testing.T) {
@@ -130,7 +157,6 @@ func TestRepairZeroDuration_SkipsMissingFile(t *testing.T) {
 	cfg := defaultCleanupConfig()
 	cm, err := NewCleanupManager(env.db, env.store, cfg)
 	require.NoError(t, err)
-	cm.ffprobePath = writeFakeFFprobe(t, "32.4")
 
 	cm.repairZeroDurationRecordings(ctx)
 
