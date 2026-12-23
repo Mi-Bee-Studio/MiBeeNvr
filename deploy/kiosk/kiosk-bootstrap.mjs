@@ -136,10 +136,13 @@ async function tokenState() {
   }
 }
 
-async function showWall() {
+async function reopen() {
+  // Never yank the user back from a page they deliberately opened (Settings,
+  // a camera, ...): only leave the login screen / blank page for the wall,
+  // otherwise reload in place so a fresh token takes effect.
   const hash = await evaluate('location.hash').catch(() => '');
-  if (hash === WALL_HASH) await send('Page.reload', { ignoreCache: false });
-  else await send('Page.navigate', { url: WALL_URL });
+  if (hash === '' || hash.startsWith('#/login')) await send('Page.navigate', { url: WALL_URL });
+  else await send('Page.reload', { ignoreCache: false });
 }
 
 // Initial sign-in, then open the wall even if the NVR is temporarily down
@@ -147,17 +150,12 @@ async function showWall() {
 if (!(await login())) {
   await send('Page.navigate', { url: WALL_URL }).catch(() => {});
 }
-await showWall().catch(() => {});
+await reopen().catch(() => {});
 
 for (;;) {
   await sleep(CHECK_MS);
   const state = await tokenState();
-  if (state === 'ok') {
-    // Someone may have navigated away from the wall: bring it back.
-    const hash = await evaluate('location.hash').catch(() => WALL_HASH);
-    if (!hash.startsWith('#/surveillance')) await send('Page.navigate', { url: WALL_URL }).catch(() => {});
-    continue;
-  }
+  if (state === 'ok') continue;
   if (state === 'unreachable') continue; // NVR down: keep the wall, retry later
-  if (await login()) await showWall();
+  if (await login()) await reopen();
 }
