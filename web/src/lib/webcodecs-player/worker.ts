@@ -31,6 +31,11 @@ let pendingFrames: { frame: any }[] = [];
 let isMjpegMode = false;
 // Set by the main thread when it can render packed I420 with WebGL2.
 let preferYuv = false;
+// Wall low-power mode: only intra frames are decoded. Re-applied whenever a
+// new decoder is created from codec-info.
+let keyframeOnly = false;
+// Minimum spacing between decoded keyframes in thumbnail mode.
+let thumbnailIntervalMs = 0;
 
 // ─── Message handler ──────────────────────────────────────────────────────
 
@@ -57,6 +62,16 @@ self.onmessage = (event: MessageEvent) => {
     case 'render-mode':
       preferYuv = !!msg.yuv;
       decoder?.setPreferI420?.(preferYuv);
+      break;
+
+    case 'keyframe-only':
+      keyframeOnly = !!msg.on;
+      decoder?.setKeyframeOnly?.(keyframeOnly);
+      break;
+
+    case 'thumbnail-interval':
+      thumbnailIntervalMs = Number(msg.ms) || 0;
+      decoder?.setThumbnailInterval?.(thumbnailIntervalMs);
       break;
   }
 };
@@ -89,6 +104,8 @@ async function handleCodecInfo(data: {
   // Create new decoder
   decoder = new Decoder();
   decoder.setPreferI420?.(preferYuv);
+  decoder.setKeyframeOnly?.(keyframeOnly);
+  decoder.setThumbnailInterval?.(thumbnailIntervalMs);
   if (!decoder) {
     self.postMessage({ type: 'error', error: 'Failed to create decoder' });
     return;

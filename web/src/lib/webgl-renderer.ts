@@ -3,6 +3,18 @@
 // quad setup, texture upload) is reusable and testable independently of the
 // component's connection/decode state machine.
 
+import { fitRenderSize } from './render-size';
+
+/** Backing-store size for a source frame: the displayed box (times a capped
+ *  DPR), never the full 2K/4K source. The texture stays at source resolution. */
+function renderTarget(canvas: HTMLCanvasElement, width: number, height: number, maxDpr?: number) {
+  return fitRenderSize(
+    { width, height },
+    { width: canvas.clientWidth, height: canvas.clientHeight },
+    { dpr: typeof window !== 'undefined' ? window.devicePixelRatio : 1, maxDpr },
+  );
+}
+
 export class Webgl2Renderer {
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
@@ -98,18 +110,24 @@ export class Webgl2Renderer {
     return shader;
   }
 
-  /** Render a WebCodecs VideoFrame. Resizes the canvas when the frame size changes. */
-  renderFrame(canvas: HTMLCanvasElement, frame: VideoFrame, onResize?: (width: number, height: number) => void): void {
+  /** Render a WebCodecs VideoFrame at display size (see renderTarget). */
+  renderFrame(
+    canvas: HTMLCanvasElement,
+    frame: VideoFrame,
+    onResize?: (width: number, height: number) => void,
+    opts: { maxDpr?: number } = {},
+  ): void {
     const gl = this.gl;
     if (!gl || !this.program || !this.texture || !this.vao) return;
 
-    // Resize canvas to match frame if needed
-    if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-      canvas.width = frame.displayWidth;
-      canvas.height = frame.displayHeight;
-      onResize?.(frame.displayWidth, frame.displayHeight);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+    // Render at display size, not at the decoded resolution (#wall).
+    const target = renderTarget(canvas, frame.displayWidth, frame.displayHeight, opts.maxDpr);
+    if (canvas.width !== target.width || canvas.height !== target.height) {
+      canvas.width = target.width;
+      canvas.height = target.height;
+      onResize?.(target.width, target.height);
     }
+    gl.viewport(0, 0, canvas.width, canvas.height);
 
     gl.useProgram(this.program);
 
@@ -131,15 +149,17 @@ export class Webgl2Renderer {
     width: number,
     height: number,
     onResize?: (w: number, h: number) => void,
+    opts: { maxDpr?: number } = {},
   ): void {
     const gl = this.gl;
     if (!gl || !this.program || !this.texture || !this.vao) return;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      onResize?.(width, height);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+    const target = renderTarget(canvas, width, height, opts.maxDpr);
+    if (canvas.width !== target.width || canvas.height !== target.height) {
+      canvas.width = target.width;
+      canvas.height = target.height;
+      onResize?.(target.width, target.height);
     }
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(this.program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);

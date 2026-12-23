@@ -49,6 +49,11 @@
     suspended = false,
     streamUrl,
     quality = 'main',
+    renderMaxDpr = 2,
+    keyframeOnly = false,
+    thumbnailIntervalMs = 0,
+    aiAllowed = true,
+    aiMinFrameSkip = 0,
   }: {
     camera: Camera;
     expanded?: boolean;
@@ -63,6 +68,17 @@
     /** Quality INTENT ('main' | 'sub') from the route — resolved against the
      *  camera's sub capability + mode/browser constraints below (#513). */
     quality?: StreamQuality;
+    /** Canvas backing-store DPR cap for the player (#wall): 1 on a wall saves
+     *  GPU raster time without a visible difference at TV distance. */
+    renderMaxDpr?: number;
+    /** Decode only intra frames (wall thumbnail tiles). */
+    keyframeOnly?: boolean;
+    /** Minimum spacing between thumbnail keyframes (0 = every keyframe). */
+    thumbnailIntervalMs?: number;
+    /** Whether browser-side AI inference may run for this tile. */
+    aiAllowed?: boolean;
+    /** Floor for the AI frame-skip setting (wall tiles infer less often). */
+    aiMinFrameSkip?: number;
   } = $props();
 
   const orchestrator = getContext<PlayerOrchestrator | undefined>('player-orchestrator');
@@ -203,6 +219,11 @@
           {expanded}
           tabVisible={effTabVisible}
           quality={effQuality}
+          {renderMaxDpr}
+          {keyframeOnly}
+          {thumbnailIntervalMs}
+          {aiAllowed}
+          {aiMinFrameSkip}
           onFallbackNeeded={() => report(healthFromStreamState('error'))}
         />
       {:else if !wasmLoadFailed}

@@ -9,7 +9,8 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import Toast from './Toast.svelte';
   import DoorbellCallPopup from './DoorbellCallPopup.svelte';
-  import { ArrowLeft, Menu, LogOut } from 'lucide-svelte';
+  import { ArrowLeft, Menu, LogOut, ChevronDown } from 'lucide-svelte';
+  import { isAppChromeHidden, isWallMode, revealWallChrome, scheduleHideWallChrome, hideWallChromeNow, setWallFullscreen } from '$lib/wall-mode.svelte';
 
   // Props
   let {
@@ -39,6 +40,10 @@
   // Mobile menu state
   let mobileMenuOpen = $state(false);
 
+  // Wall/kiosk chrome auto-hide: on a dedicated screen the header slides away
+  // and comes back from the top-edge hot zone, a tap, or the H key.
+  let chromeHidden = $derived(isAppChromeHidden(activeRoute));
+
   function toggleMobileMenu() {
     mobileMenuOpen = !mobileMenuOpen;
   }
@@ -66,6 +71,24 @@
     handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
 
+    // Fullscreen is one of the two wall-mode triggers (kiosk is the other).
+    const fullscreenHandler = () => setWallFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', fullscreenHandler);
+    fullscreenHandler();
+
+    // H toggles the chrome on a wall; ignored while typing.
+    const keyHandler = (e: KeyboardEvent) => {
+      if (!isWallMode() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        if (isAppChromeHidden(activeRoute)) revealWallChrome(5000);
+        else hideWallChromeNow();
+      }
+    };
+    window.addEventListener('keydown', keyHandler);
+
     // Check MiBeeVision API key status
     void refreshMiBeeVisionStatus();
 
@@ -77,6 +100,8 @@
     onDestroy(() => {
       window.removeEventListener('focus', focusHandler);
       window.clearInterval(badgeTimer);
+      document.removeEventListener('fullscreenchange', fullscreenHandler);
+      window.removeEventListener('keydown', keyHandler);
     });
   });
 
@@ -114,7 +139,26 @@
   }
 </script>
 
-<header class="navbar glass">
+{#if chromeHidden}
+  <!-- Reveal strip: the only chrome affordance while the header is hidden.
+       Hover shows a chevron hint; tap works on touch screens. -->
+  <button
+    type="button"
+    class="chrome-hotzone"
+    aria-label={t('nav.showControls')}
+    onpointerenter={() => revealWallChrome(0)}
+    onclick={() => revealWallChrome(5000)}
+  >
+    <span class="chrome-hint"><ChevronDown size={14} /></span>
+  </button>
+{/if}
+<!-- svelte-ignore a11y_no_static_element_interactions -- pointer handlers only pin/unpin the wall chrome; the nav itself is keyboard accessible -->
+<header
+  class="navbar glass"
+  class:chrome-hidden={chromeHidden}
+  onpointerenter={() => revealWallChrome(0)}
+  onpointerleave={() => scheduleHideWallChrome()}
+>
   <div class="navbar-inner">
     <div class="navbar-left">
       {#if showBack}
@@ -203,6 +247,49 @@
     height: 68px;
     border-bottom: 1px solid var(--border);
     box-shadow: var(--shadow-md);
+    transition: transform var(--duration-normal) var(--ease-out), opacity var(--duration-normal) var(--ease-out);
+  }
+
+  /* Wall mode: the header is still in the DOM (nav state, focus order stays
+     intact when revealed) but slides out of the way. */
+  .navbar.chrome-hidden {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .chrome-hotzone {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 12px;
+    z-index: 1001;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .chrome-hint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 12px 2px;
+    border-radius: 0 0 9999px 9999px;
+    background: rgba(0, 0, 0, 0.55);
+    color: rgba(255, 255, 255, 0.85);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+
+  .chrome-hotzone:hover .chrome-hint {
+    opacity: 1;
+    transform: translateY(0);
   }
 
   .navbar-inner {

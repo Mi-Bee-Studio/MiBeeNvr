@@ -29,6 +29,11 @@ import { WebGPURenderer } from '$lib/webgpu-renderer';
     expanded = false,
     tabVisible = true,
     quality = 'main',
+    renderMaxDpr = 2,
+    keyframeOnly = false,
+    thumbnailIntervalMs = 0,
+    aiAllowed = true,
+    aiMinFrameSkip = 0,
     onFallbackNeeded,
     onQualityServed,
   }: {
@@ -44,6 +49,16 @@ import { WebGPURenderer } from '$lib/webgpu-renderer';
      *  decoder is configured from the SERVER's codec info, so a sub stream
      *  whose codec differs from the main is handled. */
     quality?: 'main' | 'sub';
+    /** Canvas backing-store DPR cap (#wall): 1 keeps a TV wall cheap. */
+    renderMaxDpr?: number;
+    /** Decode intra frames only (wall thumbnail tiles). */
+    keyframeOnly?: boolean;
+    /** Minimum spacing between thumbnail keyframes (0 = every keyframe). */
+    thumbnailIntervalMs?: number;
+    /** Whether browser-side AI inference may run for this tile. */
+    aiAllowed?: boolean;
+    /** Floor for the AI frame-skip setting (wall tiles infer less often). */
+    aiMinFrameSkip?: number;
     /** Fired once per connection with the quality the server actually served
      *  ('main' | 'sub', #541) — reported in-band because the WS 101 upgrade
      *  response cannot carry X-Stream-Quality. */
@@ -148,7 +163,9 @@ let webgpuRenderer: WebGPURenderer | null = null;
   // AiRuntime/ObjectDetector directly — it registers with the client and sends
   // frames. `aiRegistered` tracks whether this camera has a live detector in
   // the worker; `aiAiEnabled` gates the whole path.
-  let aiRegistered = false;
+  // $state: the template shows the AI badge from this flag, and the wall
+  // demotion effect below reads it.
+  let aiRegistered = $state(false);
   let aiInitializing = $state(false);
   let aiError: string | null = $state(null);
   let aiZones: Zone[] = $state([]);
@@ -244,10 +261,11 @@ let webgpuRenderer: WebGPURenderer | null = null;
 
   function renderFrame(frame: VideoFrame) {
     if (!canvasEl) return;
-    webglRenderer.renderFrame(canvasEl, frame, (w, h) => {
-      canvasWidth = w;
-      canvasHeight = h;
-    });
+    // AI coordinates always refer to the decoded frame, never to the
+    // (smaller) canvas backing store.
+    canvasWidth = frame.displayWidth;
+    canvasHeight = frame.displayHeight;
+    webglRenderer.renderFrame(canvasEl, frame, undefined, { maxDpr: renderMaxDpr });
   }
 
   function cleanupWebGL2() {
@@ -293,10 +311,7 @@ let webgpuRenderer: WebGPURenderer | null = null;
 
     // Blit onto the main canvas. Prefer its 2D context; if a WebGL2 context
     // owns the canvas, upload the offscreen canvas as a texture instead.
-    webglRenderer.renderCanvasSource(canvasEl, wasm2dCanvas, frame.width, frame.height, (w, h) => {
-      canvasWidth = w;
-      canvasHeight = h;
-    });
+    webglRenderer.renderCanvasSource(canvasEl, wasm2dCanvas, frame.width, frame.height, undefined, { maxDpr: renderMaxDpr });
     const main2d = canvasEl.getContext('2d');
     if (main2d) {
       main2d.drawImage(wasm2dCanvas, 0, 0);
@@ -341,15 +356,14 @@ let webgpuRenderer: WebGPURenderer | null = null;
 
   function renderWasmYuv(frame: { i420: Uint8Array; width: number; height: number }) {
     if (!canvasEl) return;
+    canvasWidth = frame.width;
+    canvasHeight = frame.height;
     if (!yuvTried) {
       yuvTried = true;
       yuvReady = yuvRenderer.init(canvasEl);
     }
     if (yuvReady) {
-      yuvRenderer.renderI420(canvasEl, frame.i420, frame.width, frame.height, (w, h) => {
-        canvasWidth = w;
-        canvasHeight = h;
-      });
+      yuvRenderer.renderI420(canvasEl, frame.i420, frame.width, frame.height, undefined, { maxDpr: renderMaxDpr });
       return;
     }
     // GL unavailable: convert on the CPU and reuse the Canvas2D path.
@@ -397,6 +411,8 @@ function handleWebGpuLost() {
       );
 
       worker.postMessage({ type: 'render-mode', yuv: yuvMode });
+      worker.postMessage({ type: 'keyframe-only', on: keyframeOnly });
+      worker.postMessage({ type: 'thumbnail-interval', ms: thumbnailIntervalMs });
 
       worker.onmessage = (event: MessageEvent) => {
         const msg = event.data;
@@ -666,7 +682,7 @@ function handleWebGpuLost() {
       await client.init(modelUrl);
       await client.register(cameraId, {
         confidenceThreshold: perCam?.confidenceThreshold ?? settings.confidenceThreshold,
-        frameSkip: perCam?.frameSkip ?? settings.frameSkip,
+        frameSkip: Math.max(perCam?.frameSkip ?? settings.frameSkip, aiMinFrameSkip),
         emaAlpha: settings.emaAlpha,
         maxAge: settings.maxAge,
         enabledClasses: settings.enabledClasses,
@@ -851,7 +867,7 @@ function handleWebGpuLost() {
       }
 
       initConnection();
-      initAiDetection();
+      if (aiAllowed) initAiDetection();
     }, 50);
 
     return () => {
@@ -875,6 +891,29 @@ function handleWebGpuLost() {
       aiEventReporter = null;
       aiBusy = false;
     };
+  });
+
+  // Wall low-power: keep the decoder's intra-only switch in sync if the tile
+  // is promoted/demoted while mounted.
+  $effect(() => {
+    const on = keyframeOnly;
+    if (worker) worker.postMessage({ type: 'keyframe-only', on });
+  });
+
+  $effect(() => {
+    const ms = thumbnailIntervalMs;
+    if (worker) worker.postMessage({ type: 'thumbnail-interval', ms });
+  });
+
+  // If the wall demotes this tile, release its detector in the shared worker.
+  $effect(() => {
+    if (aiAllowed) return;
+    if (aiRegistered) {
+      getInferenceClient().disposeCamera(cameraId);
+      aiRegistered = false;
+      aiEnabled = false;
+      detections = [];
+    }
   });
 
   // Visibility: REMOVED. There used to be a $effect here that read `tabVisible`

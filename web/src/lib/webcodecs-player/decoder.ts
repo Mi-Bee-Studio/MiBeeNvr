@@ -145,6 +145,15 @@ export class Decoder {
   private _mode: 'webcodecs' | 'wasm' | null = null;
   private _closed = false;
   private _configured = false;
+  // Wall low-power mode: only intra (key) frames are handed to the decoder.
+  // A still image per GOP is enough for a thumbnail tile and costs a fraction
+  // of the decode/render work on a Pi-class box.
+  private _keyframeOnly = false;
+  // Minimum time between decoded keyframes in thumbnail mode. A wall tile
+  // does not need every GOP: one still every few seconds is plenty and cuts
+  // decode work proportionally to the GOP rate.
+  private _thumbnailIntervalMs = 0;
+  private _lastKeyframeAt = Number.NEGATIVE_INFINITY;
   private _lastCodecInfo: CodecInfo | null = null;
   private _frameCallback: ((frame: VideoFrame) => void) | null = null;
   private _wasmFrameCallback:
@@ -213,8 +222,27 @@ export class Decoder {
    *
    * Routes to WebCodecs or WASM decoder based on active mode.
    */
+  /** Enable/disable keyframe-only decoding (wall low-power tiles). */
+  setKeyframeOnly(on: boolean): void {
+    this._keyframeOnly = on;
+    if (!on) this._lastKeyframeAt = Number.NEGATIVE_INFINITY;
+  }
+
+  /** Minimum spacing between decoded keyframes (0 = decode every keyframe). */
+  setThumbnailInterval(ms: number): void {
+    this._thumbnailIntervalMs = Math.max(0, ms);
+  }
+
   decode(nalus: Uint8Array[], pts: number, isKeyframe: boolean): void {
     if (this._closed || !this._configured) return;
+    if (this._keyframeOnly) {
+      if (!isKeyframe) return;
+      if (this._thumbnailIntervalMs > 0) {
+        const now = performance.now();
+        if (now - this._lastKeyframeAt < this._thumbnailIntervalMs) return;
+        this._lastKeyframeAt = now;
+      }
+    }
 
     if (this._mode === 'wasm') {
       return this._decodeWasm(nalus, pts, isKeyframe);
