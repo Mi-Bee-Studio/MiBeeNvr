@@ -37,6 +37,9 @@ func normalizePicture(p *hevc.Picture, scratch *normalizeScratch) (yuvFrameView,
 	if w <= 0 || h <= 0 || w%2 != 0 || h%2 != 0 {
 		return yuvFrameView{}, fmt.Errorf("%w: unsupported dimensions %dx%d", ErrUnsupportedBitstream, w, h)
 	}
+	if p.CropX < 0 || p.CropY < 0 {
+		return yuvFrameView{}, fmt.Errorf("%w: negative crop origin (%d,%d)", ErrUnsupportedBitstream, p.CropX, p.CropY)
+	}
 	if p.ChromaFormat < 0 || p.ChromaFormat > 3 {
 		return yuvFrameView{}, fmt.Errorf("%w: unknown chroma format %d", ErrUnsupportedBitstream, p.ChromaFormat)
 	}
@@ -48,11 +51,12 @@ func normalizePicture(p *hevc.Picture, scratch *normalizeScratch) (yuvFrameView,
 	if p.Y16 == nil && p.Cb16 == nil && p.Cr16 == nil &&
 		p.ChromaFormat == 1 && p.BitDepth == 8 && p.BitDepthC == 8 &&
 		p.StrideY > 0 && p.StrideC > 0 &&
-		p.CropX >= 0 && p.CropY >= 0 && p.CropX%2 == 0 && p.CropY%2 == 0 {
+		p.CropX%2 == 0 && p.CropY%2 == 0 {
 		cw, ch := w/2, h/2
 		yOff := p.CropY*p.StrideY + p.CropX
 		cOff := (p.CropY/2)*p.StrideC + p.CropX/2
-		if planeFits(p.Y, yOff, p.StrideY, w, h) &&
+		if p.CropX+w <= p.StrideY && p.CropX/2+cw <= p.StrideC &&
+			planeFits(p.Y, yOff, p.StrideY, w, h) &&
 			planeFits(p.Cb, cOff, p.StrideC, cw, ch) &&
 			planeFits(p.Cr, cOff, p.StrideC, cw, ch) {
 			return yuvFrameView{
@@ -213,7 +217,7 @@ func planeFitsAny(p *hevc.Picture, c, xOff, yOff, stride, w, h int) bool {
 	default:
 		p8, p16 = p.Cr, p.Cr16
 	}
-	if stride <= 0 {
+	if stride <= 0 || xOff < 0 || yOff < 0 || xOff+w > stride {
 		return false
 	}
 	if p16 != nil {

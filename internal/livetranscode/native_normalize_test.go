@@ -145,4 +145,24 @@ func TestNormalizePicture_Errors(t *testing.T) {
 	p := &hevc.Picture{Width: 5, Height: 2, CropW: 5, CropH: 2, ChromaFormat: 1, BitDepth: 8, BitDepthC: 8, StrideY: 5, StrideC: 3, Y: make([]byte, 10), Cb: make([]byte, 6), Cr: make([]byte, 6)}
 	_, err := normalizePicture(p, &normalizeScratch{})
 	require.Error(t, err)
+
+	negCrop := &hevc.Picture{
+		Width: 8, Height: 4,
+		CropX: -2, CropY: 1, CropW: 4, CropH: 2,
+		ChromaFormat: 1, BitDepth: 8, BitDepthC: 8,
+		StrideY: 8, StrideC: 4,
+		Y: make([]byte, 32), Cb: make([]byte, 16), Cr: make([]byte, 16),
+	}
+	_, err = normalizePicture(negCrop, &normalizeScratch{})
+	require.ErrorIs(t, err, ErrUnsupportedBitstream)
+
+	strideOverrun := &hevc.Picture{
+		Width: 8, Height: 4,
+		CropX: 6, CropY: 0, CropW: 4, CropH: 2,
+		ChromaFormat: 1, BitDepth: 8, BitDepthC: 8,
+		StrideY: 8, StrideC: 4,
+		Y: make([]byte, 64), Cb: make([]byte, 32), Cr: make([]byte, 32),
+	}
+	_, err = normalizePicture(strideOverrun, &normalizeScratch{})
+	require.ErrorIs(t, err, ErrUnsupportedBitstream)
 }
