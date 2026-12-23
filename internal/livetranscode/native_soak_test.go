@@ -29,6 +29,7 @@ type soakStreamResult struct {
 	Dropped      int64  `json:"dropped"`
 	Corrupt      int64  `json:"corrupt"`
 	PreSync      int64  `json:"pre_sync"`
+	PaceRealigns int64  `json:"pace_realigns"`
 	OutputBytes  int64  `json:"output_bytes"`
 	EngineError  string `json:"engine_error,omitempty"`
 	WriteErrText string `json:"write_error,omitempty"`
@@ -36,6 +37,7 @@ type soakStreamResult struct {
 
 type soakReport struct {
 	DurationSec        float64            `json:"duration_s"`
+	ElapsedSec         float64            `json:"elapsed_s"`
 	Streams            int                `json:"streams"`
 	FramesPerClip      int                `json:"frames_per_clip"`
 	FPS                int                `json:"fps"`
@@ -136,13 +138,17 @@ func TestNativeSoak(t *testing.T) {
 					// Output is drained promptly; counters come from Stats().
 				}
 			}()
+			due := time.Now()
 			for frame := 0; ; frame++ {
-				elapsed := time.Since(start)
-				if elapsed >= duration {
+				if time.Since(start) >= duration {
 					break
 				}
-				target := time.Duration(frame) * frameInterval
-				if d := target - elapsed; d > 0 {
+				var realigned bool
+				due, realigned = soakNextDue(due, time.Now(), frameInterval)
+				if realigned {
+					res.PaceRealigns++
+				}
+				if d := time.Until(due); d > 0 {
 					timer := time.NewTimer(d)
 					select {
 					case <-ctx.Done():
@@ -152,6 +158,7 @@ func TestNativeSoak(t *testing.T) {
 					case <-timer.C:
 					}
 				}
+				due = due.Add(frameInterval)
 				au := aus[frame%len(aus)]
 				pts := int64(frame) * frameTicks
 				if err := eng.WriteInput(pts, au); err != nil {
@@ -237,6 +244,7 @@ func TestNativeSoak(t *testing.T) {
 
 	report := soakReport{
 		DurationSec:       duration.Seconds(),
+		ElapsedSec:        time.Since(start).Seconds(),
 		Streams:           streams,
 		FramesPerClip:     len(aus),
 		FPS:               fps,
@@ -310,6 +318,18 @@ func TestNativeSoak(t *testing.T) {
 		duration.Seconds(), streams, len(samples), len(post), report.WarmupRSSMinMB, report.WarmupRSSMaxMB,
 		report.RSSVariationPct, report.GoroutinesWarmup, report.GoroutinesLast, report.GoroutineGrowthPct, report.Failures)
 	require.Empty(t, report.Failures)
+}
+
+// soakNextDue keeps the paced feeder on a fixed cadence without catching up
+// in a burst after a host scheduler pause. If the next slot is more than one
+// frame interval late, realign to one interval from now: the AU sequence stays
+// continuous (no HEVC reference-chain break) while the bounded input queue is
+// not flooded with missed ticks at once.
+func soakNextDue(due, now time.Time, interval time.Duration) (time.Time, bool) {
+	if now.Sub(due) > interval {
+		return now.Add(interval), true
+	}
+	return due, false
 }
 
 func envInt(t *testing.T, key string, def int) int {

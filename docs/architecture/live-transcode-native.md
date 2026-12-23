@@ -146,12 +146,32 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
   frames or pre-sync drops (3,599,292,958 output bytes each, average
   3999 kbps). Post-warmup RSS 181.9–187.5 MB (mean 185.2 MB, variation 3.02%,
   gate <10%); goroutines 11→9 (growth −18.2%, gate <5%); failures: none.
-- 24 h two-stream 1080p30 soak is still in progress (started
-  2026-12-22T16:32Z); its result will be appended when complete.
+- 24 h run #1 (5 min warmup, 5 min samples): **FAIL** — ended after
+  15 h 34 m (56,078 s). Both streams hit the fatal bounded-queue limit
+  simultaneously (`input queue full`, depths 28/30; output queue 0), with no
+  corrupt, dropped, duplicated or pre-sync frames; goroutines stayed 9→9
+  (0%). RSS rose 187.3→225.6 MB during the first ~2 h of Go heap warm-up,
+  then plateaued at 220.1–225.6 MB (2.49% variation from 2 h to failure).
+  The post-5 min window variation of 17.36% failed the <10% gate because the
+  warmup was too short; the steady state shows no leak.
+- Root cause / harness fix: both streams failed at the same moment while
+  their output queues were drained, consistent with a brief host scheduling
+  pause. The old soak feeder kept an absolute frame schedule and caught up
+  missed slots in a burst after a pause (>1 s), which floods the 30-slot
+  input queue (1 s at 30 fps). `soakNextDue` now realigns to one interval
+  after a missed slot (`TestSoakNextDue_NoCatchUpBurst`), preserving the AU
+  sequence without a catch-up burst. Validated by injecting a 3 s SIGSTOP
+  into a 60 s two-stream run: both streams realigned once, with zero
+  write/engine errors and PASS.
+- 24 h run #2 (fixed feeder, 2 h warmup, 5 min samples): in progress; result
+  will be appended when complete.
 - Harness commands:
   `NATIVE_BENCH_HEVC=clip.h265 go test ./internal/livetranscode -run
   TestNativeBenchmarkReport -v` (set `NATIVE_BENCH_PACE=1` for the latency
-  run) and `NATIVE_SOAK_HEVC=clip.h265 NATIVE_SOAK_DURATION=2h go test
+  run), `NATIVE_SOAK_HEVC=clip.h265 NATIVE_SOAK_DURATION=2h go test
+  ./internal/livetranscode -run TestNativeSoak -v -timeout 0`, and for the
+  24 h run `NATIVE_SOAK_HEVC=clip.h265 NATIVE_SOAK_DURATION=24h
+  NATIVE_SOAK_WARMUP=2h NATIVE_SOAK_SAMPLE_INTERVAL=5m go test
   ./internal/livetranscode -run TestNativeSoak -v -timeout 0`.
 
 ### Gate outcome (2026-12-23)
@@ -182,7 +202,10 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
 
 ## Limitations / follow-ups
 
-- 2 h two-stream soak passed; the 24 h soak is still in progress. Default
+- 2 h two-stream soak passed. 24 h run #1 failed at 15 h 34 m
+  (simultaneous input-queue overflow after a host scheduling pause, amplified
+  by the feeder's catch-up burst; RSS gate also used too short a warmup).
+  Run #2 with the realigned feeder and a 2 h warmup is in progress. Default
   switch is intentionally not done.
 - CPU parity gate not met on software-only x86 with the current HEVC decoder;
   keep native opt-in and track as follow-up.
