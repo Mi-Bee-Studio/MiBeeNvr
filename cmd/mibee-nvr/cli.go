@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,8 +95,13 @@ func cmdHealth() {
 }
 
 // runHealth probes the NVR health endpoint once and returns the failure.
+// addr is server.listen, which may be port-only (":9090") or carry a host
+// ("0.0.0.0:9090", "[::]:9090", a NIC IP). listenHostOf maps wildcards to
+// localhost; concatenating "localhost"+addr would produce
+// "localhost0.0.0.0:9090" and break the container healthcheck.
 func runHealth(addr string) error {
-	resp, err := http.Get("http://localhost" + addr + "/api/health")
+	probe := net.JoinHostPort(listenHostOf(addr), listenPortOf(addr))
+	resp, err := http.Get("http://" + probe + "/api/health")
 	if err != nil {
 		return err
 	}
@@ -236,7 +242,8 @@ func runInit(opts initOptions, stdout io.Writer) error {
 	_, _ = fmt.Fprintln(stdout, "\nNext steps:")
 	fmt.Fprintf(stdout, "  1. Edit %s to add your cameras\n", opts.cfgPath)
 	fmt.Fprintf(stdout, "  2. Run: ./mibee-nvr -config %s\n", opts.cfgPath)
-	fmt.Fprintf(stdout, "  3. Open http://localhost%s in your browser\n", opts.listenAddr)
+	uiAddr := net.JoinHostPort(listenHostOf(opts.listenAddr), listenPortOf(opts.listenAddr))
+	fmt.Fprintf(stdout, "  3. Open http://%s in your browser\n", uiAddr)
 	return nil
 }
 
