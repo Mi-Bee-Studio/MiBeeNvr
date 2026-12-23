@@ -747,6 +747,7 @@ function handleWebGpuLost() {
     if (document.hidden) return;
     // Playing-state gate: don't infer before the stream is live.
     if (streamState !== 'playing') return;
+    if (!aiAllowed) return;
     if (!aiRegistered || !aiEnabled) return;
     // Busy guard: the inference client ALSO guards per-camera in-flight detects,
     // but this local flag short-circuits before the clone cost.
@@ -917,14 +918,17 @@ function handleWebGpuLost() {
   });
 
   // If the wall demotes this tile, release its detector in the shared worker.
+  // Unconditional (and idempotent): registration is async, so at the moment
+  // the switch flips aiRegistered may still be false while an ORT init is in
+  // flight. Clearing the flags stops the "AI loading" state now; the post-
+  // register guard in initAiDetection handles the late completion.
   $effect(() => {
     if (aiAllowed) return;
-    if (aiRegistered) {
-      getInferenceClient().disposeCamera(cameraId);
-      aiRegistered = false;
-      aiEnabled = false;
-      detections = [];
-    }
+    getInferenceClient().disposeCamera(cameraId);
+    aiRegistered = false;
+    aiEnabled = false;
+    aiInitializing = false;
+    detections = [];
   });
 
   // Visibility: REMOVED. There used to be a $effect here that read `tabVisible`
