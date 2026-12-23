@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	ftpserverlib "github.com/fclairamb/ftpserverlib"
 	"github.com/stretchr/testify/assert"
@@ -82,6 +83,25 @@ func TestListenIPv4Wildcard(t *testing.T) {
 	addr, ok := ln.Addr().(*net.TCPAddr)
 	require.True(t, ok)
 	require.NotNil(t, addr.IP.To4(), "expected IPv4 wildcard, got %s", addr)
+}
+
+// Start must unblock when Stop closes the server: the hot runtime slot
+// cancels its context and waits for Start to return before rebinding.
+func TestStartStopUnblocks(t *testing.T) {
+	srv, _ := newTestServer(t)
+	srv.addr = "127.0.0.1:0"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- srv.Start(ctx) }()
+	time.Sleep(150 * time.Millisecond) // let it bind before stopping
+	require.NoError(t, srv.Stop())
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Start did not return after Stop")
+	}
 }
 
 func TestNewServer(t *testing.T) {

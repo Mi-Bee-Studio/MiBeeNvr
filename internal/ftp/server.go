@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/slogx"
@@ -36,8 +37,15 @@ type Server struct {
 	password   string
 	storageMgr *storage.Manager
 	db         *storage.DB
-	ftpServer  *ftpserverlib.FtpServer
-	listener   net.Listener
+
+	// mu guards the hot start/stop hand-off (runtime services can toggle FTP
+	// while the process runs): ftpServer/listener are written by Start and
+	// read by Close; ready closes once Listen has completed so Close never
+	// calls Stop on a half-initialized server.
+	mu        sync.Mutex
+	ftpServer *ftpserverlib.FtpServer
+	listener  net.Listener
+	ready     chan struct{}
 }
 
 // NewServer creates a new FTP server bound to addr with the given credentials.
@@ -77,14 +85,31 @@ func (s *Server) Start(ctx context.Context) error {
 		_ = ln.Close()
 		return err
 	}
-	s.listener = ln
 	ftpServer := ftpserverlib.NewFtpServer(s)
+	ready := make(chan struct{})
+	s.mu.Lock()
+	s.listener = ln
 	s.ftpServer = ftpServer
+	s.ready = ready
+	s.mu.Unlock()
 
 	if err := ftpServer.Listen(); err != nil {
+		close(ready)
 		_ = ln.Close()
-		s.listener = nil
+		s.mu.Lock()
+		s.listener, s.ftpServer, s.ready = nil, nil, nil
+		s.mu.Unlock()
 		return fmt.Errorf("ftp: failed to listen on %s: %w", s.addr, err)
+	}
+	close(ready)
+	select {
+	case <-ctx.Done(): // cancelled between bind and serve: unwind, don't block
+		_ = ftpServer.Stop()
+		s.mu.Lock()
+		s.listener, s.ftpServer, s.ready = nil, nil, nil
+		s.mu.Unlock()
+		return ctx.Err()
+	default:
 	}
 
 	go func() {
@@ -103,10 +128,16 @@ func (s *Server) Stop() error {
 
 // Close stops the FTP server if it is running. Safe to call multiple times.
 func (s *Server) Close() {
-	if s.ftpServer != nil {
-		_ = s.ftpServer.Stop()
+	s.mu.Lock()
+	ftpServer, ready := s.ftpServer, s.ready
+	s.ftpServer, s.listener, s.ready = nil, nil, nil
+	s.mu.Unlock()
+	if ftpServer != nil {
+		if ready != nil {
+			<-ready // Listen finished (or failed): Stop is now safe
+		}
+		_ = ftpServer.Stop()
 	}
-	s.listener = nil
 }
 
 // ---- MainDriver interface (ftpserverlib) ----
@@ -120,8 +151,11 @@ func (s *Server) GetSettings() (*ftpserverlib.Settings, error) {
 	// Start owns the listener so the socket family follows ListenNetwork;
 	// ftpserverlib uses it verbatim when set. Nil before Start (tests and
 	// direct GetSettings callers) keeps the plain ListenAddr path.
-	if s.listener != nil {
-		settings.Listener = s.listener
+	s.mu.Lock()
+	listener := s.listener
+	s.mu.Unlock()
+	if listener != nil {
+		settings.Listener = listener
 	}
 
 	if s.portRange != "" {

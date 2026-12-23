@@ -44,13 +44,16 @@ func buildAppDeps(cfg *config.Config, configPath string) (*appDeps, func(), erro
 		deps.db.Close()
 		return nil, nil, err
 	}
+	// Optional runtime services (FTP/SNTP/discovery/mDNS/pprof): one hot
+	// manager so the settings UI can start/stop them without a restart.
+	// MUST exist before buildHTTPDeps: that builder wires
+	// handler.SetOnServicesChanged(deps.runtime.Apply), and a nil manager
+	// silently left the UI toggles persisting config without applying it.
+	deps.runtime = newRuntimeServices(cfg, deps.store, deps.db, deps.credProbeSvc)
 	if err := buildHTTPDeps(deps, flvMgr, gbLibEvents, tlSourceDeleter, snapCapturer, triggerDispatcher); err != nil {
 		deps.startupBgCancel()
 		return nil, nil, err
 	}
-	// Optional runtime services (FTP/SNTP/discovery/mDNS/pprof): one hot
-	// manager so the settings UI can start/stop them without a restart.
-	deps.runtime = newRuntimeServices(cfg, deps.store, deps.db, deps.credProbeSvc)
 
 	cleanup := func() {
 		api.StopAuditLogger()
