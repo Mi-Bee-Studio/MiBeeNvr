@@ -3,10 +3,14 @@
 # Action for a hacs/default inclusion PR (#878).
 name: hassfest
 
+# Only the HA integration can change what this validates -- run on its paths,
+# keep the daily schedule as the upstream-drift sentinel.
 on:
   push:
     branches: [main]
+    paths: ['custom_components/**', '.github/workflows/hassfest.yml']
   pull_request:
+    paths: ['custom_components/**', '.github/workflows/hassfest.yml']
   schedule:
     - cron: "33 3 * * *"
 

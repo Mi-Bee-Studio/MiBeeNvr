@@ -2,10 +2,14 @@
 # before a hacs/default inclusion PR (#878).
 name: hacs
 
+# Only the HA integration can change what these validate -- run on its paths,
+# keep the daily schedule as the upstream-drift sentinel.
 on:
   push:
     branches: [main]
+    paths: ['custom_components/**', 'hacs.json', '.github/workflows/hacs.yml']
   pull_request:
+    paths: ['custom_components/**', 'hacs.json', '.github/workflows/hacs.yml']
   schedule:
     - cron: "18 4 * * *"
 

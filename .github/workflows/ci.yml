@@ -17,16 +17,20 @@ jobs:
       fail-fast: false
       matrix:
         # Shards run on separate runners in parallel; each keeps default
-        # package parallelism inside. Split biased so the historically heavy
-        # packages land ~evenly (api+camera+merge vs middleware+tests+recorder,
-        # measured 2026-10-15; re-balance if a shard becomes the straggler).
+        # package parallelism inside. The split is resolved by
+        # tests/ci_shard.py from measured per-package costs
+        # (tests/ci-shard-weights.txt, LPT-balanced) -- a directory-based
+        # split drifts: the old grep split left one shard with two thirds of
+        # the test time (8.8 min vs 6.2 min average, measured 2026-12-22) and
+        # decided the whole CI wall time. Update the weights when a package's
+        # cost drifts.
         # The p2psdk leg gets a runner of its own: its realtime-protocol tests
         # (in-process WebRTC handshakes, relay routing) hit component-internal
         # abandon deadlines when other test binaries run -race alongside —
         # wider test-side waits cannot rescue a connection the stack already
         # gave up on (2026-10-15: five CI failures with a drifting failure
         # set, all in that subtree; local -race runs incl. WSL all green).
-        shard: [a, b, p2psdk]
+        shard: ['0', '1', '2', 'p2psdk']
     steps:
       - uses: actions/checkout@v5
 
@@ -38,11 +42,7 @@ jobs:
 
       - name: Test
         run: |
-          case ${{ matrix.shard }} in
-            a)       PKGS=$(go list ./... | grep -E '/(api|camera|merge)$') ;;
-            b)       PKGS=$(go list ./... | grep -v '/internal/p2psdk' | grep -vE '/(api|camera|merge)$') ;;
-            p2psdk)  PKGS="./internal/p2psdk/..." ;;
-          esac
+          PKGS=$(python3 tests/ci_shard.py --shard ${{ matrix.shard }} --shards 3)
           test -n "$PKGS" || { echo "shard ${{ matrix.shard }} resolved to no packages"; exit 1; }
           go test -race -timeout 10m -coverprofile=coverage-${{ matrix.shard }}.out $PKGS
 
@@ -168,6 +168,11 @@ jobs:
       - name: Lint markdown fences (MD040)
         run: npx --yes markdownlint-cli2
 
+      # Unit tests for the CI shard resolver (tests/ci_shard.py): every
+      # package must land in exactly one shard and p2psdk must stay isolated.
+      - name: Test CI shard resolver
+        run: python3 tests/test_ci_shard.py
+
       # Relative links must resolve inside the repo (#412): the website docs
       # center syncs docs/{zh,en}/ and maps repo-relative links to site pages —
       # a renamed file silently turns them into 404s without this check.
@@ -231,7 +236,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-chromium
+          key: ms-playwright-${{ runner.os }}-chromium-${{ hashFiles('web/package-lock.json') }}
 
       - name: SPA console smoke
         run: |
