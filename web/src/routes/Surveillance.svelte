@@ -17,7 +17,7 @@
   import { WALL_TEMPLATES, wallGeometry, getWallTemplate, tileQualityFor, wallRowEstimate, fillSelection, CLASSIC_GRID_SIZE, type WallTemplate } from '$lib/wall-layouts';
   import { getGridQuality, toggleGridQuality } from '$lib/stream-quality.svelte';
   import { computeWallFit, WALL_GAP_DEFAULT } from '$lib/wall-fit';
-  import { isWallMode, setWallKiosk, isAppChromeHidden, isWallToolbarHidden, setWallFullscreen } from '$lib/wall-mode.svelte';
+  import { isWallMode, setWallKiosk, isAppChromeHidden, isWallToolbarHidden, setWallFullscreen, isWallLowPower } from '$lib/wall-mode.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
   import type { WallPreset } from '$lib/wall-presets';
   import { listWallPresets } from '$lib/wall-presets';
@@ -147,9 +147,10 @@
       expanded: expandedCameraId !== null,
     }),
   );
-  // Per-tile throttling only matters once the wall is denser than the classic
-  // four: below that everything stays live (the calibrated default).
-  const wallThrottle = $derived(wallFitActive && cameras.length > CLASSIC_GRID_SIZE);
+  // Per-tile throttling is opt-in (Settings → Surveillance wall → Low-power)
+  // and only matters once the wall is denser than the classic four: below that
+  // everything stays live (the calibrated default).
+  const wallThrottle = $derived(wallFitActive && cameras.length > CLASSIC_GRID_SIZE && isWallLowPower());
 
   $effect(() => {
     if (rotationSecs <= 0 || !photoWallActive || rotationPaused || !tabVisible || routeSuspended || expandedCameraId || configOpen) return;
@@ -1254,7 +1255,7 @@
                 suspended={expandedCameraId !== null && expandedCameraId !== camera.id}
                 streamUrl={getStreamUrl(camera.id)}
                 quality={tileQuality(index)}
-                renderMaxDpr={wallFitActive ? 1 : 2}
+                renderMaxDpr={wallThrottle ? 1 : 2}
                 keyframeOnly={wallThrottle && expandedCameraId === null && index >= featuredTileCount}
                 thumbnailIntervalMs={wallThrottle ? 3000 : 0}
                 aiAllowed={!wallThrottle || expandedCameraId !== null}

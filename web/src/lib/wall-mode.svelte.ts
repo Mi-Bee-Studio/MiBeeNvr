@@ -1,11 +1,15 @@
 // Reactive wall/kiosk state shared by the Header, the wall route and the
 // fullscreen button. Pure decisions live in wall-mode.ts.
-import { getPreference, setPreference } from './preferences';
+import {
+  isWallKioskEnabled,
+  setWallKioskEnabled,
+  isWallLowPowerEnabled,
+  setWallLowPowerEnabled,
+} from './preferences';
 import { shouldHideAppChrome, shouldHideWallToolbar } from './wall-mode';
 
-const KIOSK_PREF = 'wall_kiosk';
-
-let kiosk = $state(getPreference<boolean>(KIOSK_PREF, false));
+let kiosk = $state(isWallKioskEnabled());
+let lowPower = $state(isWallLowPowerEnabled());
 let fullscreen = $state(false);
 let pinned = $state(false);
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -29,13 +33,23 @@ export function isWallMode(): boolean {
   return kiosk || fullscreen;
 }
 
+/** Low-power wall optimizations (default off; see preferences). */
+export function isWallLowPower(): boolean {
+  return lowPower;
+}
+
+export function setWallLowPower(on: boolean): void {
+  lowPower = on;
+  setWallLowPowerEnabled(on);
+}
+
 export function isWallChromePinned(): boolean {
   return pinned;
 }
 
 export function setWallKiosk(on: boolean): void {
   kiosk = on;
-  setPreference(KIOSK_PREF, on);
+  setWallKioskEnabled(on);
   if (!on) {
     pinned = false;
     clearHideTimer();

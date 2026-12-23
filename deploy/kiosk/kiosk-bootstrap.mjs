@@ -17,7 +17,10 @@ const PORT = Number(process.env.CDP_PORT || 9222);
 const ORIGIN = (process.env.NVR_URL || '').replace(/\/$/, '');
 const USER = process.env.NVR_USER || 'admin';
 const PASS = process.env.NVR_PASS || '';
-const WALL_HASH = '#/surveillance?kiosk=1';
+// No ?kiosk=1 here: the wall presentation is a user setting (Settings →
+// Surveillance wall), off by default. The flag remains available as a
+// one-shot override in the URL.
+const WALL_HASH = '#/surveillance';
 const WALL_URL = ORIGIN + '/' + WALL_HASH;
 const CHECK_MS = 30000;
 

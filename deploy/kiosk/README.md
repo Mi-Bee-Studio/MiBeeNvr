@@ -3,11 +3,14 @@
 Turns any screen with a Chromium browser into an always-on MiBee NVR wall:
 autostart, no login prompt, fullscreen, no distracting chrome.
 
-The SPA does the visual part: opening `#/surveillance?kiosk=1` hides the app
-header and the wall toolbar, and fits the camera grid to the screen while
-keeping every tile's aspect ratio. The chrome comes back from the top edge,
-a tap, or the `H` key. Entering browser fullscreen has the same effect even
-without the kiosk flag.
+The SPA does the visual part. In **Settings → Surveillance wall** enable
+**Wall mode** (off by default, per browser): it hides the app header and the
+wall toolbar and fits the camera grid to the screen while keeping every
+tile's aspect ratio. The chrome comes back from the top edge, a tap, or the
+`H` key. Entering browser fullscreen has the same effect even without the
+setting. The same panel also has the opt-in **Low-power optimization** toggle.
+
+`#/surveillance?kiosk=1` remains available as a one-shot override.
 
 ## Install on the device
 
