@@ -649,6 +649,10 @@ function handleWebGpuLost() {
 
   async function initAiDetection() {
     if (aiRegistered || aiInitializing) return;
+    // The wall can turn inference off while the async registration below is
+    // still in flight; check again after it resolves (a plain effect cannot:
+    // aiRegistered only becomes true afterwards).
+    if (!aiAllowed) return;
     aiInitializing = true;
     aiError = null;
     try {
@@ -689,6 +693,13 @@ function handleWebGpuLost() {
       });
       aiRegistered = true;
       aiEnabled = true;
+      if (!aiAllowed) {
+        client.disposeCamera(cameraId);
+        aiRegistered = false;
+        aiEnabled = false;
+        detections = [];
+        return;
+      }
       aiEventReporter?.dispose();
       aiEventReporter = new BrowserEventReporter({
         cameraId,
