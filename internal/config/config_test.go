@@ -49,9 +49,11 @@ func TestDefaultsApplied(t *testing.T) {
 	require.Equal(t, "1h", cfg.Cleanup.CheckInterval)
 	require.Equal(t, 85, cfg.Cleanup.DiskThresholdPercent)
 	require.Equal(t, 2121, cfg.FTP.Port)
-	require.Equal(t, true, *cfg.FTP.Enabled)
-	require.Equal(t, true, *cfg.WebDAV.Enabled)
+	require.False(t, *cfg.FTP.Enabled)
+	require.False(t, *cfg.WebDAV.Enabled)
 	require.Equal(t, "/dav", cfg.WebDAV.PathPrefix)
+	require.False(t, *cfg.Server.RTSP.Enabled)
+	require.False(t, cfg.TimeSync.SNTP.EnabledOrDefault())
 	require.Equal(t, "Local", cfg.Timezone)
 }
 
@@ -96,14 +98,14 @@ func TestFTPNotConfigured(t *testing.T) {
 	cfg := &Config{}
 	cfg.ApplyDefaults()
 	require.NotNil(t, cfg.FTP.Enabled)
-	require.Equal(t, true, *cfg.FTP.Enabled) // should default to true
+	require.False(t, *cfg.FTP.Enabled) // minimal service set: off by default
 }
 
 func TestWebDAVNotConfigured(t *testing.T) {
 	cfg := &Config{}
 	cfg.ApplyDefaults()
 	require.NotNil(t, cfg.WebDAV.Enabled)
-	require.Equal(t, true, *cfg.WebDAV.Enabled) // should default to true
+	require.False(t, *cfg.WebDAV.Enabled) // should default to true
 }
 
 func TestSave(t *testing.T) {
@@ -963,7 +965,7 @@ func TestApplyDefaultsFTP(t *testing.T) {
 	require.Equal(t, 2121, cfg.FTP.Port)
 	require.Equal(t, "2122-2140", cfg.FTP.PassivePortRange)
 	require.NotNil(t, cfg.FTP.Enabled)
-	require.True(t, *cfg.FTP.Enabled)
+	require.False(t, *cfg.FTP.Enabled)
 }
 
 // 0.10.0+: combined protocol strings are rejected by Validate.

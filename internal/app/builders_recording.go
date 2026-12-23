@@ -18,7 +18,6 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/credprobe"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/merge"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/sntp"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timelapse"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timesync"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/transcoding"
@@ -203,8 +202,11 @@ func buildRecordingDeps(deps *appDeps) {
 	// Camera time-sync (#time-sync): shared service for the auto loop, the
 	// manual API operations and the cached clock statuses. The SNTP-enabled
 	// probe closes over the server below (nil-safe when disabled).
-	deps.sntpServer = sntp.NewServer(cfg.TimeSync.SNTP.Listen)
-	deps.timeSyncSvc = timesync.New(cfg.TimeSync, camMgr, deps.eventBus, deps.sntpServer.Running)
+	// The SNTP server itself is owned by runtimeServices (hot-toggleable);
+	// time-sync only needs a live "is it bound?" probe for its status payload.
+	deps.timeSyncSvc = timesync.New(cfg.TimeSync, camMgr, deps.eventBus, func() bool {
+		return deps.runtime != nil && deps.runtime.SNTPRunning()
+	})
 	// Default-credential probe (#credprobe): config-file-only feature; acts
 	// at autodiscover-enroll time.
 	deps.credProbeSvc = credprobe.New(cfg.CredentialProbe, deps.db, camMgr)

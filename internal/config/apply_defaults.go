@@ -126,12 +126,13 @@ func applyConfigDefaults(cfg *Config) {
 		enabled := true
 		cfg.Server.Discovery.MDNS.Enabled = &enabled
 	}
-	// RTSP output server (#522): on by default — same LAN exposure posture as
-	// the public HTTP-FLV live endpoint, and the #499 promise is
-	// works-out-of-the-box pull URLs. A bind failure (e.g. MediaMTX already on
-	// 8554) logs an error without affecting the rest of the app.
+	// RTSP output server (#522): off by default. It is an extra always-on
+	// listener on a low-power box; users who need pull URLs enable it in
+	// Settings → Streaming (the card edits server.rtsp.*). A bind failure
+	// (e.g. MediaMTX already on 8554) logs an error without affecting the
+	// rest of the app.
 	if cfg.Server.RTSP.Enabled == nil {
-		enabled := true
+		enabled := false
 		cfg.Server.RTSP.Enabled = &enabled
 	}
 	if cfg.Server.RTSP.Port == 0 {
@@ -181,11 +182,12 @@ func applyConfigDefaults(cfg *Config) {
 		v := false
 		cfg.Auth.LocalBypass = &v
 	}
-	// FTP
+	// FTP: off by default (minimal out-of-the-box service set for low-power
+	// devices). Enable it in Settings → Services when file upload/access is
+	// actually needed.
 	if cfg.FTP.Enabled == nil {
-		// set default to true only if not configured by user
 		cfg.FTP.Enabled = new(bool)
-		*cfg.FTP.Enabled = true
+		*cfg.FTP.Enabled = false
 	}
 	if cfg.FTP.Port == 0 {
 		cfg.FTP.Port = 2121
@@ -215,11 +217,11 @@ func applyConfigDefaults(cfg *Config) {
 	}
 	// MQTT
 	// default false already
-	// WebDAV
+	// WebDAV: off by default (same minimal-service policy as FTP). Enable it
+	// in Settings → Storage when file access is needed.
 	if cfg.WebDAV.Enabled == nil {
-		// set default to true only if not configured by user
 		cfg.WebDAV.Enabled = new(bool)
-		*cfg.WebDAV.Enabled = true
+		*cfg.WebDAV.Enabled = false
 	}
 	if strings.TrimSpace(cfg.WebDAV.PathPrefix) == "" {
 		cfg.WebDAV.PathPrefix = "/dav"

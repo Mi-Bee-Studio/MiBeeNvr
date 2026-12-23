@@ -41,9 +41,10 @@ type SNTPServerConfig struct {
 	Advertise string `yaml:"advertise,omitempty" json:"advertise,omitempty"`
 }
 
-// EnabledOrDefault resolves the three-state enabled flag.
+// EnabledOrDefault resolves the three-state enabled flag. Off unless the
+// user turns it on: the NTP listener is an optional LAN service.
 func (s SNTPServerConfig) EnabledOrDefault() bool {
-	return s.Enabled == nil || *s.Enabled
+	return s.Enabled != nil && *s.Enabled
 }
 
 // AutoTimeSyncConfig configures the automatic camera clock correction loop.
@@ -142,9 +143,11 @@ type CredentialProbeCandidate struct {
 	Password string `yaml:"password" json:"password"`
 }
 
-// EnabledOrDefault resolves the three-state enabled flag.
+// EnabledOrDefault resolves the three-state enabled flag. Off unless the
+// operator opts in: probing cameras with factory-default credentials is a
+// deliberate, security-sensitive action.
 func (c CredentialProbeConfig) EnabledOrDefault() bool {
-	return c.Enabled == nil || *c.Enabled
+	return c.Enabled != nil && *c.Enabled
 }
 
 // AttemptIntervalOrDefault returns the inter-attempt pause with default applied.

@@ -18,7 +18,6 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/dlna"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/doorbell"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ftp"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mqtt"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/notify"
@@ -367,18 +366,6 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 		if deps.healthMgr != nil {
 			deps.healthMgr.SetAlertSink(svc)
 		}
-	}
-
-	// Step 10: Optional FTP server
-	if cfg.FTP.Enabled != nil && *cfg.FTP.Enabled {
-		ftpAddr := config.ListenAddr(cfg.FTP.Port)
-		ftpUser, ftpPass := cfg.Auth.Username, cfg.Auth.Password
-		if cfg.FTP.Username != "" && cfg.FTP.Password != "" {
-			ftpUser, ftpPass = cfg.FTP.Username, cfg.FTP.Password
-		} else {
-			slog.Warn("ftp: 未设置独立凭据,回退到管理员账号——FTP 为明文协议,建议配置 ftp.username/ftp.password / dedicated ftp.username/password recommended (FTP is cleartext)")
-		}
-		deps.ftpServer = ftp.NewServer(ftpAddr, cfg.FTP.PassivePortRange, ftpUser, ftpPass, store, db)
 	}
 
 	// Step 10b: Optional DLNA media server (#970) — SSDP + ContentDirectory

@@ -48,6 +48,9 @@ func buildAppDeps(cfg *config.Config, configPath string) (*appDeps, func(), erro
 		deps.startupBgCancel()
 		return nil, nil, err
 	}
+	// Optional runtime services (FTP/SNTP/discovery/mDNS/pprof): one hot
+	// manager so the settings UI can start/stop them without a restart.
+	deps.runtime = newRuntimeServices(cfg, deps.store, deps.db, deps.credProbeSvc)
 
 	cleanup := func() {
 		api.StopAuditLogger()

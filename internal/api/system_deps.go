@@ -111,4 +111,8 @@ func (h *Handler) SetOnRTMPChanged(fn func() error)       { h.onRTMPChanged = fn
 func (h *Handler) SetOnSRTChanged(fn func() error)        { h.onSRTChanged = fn }
 func (h *Handler) SetOnRTSPOutputChanged(fn func() error) { h.onRTSPOutputChanged = fn }
 
+// SetOnServicesChanged wires the optional-runtime-services reconcile hook
+// (FTP/SNTP/discovery/mDNS/pprof) used by PUT /api/settings/services.
+func (h *Handler) SetOnServicesChanged(fn func() error) { h.onServicesChanged = fn }
+
 func (h *Handler) SetStorageMigrator(m StorageMigrator) { h.migrationMgr = m }

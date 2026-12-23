@@ -30,7 +30,7 @@
   // password is never returned by the API — passwordTyped is what the user
   // entered this session (blank = keep current), clearAuth queues
   // clear_credentials for the next save.
-  let rtspEnabled = $state(true);
+  let rtspEnabled = $state(false);
   let rtspPort = $state(8554);
   let rtspUsername = $state('');
   let rtspPasswordTyped = $state('');
@@ -46,7 +46,7 @@
   let originalSnapshot = $state('');
   let originalRtmpEnabled = $state(false);
   let originalSrtEnabled = $state(false);
-  let originalRtspEnabled = $state(true);
+  let originalRtspEnabled = $state(false);
 
   // Derived: is any streaming setting dirty?
   let isDirty = $derived.by(() => {
@@ -127,13 +127,13 @@
       // controlled — the rest are hardcoded defaults that must be sent so the
       // protocols stay available (the Player Orchestrator enables them on demand).
       await updateStreamingSettings({
+        // enabled is owned by Settings → Services now; omitting it keeps the
+        // user's toggle intact when this panel is saved.
         webrtc: {
-          enabled: true,
           max_viewers: 4,
           idle_timeout: '5m',
         },
         flv: {
-          enabled: true,
           max_viewers: 10,
           idle_timeout: '5m',
         },

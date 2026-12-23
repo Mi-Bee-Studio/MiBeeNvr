@@ -89,6 +89,14 @@ func New(cfg config.CredentialProbeConfig, db Ledger, cams CameraUpdater) *Servi
 // Name implements the app service interface.
 func (s *Service) Name() string { return "credprobe" }
 
+// SetConfig swaps the live settings (the settings UI can enable/disable the
+// probe and edit its candidate list without restarting the NVR).
+func (s *Service) SetConfig(cfg config.CredentialProbeConfig) {
+	s.mu.Lock()
+	s.cfg = cfg
+	s.mu.Unlock()
+}
+
 // Start stores the lifecycle context. Registered before autodiscover so it
 // stops after it — enroll-time probes remain valid while discovery winds
 // down, and the context cancellation gates any late arrivals.
@@ -122,6 +130,7 @@ func (s *Service) Stop() error {
 func (s *Service) ProbeEnrolled(cameraID string, cam config.CameraConfig) {
 	s.mu.Lock()
 	ctx := s.ctx
+	cfg := s.cfg
 	s.mu.Unlock()
 	if ctx == nil || ctx.Err() != nil {
 		return
@@ -134,15 +143,15 @@ func (s *Service) ProbeEnrolled(cameraID string, cam config.CameraConfig) {
 	if cam.Password != "" {
 		return
 	}
-	if !s.cfg.EnabledOrDefault() {
+	if !cfg.EnabledOrDefault() {
 		return
 	}
 
 	s.wg.Add(1)
-	go s.run(ctx, cameraID, cam)
+	go s.run(ctx, cameraID, cam, cfg)
 }
 
-func (s *Service) run(ctx context.Context, cameraID string, cam config.CameraConfig) {
+func (s *Service) run(ctx context.Context, cameraID string, cam config.CameraConfig, cfg config.CredentialProbeConfig) {
 	defer s.wg.Done()
 
 	claimed, err := s.db.ClaimCredentialProbe(ctx, cameraID)
@@ -162,8 +171,8 @@ func (s *Service) run(ctx context.Context, cameraID string, cam config.CameraCon
 		endpoint = cam.URL
 	}
 	prober := s.newProber(endpoint)
-	candidates := s.cfg.EffectiveCandidates()
-	interval := time.Duration(s.cfg.AttemptIntervalOrDefault()) * time.Millisecond
+	candidates := cfg.EffectiveCandidates()
+	interval := time.Duration(cfg.AttemptIntervalOrDefault()) * time.Millisecond
 	status := "failed"
 	matchedUser := ""
 	rotated := false
@@ -202,8 +211,8 @@ func (s *Service) run(ctx context.Context, cameraID string, cam config.CameraCon
 
 	// Optional hardening: rotate the matched account to the operator's
 	// password, then verify the new credential before committing it.
-	if s.cfg.RotatePassword != "" {
-		newPass := s.cfg.RotatePassword
+	if cfg.RotatePassword != "" {
+		newPass := cfg.RotatePassword
 		rotErr := prober.SetUserPassword(ctx, matchedUser, finalPass, matchedUser, newPass)
 		if rotErr == nil && prober.Try(ctx, matchedUser, newPass) == onvif.CredentialAccepted {
 			finalPass = newPass

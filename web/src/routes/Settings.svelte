@@ -11,6 +11,7 @@
     Camera,
     Radio,
     RadioTower,
+    Server,
     BellRing,
     Bell,
     Tv,
@@ -32,6 +33,7 @@
   import StoragePanel from './settings/StoragePanel.svelte';
   import CameraAccessPanel from './settings/CameraAccessPanel.svelte';
   import StreamingPanel from './settings/StreamingPanel.svelte';
+  import ServicesPanel from './settings/ServicesPanel.svelte';
   import GB28181Panel from './settings/GB28181Panel.svelte';
   import DoorbellPanel from './settings/DoorbellPanel.svelte';
   import DlnaPanel from './settings/DlnaPanel.svelte';
@@ -74,6 +76,7 @@
       labelKey: 'settings.groups.network',
       items: [
         { id: 'streaming', labelKey: 'settings.sidebar.streaming', icon: Radio, components: [StreamingPanel] },
+        { id: 'services', labelKey: 'settings.sidebar.services', icon: Server, components: [ServicesPanel] },
         { id: 'p2p', labelKey: 'settings.sidebar.p2p', icon: Globe, components: [P2pPanel] },
         { id: 'dlna', labelKey: 'settings.sidebar.dlna', icon: Tv, components: [DlnaPanel] },
       ],

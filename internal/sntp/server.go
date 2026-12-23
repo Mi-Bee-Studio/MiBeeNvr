@@ -46,9 +46,16 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	pc, err := net.ListenPacket("udp", s.addr)
 	if err != nil {
 		return fmt.Errorf("sntp: bind %s: %w", s.addr, err)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = pc.Close()
+		return err
 	}
 
 	s.mu.Lock()

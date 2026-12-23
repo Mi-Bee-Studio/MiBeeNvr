@@ -113,18 +113,20 @@ func buildRouter(
 		r.Handle("/metrics", promhttp.HandlerFor(metrics.Registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError}))
 	}
 
-	// Remote pprof diagnostics (#469): when observability.enable_pprof is set,
-	// expose /debug/pprof/* behind the main auth middleware so profiles can be
-	// captured without an SSH tunnel to the loopback listener. Off by default —
-	// profiles contain runtime state, keep them loopback-only unless asked for.
-	if cfg.Observability.EnablePprof {
-		r.Group(func(r chi.Router) {
-			r.Use(authMW)
-			r.Mount("/debug/pprof", http.DefaultServeMux)
-		})
-		slog.Info("remote pprof diagnostics enabled at /debug/pprof (authenticated)")
-	}
-
+	// Remote pprof diagnostics (#469): always mounted behind the main auth
+	// middleware, gated per request by observability.enable_pprof so the
+	// settings toggle applies without a restart. Profiles contain runtime
+	// state; the gate keeps them unavailable unless explicitly enabled.
+	r.Group(func(r chi.Router) {
+		r.Use(authMW)
+		r.Mount("/debug/pprof", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if !cfg.Observability.EnablePprof {
+				http.NotFound(w, req)
+				return
+			}
+			http.DefaultServeMux.ServeHTTP(w, req)
+		}))
+	})
 	r.Mount("/", handler.Routes())
 
 	// Upload routes (authenticated)

@@ -7,8 +7,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/discovery"
 )
 
 // registerProtocolServices — rtmp, whip, rtsp, srt, gb28181-cascade,
@@ -84,29 +82,6 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 		}
 	}
 
-	// 10d. SNTP server (#time-sync path B, default on). Same leniency as
-	// rtsp: a bind failure (unprivileged :123 without capabilities, port
-	// taken) logs and the rest of time-sync keeps working — path A does not
-	// depend on it.
-	if deps.sntpServer != nil && deps.cfg.TimeSync.SNTP.EnabledOrDefault() {
-		if err := a.Register(&serviceFunc{
-			name: "sntp",
-			startFunc: func(ctx context.Context) error {
-				go func() {
-					if err := deps.sntpServer.Start(ctx); err != nil {
-						slog.Error("sntp server", "error", err)
-					}
-				}()
-				return nil
-			},
-			stopFunc: func() error {
-				return deps.sntpServer.Stop()
-			},
-		}); err != nil {
-			return fmt.Errorf("register sntp: %w", err)
-		}
-	}
-
 	// 11. srt (optional)
 	if deps.srtListener != nil {
 		if err := a.Register(&serviceFunc{
@@ -176,62 +151,6 @@ func registerProtocolServices(a *App, deps *appDeps) error {
 			},
 		}); err != nil {
 			return fmt.Errorf("register gb28181: %w", err)
-		}
-	}
-
-	// 11.7. discovery (optional) — UDP broadcast responder (MIBEE-NVR-DISC/v1)
-	// for LAN clients on multicast-restricted networks. Bind failures are
-	// logged, never fatal: discovery is a convenience path. Treated as enabled
-	// when the pointer is nil so manually-constructed configs (tests) behave
-	// like ApplyDefaults output. Port 0 binds an ephemeral port (tests);
-	// ApplyDefaults supplies 49090 for real configs.
-	if deps.cfg.Server.Discovery.UDP.Enabled == nil || *deps.cfg.Server.Discovery.UDP.Enabled {
-		responder := discovery.NewUDPResponder(
-			deps.cfg.Server.DeviceID,
-			deps.cfg.Server.DeviceName,
-			discovery.ParseAPIPort(deps.cfg.Server.Listen),
-			discovery.APISpeaksTLS(deps.cfg.Server.Listen, deps.cfg.Server.TLSListen),
-			deps.cfg.Server.Discovery.UDP.Port,
-		)
-		if err := a.Register(&serviceFunc{
-			name: "discovery",
-			startFunc: func(ctx context.Context) error {
-				if err := responder.Start(ctx); err != nil {
-					slog.Error("discovery: udp responder disabled", "error", err)
-				}
-				return nil
-			},
-			stopFunc: func() error {
-				return responder.Stop()
-			},
-		}); err != nil {
-			return fmt.Errorf("register discovery: %w", err)
-		}
-	}
-
-	// 11.8. mdns (optional) — DNS-SD service registration (_mibee-nvr._tcp)
-	// for fast LAN discovery; same non-fatal failure policy as the UDP
-	// responder (a resident avahi on 5353 must not block startup).
-	if deps.cfg.Server.Discovery.MDNS.Enabled == nil || *deps.cfg.Server.Discovery.MDNS.Enabled {
-		registrar := discovery.NewMDNSRegistrar(
-			deps.cfg.Server.DeviceID,
-			deps.cfg.Server.DeviceName,
-			discovery.ParseAPIPort(deps.cfg.Server.Listen),
-			discovery.APISpeaksTLS(deps.cfg.Server.Listen, deps.cfg.Server.TLSListen),
-		)
-		if err := a.Register(&serviceFunc{
-			name: "mdns",
-			startFunc: func(ctx context.Context) error {
-				if err := registrar.Start(ctx); err != nil {
-					slog.Error("discovery: mdns registration disabled", "error", err)
-				}
-				return nil
-			},
-			stopFunc: func() error {
-				return registrar.Stop()
-			},
-		}); err != nil {
-			return fmt.Errorf("register mdns: %w", err)
 		}
 	}
 

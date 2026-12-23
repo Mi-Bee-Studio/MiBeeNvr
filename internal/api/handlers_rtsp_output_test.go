@@ -36,7 +36,7 @@ func TestGetRtspOutputSettings_MasksPassword(t *testing.T) {
 	require.NotContains(t, body, "s3cret", "password must never be returned over the API")
 }
 
-func TestGetRtspOutputSettings_DefaultEnabled(t *testing.T) {
+func TestGetRtspOutputSettings_DefaultDisabled(t *testing.T) {
 	t.Parallel()
 	db, store := setupTestDB(t)
 	defer db.Close()
@@ -45,8 +45,9 @@ func TestGetRtspOutputSettings_DefaultEnabled(t *testing.T) {
 
 	rr := doRequest(t, h.Routes(), "GET", "/api/settings/rtsp-output", nil, "", "")
 	require.Equal(t, http.StatusOK, rr.Code)
-	// Enabled is *bool default-true: nil resolves to true.
-	require.Contains(t, rr.Body.String(), `"enabled":true`)
+	// Enabled is *bool default-false: nil resolves to disabled (minimal
+	// service set; the user opts in from Settings → Streaming).
+	require.Contains(t, rr.Body.String(), `"enabled":false`)
 }
 
 func TestGetRtspOutputSettings_NilConfig(t *testing.T) {

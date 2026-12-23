@@ -674,27 +674,6 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 		}
 	}
 
-	// 9. ftp (optional)
-	if deps.ftpServer != nil {
-		if err := a.Register(&serviceFunc{
-			name: "ftp",
-			startFunc: func(ctx context.Context) error {
-				go func() {
-					if err := deps.ftpServer.Start(ctx); err != nil {
-						slog.Error("ftp", "error", err)
-					}
-				}()
-				return nil
-			},
-			stopFunc: func() error {
-				deps.ftpServer.Close()
-				return nil
-			},
-		}); err != nil {
-			return fmt.Errorf("register ftp: %w", err)
-		}
-	}
-
 	// 9b. dlna (optional) — SSDP announcements start with the server; bind
 	// failures log and disable DLNA, never abort startup (same best-effort
 	// posture as the discovery responder).

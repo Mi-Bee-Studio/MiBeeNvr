@@ -20,6 +20,7 @@ vi.mock('lucide-svelte', () => {
     'Camera',
     'Radio',
     'RadioTower',
+    'Server',
     'BellRing',
     'Bell',
     'Tv',

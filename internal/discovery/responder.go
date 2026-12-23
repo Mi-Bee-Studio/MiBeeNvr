@@ -94,10 +94,17 @@ func (r *UDPResponder) Name() string { return "discovery" }
 // Start binds the UDP socket and serves probes until Stop. A bind failure
 // (e.g. port already in use) is returned to the caller, who treats the
 // responder as optional and logs without failing startup.
-func (r *UDPResponder) Start(_ context.Context) error {
+func (r *UDPResponder) Start(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: r.port})
 	if err != nil {
 		return fmt.Errorf("bind udp %d: %w", r.port, err)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
+		return err
 	}
 	r.mu.Lock()
 	r.conn = conn

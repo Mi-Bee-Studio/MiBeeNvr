@@ -21,8 +21,8 @@ func (h *Handler) handleGetRtspOutputSettings(w http.ResponseWriter, r *http.Req
 	}
 	rtspCfg := h.config.Server.RTSP
 	writeJSON(w, http.StatusOK, map[string]any{
-		// *bool default-true: nil resolves to enabled.
-		"enabled": rtspCfg.Enabled == nil || *rtspCfg.Enabled,
+		// *bool default-false: nil resolves to disabled (the user opts in).
+		"enabled": rtspCfg.Enabled != nil && *rtspCfg.Enabled,
 		"port":    rtspCfg.Port,
 		// Never return the password (mirrors the masked gb28181/auth fields);
 		// the frontend only needs whether one is set.

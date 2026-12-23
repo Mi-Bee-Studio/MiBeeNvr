@@ -567,14 +567,77 @@ export async function updateRtspOutputSettings(
   });
 }
 
+// --- Optional runtime services (FTP/SNTP/discovery/pprof/credential probe) ---
+
+export interface FtpServiceSettings {
+  enabled: boolean;
+  port: number;
+  passive_port_range: string;
+  username: string;
+  password_configured: boolean;
+}
+
+export interface ServicesSettings {
+  ftp: FtpServiceSettings;
+  sntp: { enabled: boolean; listen: string };
+  discovery: { udp_enabled: boolean; mdns_enabled: boolean };
+  webrtc: { enabled: boolean };
+  flv: { enabled: boolean };
+  pprof: { enabled: boolean };
+  credential_probe: { enabled: boolean };
+}
+
+// Every field is optional: omitted = unchanged. ftp.password blank = keep the
+// current one; ftp.clear_credentials wipes username+password.
+export interface ServicesUpdate {
+  ftp?: {
+    enabled?: boolean;
+    port?: number;
+    passive_port_range?: string;
+    username?: string;
+    password?: string;
+    clear_credentials?: boolean;
+  };
+  sntp?: { enabled?: boolean; listen?: string };
+  discovery?: { udp_enabled?: boolean; mdns_enabled?: boolean };
+  webrtc?: { enabled?: boolean };
+  flv?: { enabled?: boolean };
+  pprof?: { enabled?: boolean };
+  credential_probe?: { enabled?: boolean };
+}
+
+export async function getServicesSettings(signal?: AbortSignal): Promise<ServicesSettings> {
+  return apiRequest<ServicesSettings>('/settings/services', { signal });
+}
+
+export async function updateServicesSettings(
+  config: ServicesUpdate,
+  signal?: AbortSignal,
+): Promise<{ status: string; restart_required: boolean }> {
+  return apiRequest<{ status: string; restart_required: boolean }>('/settings/services', {
+    method: 'PUT',
+    body: JSON.stringify(config),
+    signal,
+  });
+}
+
 // --- Streaming settings ---
 
 export async function getStreamingSettings(signal?: AbortSignal): Promise<StreamingConfig> {
   return apiRequest<StreamingConfig>('/settings/streaming', { signal });
 }
 
+/** PUT body: nested fields are optional (omitted = unchanged). */
+export interface StreamingUpdate {
+  webrtc?: Partial<WebRTCConfig>;
+  flv?: Partial<FLVStreamingConfig>;
+  hls?: HLSStreamingConfig;
+  rtmp?: RTMPConfig;
+  srt?: SRTConfig;
+}
+
 export async function updateStreamingSettings(
-  config: StreamingConfig,
+  config: StreamingUpdate,
   signal?: AbortSignal,
 ): Promise<{ status: string }> {
   return apiRequest<{ status: string }>('/settings/streaming', {

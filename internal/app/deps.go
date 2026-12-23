@@ -16,7 +16,6 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/dlna"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/doorbell"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/event"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/ftp"
 	gb28181 "github.com/Mi-Bee-Studio/MiBeeNvr/internal/gb28181"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
@@ -37,7 +36,6 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/rtmp"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/rtsp"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/snapshot"
-	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/sntp"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/srt"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timelapse"
@@ -123,7 +121,6 @@ type appDeps struct {
 	camMgr       *camera.CameraManager
 	timeSyncSvc  *timesync.Service
 	credProbeSvc *credprobe.Service
-	sntpServer   *sntp.Server
 	healthMgr    *health.Manager
 	relayMgr     *relay.Manager
 
@@ -166,7 +163,7 @@ type appDeps struct {
 	onSRTChanged        func() error
 	onRTSPOutputChanged func() error
 	snapRunner          *snapshot.Runner // MQTT snapshot trigger: capture → persist → event (#656)
-	ftpServer           *ftp.Server
+	runtime             *runtimeServices
 	dlnaServer          *dlna.Server
 	doorbellServer      *doorbell.Server
 	// onboarding is the zero-touch camera onboarding manager (#1120); nil

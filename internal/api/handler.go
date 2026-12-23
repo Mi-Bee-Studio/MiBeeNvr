@@ -252,6 +252,9 @@ type Handler struct {
 	onRTMPChanged       func() error
 	onSRTChanged        func() error
 	onRTSPOutputChanged func() error
+	// onServicesChanged reconciles the optional runtime services (FTP, SNTP,
+	// discovery, mDNS, pprof) after PUT /api/settings/services. Nil in tests.
+	onServicesChanged func() error
 	// onTranscodingChanged starts/updates/stops the transcoding manager live
 	// on PUT /api/settings/transcoding. Nil in tests.
 	onTranscodingChanged func() error
@@ -420,6 +423,8 @@ func (h *Handler) Routes() http.Handler {
 		r.Put("/api/license", h.handleInstallLicense)
 		r.Get("/api/settings/rtsp-output", h.handleGetRtspOutputSettings)
 		r.Put("/api/settings/rtsp-output", h.handleUpdateRtspOutputSettings)
+		r.Get("/api/settings/services", h.handleGetServicesSettings)
+		r.Put("/api/settings/services", h.handleUpdateServicesSettings)
 		r.Get("/api/p2p/status", h.handleGetP2PStatus)
 		r.Post("/api/p2p/viewer-report", h.handleP2pViewerReport)
 		r.Get("/api/p2p/viewer", h.handleGetP2pViewer)

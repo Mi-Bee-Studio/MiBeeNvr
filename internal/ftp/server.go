@@ -53,6 +53,9 @@ func NewServer(addr, portRange, username, password string, storageMgr *storage.M
 	}
 }
 
+// Name implements the app service interface (hot runtime slot).
+func (s *Server) Name() string { return "ftp" }
+
 // listen binds the FTP control socket, pinning AF_INET for a literal IPv4
 // host (fnOS defaults to 0.0.0.0): net.Listen("tcp", ...) would otherwise
 // create a dual-stack [::] listener (fnOS store review: public IPv6).
@@ -63,9 +66,16 @@ func (s *Server) listen() (net.Listener, error) {
 // Start starts the FTP server. It blocks until ctx is cancelled or an error occurs.
 // On context cancellation the listener is closed for graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ln, err := s.listen()
 	if err != nil {
 		return fmt.Errorf("ftp: failed to listen on %s: %w", s.addr, err)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = ln.Close()
+		return err
 	}
 	s.listener = ln
 	ftpServer := ftpserverlib.NewFtpServer(s)
@@ -83,6 +93,12 @@ func (s *Server) Start(ctx context.Context) error {
 	}()
 
 	return ftpServer.Serve()
+}
+
+// Stop implements the app service interface (hot runtime slot).
+func (s *Server) Stop() error {
+	s.Close()
+	return nil
 }
 
 // Close stops the FTP server if it is running. Safe to call multiple times.

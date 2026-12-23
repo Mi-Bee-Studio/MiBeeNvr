@@ -8,7 +8,7 @@ vi.mock('$lib/i18n', () => ({
 
 vi.mock('lucide-svelte', () => {
   const icons = [
-    'Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv',
+    'Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv', 'Server',
     'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'Users', 'ScrollText',
     'DatabaseBackup', 'ChevronDown',
   ];
@@ -27,6 +27,7 @@ vi.mock('$lib/../routes/settings/GeneralPanel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/StoragePanel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/CameraAccessPanel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/StreamingPanel.svelte', () => stubPanel());
+vi.mock('$lib/../routes/settings/ServicesPanel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/GB28181Panel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/DoorbellPanel.svelte', () => stubPanel());
 vi.mock('$lib/../routes/settings/DlnaPanel.svelte', () => stubPanel());
@@ -46,7 +47,7 @@ const DESKTOP_ORDER = [
   'general', 'about',
   'storage', 'processing',
   'cameras', 'gb28181', 'doorbell',
-  'streaming', 'p2p', 'dlna',
+  'streaming', 'services', 'p2p', 'dlna',
   'ai', 'notifications',
 ];
 const GROUP_ORDER = [

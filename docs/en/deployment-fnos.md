@@ -9,7 +9,7 @@
 
 ## Why host networking
 
-ONVIF WS-Discovery uses UDP multicast (`239.255.255.250:3702`), which Docker's default bridge blocks. The package runs the container with `network_mode: host` so camera auto-discovery works. The manifest uses `service_port=${wizard_port}` + `checkport=true` (fnOS 1.2.1200+): the install wizard picks the web port and the app center checks it before start. Other listeners are not declared: the install wizard's public-IPv6 option is off by default, so the web, RTSP-output (8554) and FTP (2121) listeners bind IPv4 `0.0.0.0` only. Enable it in the wizard only if you need public IPv6 access. If a port conflicts after install, change the web port via **Web UI → Settings → General → "Web UI port"** or change `ftp.port` in `mibee-nvr.yaml`.
+ONVIF WS-Discovery uses UDP multicast (`239.255.255.250:3702`), which Docker's default bridge blocks. The package runs the container with `network_mode: host` so camera auto-discovery works. The manifest uses `service_port=${wizard_port}` + `checkport=true` (fnOS 1.2.1200+): the install wizard picks the web port and the app center checks it before start. Other listeners are not declared: services such as RTSP output (8554) and FTP (2121) are off by default and can be enabled in **Web UI → Settings → Services**. The install wizard's public-IPv6 option is off by default, so the web server and any service enabled later bind IPv4 `0.0.0.0` only; enable it in the wizard only if you need public IPv6 access. If a port conflicts after install, change the web port via **Web UI → Settings → General → "Web UI port"** or change FTP settings in **Settings → Services**.
 
 ## Offline vs online edition
 

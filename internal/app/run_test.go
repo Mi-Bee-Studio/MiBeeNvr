@@ -130,7 +130,13 @@ func minimalConfig(t *testing.T) (*config.Config, string) {
 	}
 	cfg.ApplyDefaults()
 
-	// Disable all optional services
+	// Keep the RTSP output server enabled so its registration slot stays
+	// covered by the service-order assertions; its default-off behavior is
+	// asserted in internal/config tests.
+	trueVal := true
+	cfg.Server.RTSP.Enabled = &trueVal
+
+	// Disable all other optional services
 	falseVal := false
 	cfg.MQTT.Enabled = false
 	cfg.FTP.Enabled = &falseVal
@@ -176,7 +182,7 @@ func TestRunFree_ServiceOrder(t *testing.T) {
 	// (storage-migrator runs the background per-camera recording migration worker)
 	// (startup-bg joins the two RunFree background goroutines; api-handler closes
 	// tracked timelapse-merge goroutines — both added for #143 TempDir flake fix)
-	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "ws", "webrtc", "hls", "api-handler", "p2p", "pprof-loopback"}
+	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "ws", "webrtc", "hls", "api-handler", "p2p", "runtime-services"}
 	if len(svcs) != len(expected) {
 		t.Errorf("Services() count = %d, want %d", len(svcs), len(expected))
 	}
@@ -209,7 +215,7 @@ func TestRunFree_ServiceOrder_GB28181Enabled(t *testing.T) {
 	svcs := a.Services()
 	t.Logf("observed Services() = %v", svcs)
 
-	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "srt", "gb28181", "ws", "webrtc", "hls", "api-handler", "p2p", "pprof-loopback"}
+	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "srt", "gb28181", "ws", "webrtc", "hls", "api-handler", "p2p", "runtime-services"}
 	if len(svcs) != len(expected) {
 		t.Errorf("Services() count = %d, want %d", len(svcs), len(expected))
 	}
@@ -267,7 +273,7 @@ func TestRunFree_ServiceOrder_DiscoveryEnabled(t *testing.T) {
 	svcs := a.Services()
 	t.Logf("observed Services() = %v", svcs)
 
-	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "discovery", "mdns", "ws", "webrtc", "hls", "api-handler", "p2p", "pprof-loopback"}
+	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "rtsp", "ws", "webrtc", "hls", "api-handler", "p2p", "runtime-services"}
 	if len(svcs) != len(expected) {
 		t.Errorf("Services() count = %d, want %d", len(svcs), len(expected))
 	}
@@ -495,7 +501,7 @@ func TestRunFree_ServiceOrder_MQTTStatusEvents(t *testing.T) {
 	svcs := a.Services()
 	t.Logf("observed Services() = %v", svcs)
 
-	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "mqtt", "mqtt-status", "rtsp", "ws", "webrtc", "hls", "api-handler", "p2p", "pprof-loopback"}
+	expected := []string{"storage-migrator", "thermal-readout", "thermal-history", "db", "startup-bg", "camera", "time-sync", "credprobe", "health", "recording-auditor", "autodiscover", "merge", "rolling-merge", "vision-push", "motion-score", "mergeScheduler", "cleanup", "archive-deleter", "mqtt", "mqtt-status", "rtsp", "ws", "webrtc", "hls", "api-handler", "p2p", "runtime-services"}
 	if len(svcs) != len(expected) {
 		t.Errorf("Services() count = %d, want %d", len(svcs), len(expected))
 	}

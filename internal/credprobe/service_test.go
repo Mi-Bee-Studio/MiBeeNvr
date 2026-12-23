@@ -104,6 +104,9 @@ func (f *fakeProber) SetUserPassword(ctx context.Context, au, ap, tu, np string)
 
 func newTestService(t *testing.T, cfg config.CredentialProbeConfig, ledger *fakeLedger, updater *fakeUpdater, prober *fakeProber) *Service {
 	t.Helper()
+	if cfg.Enabled == nil {
+		cfg.Enabled = probeEnabled() // tests exercise the probe; production defaults to off
+	}
 	s := New(cfg, ledger, updater)
 	s.newProber = func(endpoint string) Prober { prober.endpoint = endpoint; return prober }
 	s.sleep = func(ctx context.Context, d time.Duration) {} // no real waiting
@@ -125,9 +128,21 @@ func probeSync(s *Service, id string, cam config.CameraConfig) {
 	s.wg.Wait()
 }
 
+// probeEnabled opts a test config into the probe; production defaults to off.
+func probeEnabled() *bool { v := true; return &v }
+
+func TestEnabledOrDefaultDefaultsOff(t *testing.T) {
+	if (config.CredentialProbeConfig{}).EnabledOrDefault() {
+		t.Fatal("unset must default to disabled")
+	}
+	if !(config.CredentialProbeConfig{Enabled: probeEnabled()}).EnabledOrDefault() {
+		t.Fatal("explicit true must stay enabled")
+	}
+}
+
 func TestProbe_MatchFillsCredentials(t *testing.T) {
 	t.Helper()
-	cfg := config.CredentialProbeConfig{Candidates: []config.CredentialProbeCandidate{
+	cfg := config.CredentialProbeConfig{Enabled: probeEnabled(), Candidates: []config.CredentialProbeCandidate{
 		{Username: "admin", Password: "admin"},
 		{Username: "admin", Password: "12345"},
 	}}
@@ -153,6 +168,7 @@ func TestProbe_RotatesToConfiguredPassword(t *testing.T) {
 	t.Helper()
 	pw := "MyNvrDefault!9"
 	cfg := config.CredentialProbeConfig{
+		Enabled:        probeEnabled(),
 		Candidates:     []config.CredentialProbeCandidate{{Username: "admin", Password: "admin"}},
 		RotatePassword: pw,
 	}
@@ -183,6 +199,7 @@ func TestProbe_RotatesToConfiguredPassword(t *testing.T) {
 func TestProbe_RotationFailureKeepsFactoryCredential(t *testing.T) {
 	t.Helper()
 	cfg := config.CredentialProbeConfig{
+		Enabled:        probeEnabled(),
 		Candidates:     []config.CredentialProbeCandidate{{Username: "admin", Password: "admin"}},
 		RotatePassword: "newpw",
 	}

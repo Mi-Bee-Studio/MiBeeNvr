@@ -85,6 +85,9 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	if deps.onRTSPOutputChanged != nil {
 		handler.SetOnRTSPOutputChanged(deps.onRTSPOutputChanged)
 	}
+	if deps.runtime != nil {
+		handler.SetOnServicesChanged(deps.runtime.Apply)
+	}
 	if deps.onTranscodingChanged != nil {
 		handler.SetOnTranscodingChanged(deps.onTranscodingChanged)
 	}

@@ -123,10 +123,17 @@ func (m *MDNSRegistrar) Start(ctx context.Context) error {
 // startOn is the bind seam (tests pin loopback ephemeral ports; production
 // binds the fixed 0.0.0.0:5353).
 func (m *MDNSRegistrar) startOn(ctx context.Context, addr string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	lc := net.ListenConfig{Control: mdnsJoinControl(mdnsGroupV4)}
 	conn, err := lc.ListenPacket(ctx, "udp4", addr)
 	if err != nil {
 		return fmt.Errorf("listen mDNS %s: %w", addr, err)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
+		return err
 	}
 	m.ips = announceIPs()
 	m.mu.Lock()

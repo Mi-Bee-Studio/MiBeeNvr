@@ -33,7 +33,7 @@ server:
   # (e.g. -p 8554:8554). A bind failure (port already in use) only logs an
   # error; the rest of the NVR keeps working.
   # rtsp:
-  #   enabled: true
+  #   enabled: false   # default; enable in Settings -> Services when needed
   #   port: 8554
   #   # username: ""   # optional credentials; empty = open on the LAN
   #   # password: ""
@@ -328,7 +328,7 @@ merge:
 # FTP server — provides file access over FTP protocol
 # Configurable port and passive port range
 ftp:
-  enabled: true                    # Enable FTP server (default: true)
+  enabled: false                   # Enable FTP server (default: false)
   port: 2121                       # FTP control port (1-65535)
   passive_port_range: "2122-2140"  # Passive mode port range
   # username: ""                   # Dedicated FTP credentials (recommended — FTP is a
@@ -438,7 +438,7 @@ notifications:
 # WebDAV server — file access over WebDAV protocol
 # Shares recordings directory over HTTP
 webdav:
-  enabled: true                    # Enable WebDAV server (default: true)
+  enabled: false                   # Enable WebDAV server (default: false)
   path_prefix: "/dav"              # URL path prefix for WebDAV access
   read_write: false                # Allow write operations (PUT, MKCOL, DELETE, etc.)
 
@@ -715,7 +715,7 @@ observability:
 #      they then re-sync themselves, including after power loss.
 # time_sync:
 #   sntp:
-#     enabled: true      # default; bind failure only logs
+#     enabled: false     # default; enable in Settings -> Services (bind failure only logs)
 #     listen: ":123"     # standard NTP port (needs root/capability or a
 #                        # mapped docker port; docker bridge must publish 123/udp)
 #   auto:
