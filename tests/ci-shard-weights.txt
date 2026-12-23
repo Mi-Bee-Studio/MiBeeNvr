@@ -1,0 +1,112 @@
+# Relative per-package cost for tests/ci_shard.py (LPT shard balancing).
+#
+# Seconds of wall time per package from the -race test runs on GitHub Actions
+# ubuntu-latest (4 vCPU), measured from run 51139313272 on 2026-12-22 for the
+# two shards that existed then (shard a + shard b summed where a package is
+# listed once). These are rough relative weights, not benchmarks: update a
+# line when a package's real cost drifts enough to unbalance the shards. The
+# resolver assigns DEFAULT_WEIGHT to packages missing here and names them on
+# stderr, so this file going stale is visible, never silent.
+#
+# Format: <module-relative package path> <seconds>
+cmd/mibee-nvr 63.6
+internal/ai 1.0
+internal/airuntime 1.0
+internal/api 280.8
+internal/api/camerasapi 1.2
+internal/api/gbapi 1.0
+internal/api/notifyapi 1.0
+internal/api/recordingsapi 1.0
+internal/api/relayapi 1.0
+internal/api/streamsapi 1.5
+internal/api/systemapi 4.8
+internal/app 13.1
+internal/audit 1.7
+internal/autodiscover 3.9
+internal/avi 1.2
+internal/backoff 1.0
+internal/backup 4.3
+internal/camera 216.1
+internal/cleanup 16.9
+internal/clip 1.1
+internal/codec 1.5
+internal/config 1.4
+internal/credprobe 1.0
+internal/diagnostics 1.0
+internal/discovery 2.5
+internal/dlna 4.1
+internal/doorbell 2.6
+internal/event 4.1
+internal/fadvise 1.0
+internal/flv 2.1
+internal/frametrace 1.0
+internal/ftp 11.1
+internal/gb28181 1.8
+internal/health 8.2
+internal/hls 56.2
+internal/httpx 1.0
+internal/install 1.0
+internal/iobudget 1.0
+internal/license 1.0
+internal/livetranscode 26.8
+internal/mediaprobe 1.1
+internal/memlimit 1.0
+internal/merge 89.3
+internal/metrics 1.1
+internal/middleware 100.0
+internal/middleware/remotelog 1.2
+internal/migration 1.1
+internal/model 1.0
+internal/model/nalutil 1.0
+internal/motion 1.6
+internal/mp4util 1.0
+internal/mqtt 5.7
+internal/muxer 1.1
+internal/notify 1.3
+internal/objectstore 1.1
+internal/offload 9.5
+internal/onboarding 10.8
+internal/onvif 10.2
+internal/otelx 1.0
+internal/p2p 5.7
+internal/pixgate 42.6
+internal/prealloc 1.0
+internal/procctl 3.0
+internal/recframes 2.1
+internal/recorder 144.4
+internal/rediscovery 10.4
+internal/relay 24.4
+internal/resource 1.0
+internal/rtmp 10.1
+internal/rtsp 1.5
+internal/setupguide 1.0
+internal/slogx 1.1
+internal/snapshot 1.4
+internal/sntp 1.5
+internal/srt 1.1
+internal/staticguard 2.6
+internal/storage 65.1
+internal/streamhub 5.1
+internal/substream 26.0
+internal/thermal 1.7
+internal/tierrec 2.5
+internal/timelapse 18.6
+internal/timesync 1.3
+internal/tlsutil 1.0
+internal/transcoding 67.0
+internal/tray 1.0
+internal/tutk 1.5
+internal/ui 1.0
+internal/update 1.1
+internal/upload 2.1
+internal/viewer 1.0
+internal/vision 12.6
+internal/vod 1.2
+internal/webdav 7.6
+internal/webrtc 6.2
+internal/whip 9.8
+internal/wsstream 2.2
+internal/xiaomi 12.0
+internal/xiaomi/legacy 1.0
+tests 196.8
+tests/integration 1.1
