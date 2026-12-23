@@ -19,10 +19,20 @@
         ]
       },
       {
-        "type": "switch",
+        "type": "select",
         "field": "wizard_ipv6",
         "label": "公网 IPv6 监听",
-        "initValue": "false",
+        "initValue": "0",
+        "options": [
+          {
+            "label": "关闭（仅 IPv4，推荐）",
+            "value": "0"
+          },
+          {
+            "label": "开启（IPv4 + IPv6）",
+            "value": "1"
+          }
+        ],
         "helpText": "关闭时 Web、RTSP 与 FTP 只监听 IPv4（推荐）。开启后同时监听 IPv6；请确保路由器和飞牛防火墙已限制公网访问。"
       },
       {

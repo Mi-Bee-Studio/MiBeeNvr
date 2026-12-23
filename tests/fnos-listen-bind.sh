@@ -25,14 +25,20 @@ matches = [item for item in items if item.get("field") == "wizard_ipv6"]
 if not matches:
     raise SystemExit("wizard/install has no wizard_ipv6 field")
 item = matches[0]
-if item.get("type") not in ("switch", "select"):
-    raise SystemExit(f"wizard_ipv6 has unsupported control type {item.get('type')!r}")
+# MUST be a select, not a switch: the fnOS Switch control treats any non-empty
+# initValue string ("false" included) as truthy and renders ON by default.
+# Verified in the real fnOS App Center UI on 2026-12-23.
+if item.get("type") != "select":
+    raise SystemExit(f"wizard_ipv6 must be a select (switch renders ON for a string initValue), got {item.get('type')!r}")
 init = item.get("initValue")
 # fnpack's schema validates initValue as a STRING (a JSON boolean fails the
 # whole package build: 'File "install" is not valid due to JSON format or
-# content validation failure'). Keep it a string and keep it off.
-if not isinstance(init, str) or init.lower() not in ("false", "0", "off"):
-    raise SystemExit(f"wizard_ipv6 must default to off as a string, got initValue={init!r}")
+# content validation failure').
+if init != "0":
+    raise SystemExit(f"wizard_ipv6 must default to the off option \"0\", got initValue={init!r}")
+values = {opt.get("value") for opt in item.get("options", [])}
+if not {"0", "1"} <= values:
+    raise SystemExit(f"wizard_ipv6 options must contain 0 and 1, got {sorted(values)}")
 PY
 
 # --- 2. cmd/main must pass the resolved host to docker run. ------------------
