@@ -165,8 +165,11 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+      # Pinned: bare `npx --yes` runs whatever latest is at run time, so an
+      # upstream release could flip this check without any repo change.
+      # Bump deliberately (Dependabot/Renovate PR), then re-run CI.
       - name: Lint markdown fences (MD040)
-        run: npx --yes markdownlint-cli2
+        run: npx --yes markdownlint-cli2@0.25.0
 
       # Unit tests for the CI shard resolver (tests/ci_shard.py): every
       # package must land in exactly one shard and p2psdk must stay isolated.
