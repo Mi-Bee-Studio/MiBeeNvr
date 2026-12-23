@@ -160,7 +160,9 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
   missed slots in a burst after a pause (>1 s), which floods the 30-slot
   input queue (1 s at 30 fps). `soakNextDue` now realigns to one interval
   after a missed slot (`TestSoakNextDue_NoCatchUpBurst`), preserving the AU
-  sequence without a catch-up burst.
+  sequence without a catch-up burst. Validated by injecting a 3 s SIGSTOP
+  into a 60 s two-stream run: both streams realigned once, with zero
+  write/engine errors and PASS.
 - 24 h run #2 (fixed feeder, 2 h warmup, 5 min samples): in progress; result
   will be appended when complete.
 - Harness commands:
