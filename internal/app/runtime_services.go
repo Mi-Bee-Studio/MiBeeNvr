@@ -233,8 +233,15 @@ func (r *runtimeServices) newMDNS() (Service, error) {
 // Name implements Service.
 func (r *runtimeServices) Name() string { return "runtime-services" }
 
-// Start applies the boot configuration.
-func (r *runtimeServices) Start(context.Context) error { return r.Apply() }
+// Start applies the boot configuration. Boot stays best-effort (a busy FTP
+// port or an occupied pprof socket must never abort NVR startup); the settings
+// hook calls Apply directly and does surface the error.
+func (r *runtimeServices) Start(context.Context) error {
+	if err := r.Apply(); err != nil {
+		slog.Warn("runtime services partially started", "error", err)
+	}
+	return nil
+}
 
 // Stop tears every hot slot down (reverse order) and clears fingerprints.
 func (r *runtimeServices) Stop() error {
@@ -256,30 +263,37 @@ func (r *runtimeServices) Stop() error {
 func (r *runtimeServices) Apply() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var first error
 	for _, slot := range r.slots {
 		if !slot.enabled(r.cfg) {
-			if err := slot.hot.Apply(false); err != nil {
-				return fmt.Errorf("stop %s: %w", slot.hot.Name(), err)
+			if err := slot.hot.Apply(false); err != nil && first == nil {
+				first = fmt.Errorf("stop %s: %w", slot.hot.Name(), err)
 			}
 			slot.lastFP = ""
 			continue
 		}
 		fp := slot.fingerprint(r.cfg)
+		var err error
 		if slot.hot.Running() {
 			if fp != slot.lastFP {
-				if err := slot.hot.Restart(); err != nil {
-					return fmt.Errorf("restart %s: %w", slot.hot.Name(), err)
-				}
+				err = slot.hot.Restart()
 			}
-		} else if err := slot.hot.Apply(true); err != nil {
-			return fmt.Errorf("start %s: %w", slot.hot.Name(), err)
+		} else {
+			err = slot.hot.Apply(true)
+		}
+		if err != nil {
+			if first == nil {
+				first = fmt.Errorf("apply %s: %w", slot.hot.Name(), err)
+			}
+			slot.lastFP = ""
+			continue
 		}
 		slot.lastFP = fp
 	}
 	if r.credProbe != nil {
 		r.credProbe.SetConfig(r.cfg.CredentialProbe)
 	}
-	return nil
+	return first
 }
 
 // pprofLoopback serves net/http/pprof on loopback only. It is a HotService so
