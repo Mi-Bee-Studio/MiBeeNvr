@@ -163,8 +163,29 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
   sequence without a catch-up burst. Validated by injecting a 3 s SIGSTOP
   into a 60 s two-stream run: both streams realigned once, with zero
   write/engine errors and PASS.
-- 24 h run #2 (fixed feeder, 2 h warmup, 5 min samples): in progress; result
-  will be appended when complete.
+- 24 h run #2 (fixed feeder, 2 h warmup, 5 min samples): **FAIL** — ended
+  after 23 h 03 m (82,959 s), not 24 h. The two streams failed separately:
+  stream A hit `input queue full` at 20 h 43 m (`pace_realigns=0`; input
+  queue depth 29/30, output queue 0) while stream B kept running until
+  23 h 02 m when it also hit `input queue full` (`pace_realigns=1`; depth
+  30/30). Both had zero dropped/duplicated/corrupt/pre-sync frames and
+  averaged 3998 kbps; decoded/encoded 2,237,976 and 2,488,743 frames; output
+  37,289,156,992 and 41,467,404,114 bytes. Stream A failing with zero
+  realigns shows a single-stream stall/slowdown >1 s (the fixed feeder did
+  not catch up in a burst) while stream B continued. Root cause was not
+  further identified (consistent with worker scheduler starvation on the
+  shared host or an internal decoder stall); the 30-slot input queue (1 s at
+  30 fps) turns any such stall into a fatal overflow.
+- RSS/goroutines during run #2: steady from 2 h to ~19.7 h at 180.8–190.2 MB
+  (mean 185.7 MB, 5.03% variation), goroutines 9–11; RSS stepped to ~202.8 MB
+  at ~19.8 h and dropped to 108.5–113.3 MB after stream A exited. The
+  report's post-warmup gate fails (52.94%) because it includes the
+  post-failure half-memory state; there is no continuous RSS or goroutine
+  leak.
+- The 24 h gate is **not met** by either run; the default switch remains
+  intentionally deferred (the CPU gate is also unmet). No further 24 h rerun
+  is scheduled; revisit on an isolated host or after adding stall diagnostics
+  or queue headroom.
 - Harness commands:
   `NATIVE_BENCH_HEVC=clip.h265 go test ./internal/livetranscode -run
   TestNativeBenchmarkReport -v` (set `NATIVE_BENCH_PACE=1` for the latency
@@ -204,9 +225,11 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
 
 - 2 h two-stream soak passed. 24 h run #1 failed at 15 h 34 m
   (simultaneous input-queue overflow after a host scheduling pause, amplified
-  by the feeder's catch-up burst; RSS gate also used too short a warmup).
-  Run #2 with the realigned feeder and a 2 h warmup is in progress. Default
-  switch is intentionally not done.
+  by the feeder's catch-up burst; RSS warmup was too short). Run #2 with the
+  fixed feeder and 2 h warmup failed at 23 h 03 m: the two streams hit
+  input-queue overflow separately (20 h 43 m / 23 h 02 m) with no
+  RSS/goroutine leak. The 24 h soak gate is **not met**; no further rerun is
+  scheduled. Default switch is intentionally not done.
 - CPU parity gate not met on software-only x86 with the current HEVC decoder;
   keep native opt-in and track as follow-up.
 - H.264/HEVC patent licensing is independent of the source license; evaluate
