@@ -2700,5 +2700,9 @@
   "cameras.patrol.returnHome": "停止后回到第一个预置位",
   "cameras.patrol.resumeAfter": "手动操作后自动恢复秒数（0=不自动恢复）",
   "cameras.patrol.tourCapable": "支持原生巡逻",
-  "cameras.patrol.tourNotCapable": "不支持原生巡逻（将用 NVR 模拟）"
+  "cameras.patrol.tourNotCapable": "不支持原生巡逻（将用 NVR 模拟）",
+  "cameras.suspectedThermal": "（疑似热成像）",
+  "cameras.addAsSecondChannel": "添加为第二通道",
+  "cameras.secondChannelAdded": "第二通道已添加",
+  "cameras.secondChannelHint": "同一设备的其它 Profile 会作为独立摄像头加入：凭据在服务端复制，且自动与当前通道配对（切换 chip + 双窗并列）。"
 }

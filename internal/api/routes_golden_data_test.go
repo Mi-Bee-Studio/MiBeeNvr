@@ -220,6 +220,7 @@ func goldenRoutes() []string {
 		"POST /api/cameras/test-connection",
 		"POST /api/cameras/{id}/activate",
 		"POST /api/cameras/{id}/adaptive/trigger",
+		"POST /api/cameras/{id}/channels/clone",
 		"POST /api/cameras/{id}/merge/backfill",
 		"POST /api/cameras/{id}/onvif/reboot",
 		"POST /api/cameras/{id}/onvif/users",

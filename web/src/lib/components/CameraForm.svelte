@@ -1,7 +1,7 @@
 <script lang="ts">
     import { untrack } from 'svelte';
     import { t } from '$lib/i18n';
-  import { parseSubnetHints, profileOptionLabel } from '$lib/camera-form-helpers';
+  import { looksThermal, parseSubnetHints, profileOptionLabel } from '$lib/camera-form-helpers';
   import RecordingPolicyFields from '$lib/components/camera-form/RecordingPolicyFields.svelte';
     import { friendlyError } from '$lib/errors';
     import { buildTranscodingPayload } from '$lib/camera-form-payload';
@@ -17,6 +17,7 @@
         getPTZPresets,
         getPatrol,
         savePatrol,
+        cloneChannel,
     } from '$lib/api';
     import type { DeviceProfileOption } from '$lib/api';
     import type {
@@ -114,6 +115,27 @@
   // registered camera, create mode picks them up from a successful test
   // connection. Empty = picker shows just auto (+ current manual token).
   let profileOptions = $state<DeviceProfileOption[]>([]);
+  // One-click second-channel clone (#1454): token of the in-flight clone.
+  let cloningChannel = $state('');
+
+  async function handleCloneChannel(p: DeviceProfileOption) {
+    if (!editingCamera?.id || !p.token) return;
+    cloningChannel = p.token;
+    try {
+      const res = await cloneChannel(editingCamera.id, {
+        profile_token: p.token,
+        imaging_type: looksThermal(p) ? 'thermal' : undefined,
+      });
+      showToast(t('cameras.secondChannelAdded'), 'success');
+      if (res.spectrum_group && !formSpectrumGroup.trim()) {
+        formSpectrumGroup = res.spectrum_group;
+      }
+    } catch (e) {
+      showToast(friendlyError(e, 'cameras.failedAdd'), 'error');
+    } finally {
+      cloningChannel = '';
+    }
+  }
   // Audio-device → video-camera association (v43). Only shown for
   // rtsp+encoding "audio" (independent mic) sources. Empty = free-standing.
   let formAudioLinkCameraID = $state('');
@@ -1162,12 +1184,36 @@ async function performCameraSave() {
           <option value={formProfileToken}>{formProfileToken}</option>
         {/if}
         {#each profileOptions as p (p.token)}
-          <option value={p.token}>{profileOptionLabel(p)}</option>
+          <option value={p.token}>{profileOptionLabel(p)}{looksThermal(p) ? ` ${t('cameras.suspectedThermal')}` : ''}</option>
         {/each}
       </select>
       <p class="text-xs th-text-muted mt-1">{t('cameras.mainProfileHint')}</p>
       {#if profileOptions.length === 0}
         <p class="text-xs th-text-muted">{t('cameras.mainProfileListHint')}</p>
+      {/if}
+      <!-- One-click second channel (#1454): dual-spectrum devices expose the
+           visible + thermal streams as two profiles of the same endpoint.
+           The clone copies credentials server-side and pairs both entries
+           via spectrum_group, so the switch chip and panes light up at once. -->
+      {#if editingCamera?.id}
+        {#each profileOptions.filter((p) => p.token && p.token !== formProfileToken) as p (p.token)}
+          <div class="flex items-center justify-between gap-2 mt-2 text-sm">
+            <span class="th-text-secondary truncate">
+              {profileOptionLabel(p)}{looksThermal(p) ? ` · ${t('cameras.suspectedThermal')}` : ''}
+            </span>
+            <button
+              type="button"
+              class="btn-secondary text-xs px-2 py-1 shrink-0"
+              disabled={cloningChannel === p.token}
+              onclick={() => handleCloneChannel(p)}
+            >
+              {cloningChannel === p.token ? '…' : t('cameras.addAsSecondChannel')}
+            </button>
+          </div>
+        {/each}
+        {#if profileOptions.some((p) => p.token && p.token !== formProfileToken)}
+          <p class="text-xs th-text-muted mt-1">{t('cameras.secondChannelHint')}</p>
+        {/if}
       {/if}
     </div>
     {/if}
