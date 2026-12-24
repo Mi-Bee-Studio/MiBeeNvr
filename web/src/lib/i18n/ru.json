@@ -2704,5 +2704,13 @@
   "cameras.suspectedThermal": "(вероятно, тепловизор)",
   "cameras.addAsSecondChannel": "Добавить 2-м каналом",
   "cameras.secondChannelAdded": "Второй канал добавлен",
-  "cameras.secondChannelHint": "Другие профили устройства добавляются отдельными камерами: учётные данные копируются на сервере, новая запись автоматически связывается с текущей."
+  "cameras.secondChannelHint": "Другие профили устройства добавляются отдельными камерами: учётные данные копируются на сервере, новая запись автоматически связывается с текущей.",
+  "dashboard.classicLayout": "Форма сетки",
+  "dashboard.classicLayoutHint": "Раскладка 2-4 плиток: классика / равномерно / столбцом",
+  "dashboard.classicLayout.classic": "Классика",
+  "dashboard.classicLayout.uniform": "Равномерно",
+  "dashboard.classicLayout.stack": "Столбцом",
+  "dashboard.strictSlots": "Строгие слоты",
+  "dashboard.strictSlotsHint": "Сохранять геометрию при нехватке камер — пустые слоты показывают заполнители",
+  "dashboard.emptySlot": "Пустой слот"
 }

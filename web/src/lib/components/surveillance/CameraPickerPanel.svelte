@@ -14,7 +14,9 @@
   import { showToast } from '$lib/toast.svelte';
   import {
     setMaxGridCameras, setPhotoWallEnabled, setWallRotationSecs, setWallTemplateId,
-    WALL_ROTATION_OPTIONS, MAX_GRID_CAMERAS_OPTIONS,
+    setClassicLayout, setStrictSlotsEnabled,
+    CLASSIC_LAYOUTS, WALL_ROTATION_OPTIONS, MAX_GRID_CAMERAS_OPTIONS,
+    type ClassicLayout,
   } from '$lib/preferences';
   import { wallGeometry, WALL_TEMPLATES, CLASSIC_GRID_SIZE, type WallTemplate } from '$lib/wall-layouts';
   import {
@@ -34,6 +36,8 @@
     photoWall: boolean;
     rotationSecs: number;
     wallTemplateId: string;
+    classicLayout: ClassicLayout;
+    strictSlots: boolean;
     pendingCameraIds: string[];
     /** Active layout source: browser cache or the shared NVR document. */
     layoutSource: LayoutSource;
@@ -67,6 +71,8 @@
     photoWall = $bindable(),
     rotationSecs = $bindable(),
     wallTemplateId = $bindable(),
+    classicLayout = $bindable<ClassicLayout>('classic'),
+    strictSlots = $bindable(false),
     pendingCameraIds = $bindable(),
     layoutSource,
     presetsVersion,
@@ -141,6 +147,18 @@
   function changeWallRotation(secs: number) {
     rotationSecs = secs;
     setWallRotationSecs(secs);
+    onlayoutchange();
+  }
+
+  function changeClassicLayout(form: ClassicLayout) {
+    classicLayout = form;
+    setClassicLayout(form);
+    onlayoutchange();
+  }
+
+  function toggleStrictSlots(e: Event) {
+    strictSlots = (e.currentTarget as HTMLInputElement).checked;
+    setStrictSlotsEnabled(strictSlots);
     onlayoutchange();
   }
 
@@ -333,7 +351,32 @@
           </div>
         {/if}
       {:else}
-        <span class="text-[11px] th-text-muted">{t('dashboard.photoWallNeedsFour')}</span>
+        <!-- Classic-grid form (#1455): arrangement of 2-4 tiles. -->
+        <div
+          class="flex items-center gap-1.5 text-xs th-text-secondary whitespace-nowrap select-none"
+          role="group"
+          aria-label={t('dashboard.classicLayout')}
+          title={t('dashboard.classicLayoutHint')}
+        >
+          <span>{t('dashboard.classicLayout')}</span>
+          <div class="flex items-center gap-1">
+            {#each CLASSIC_LAYOUTS as form (form)}
+              <button
+                type="button"
+                class="opt-chip {classicLayout === form ? 'opt-chip-active' : ''}"
+                aria-pressed={classicLayout === form}
+                onclick={() => changeClassicLayout(form)}
+              >{t('dashboard.classicLayout.' + form)}</button>
+            {/each}
+          </div>
+        </div>
+        <label
+          class="flex items-center gap-1.5 text-xs th-text-secondary cursor-pointer whitespace-nowrap select-none"
+          title={t('dashboard.strictSlotsHint')}
+        >
+          <input type="checkbox" checked={strictSlots} onchange={toggleStrictSlots} class="accent-[var(--color-primary)]" />
+          {t('dashboard.strictSlots')}
+        </label>
       {/if}
     </div>
     {#if photoWall && maxGridCameras > 4}
