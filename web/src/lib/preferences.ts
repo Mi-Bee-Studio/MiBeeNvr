@@ -182,6 +182,25 @@ export function setWallTemplateId(id: string): void {
   }
 }
 
+/** Wall/kiosk presentation (per browser, default OFF). */
+export function isWallKioskEnabled(): boolean {
+  return getPreference('wall_kiosk', false) === true;
+}
+
+export function setWallKioskEnabled(v: boolean): void {
+  setPreference('wall_kiosk', v);
+}
+
+/** Low-power wall optimizations (thumbnail keyframes only, AI off above four
+ *  tiles, display-sized canvases). Per browser, default OFF. */
+export function isWallLowPowerEnabled(): boolean {
+  return getPreference('wall_low_power', false) === true;
+}
+
+export function setWallLowPowerEnabled(v: boolean): void {
+  setPreference('wall_low_power', v);
+}
+
 // Get effective theme (system preference when theme is null)
 export function getEffectiveTheme(): 'dark' | 'light' {
   const saved = getTheme();

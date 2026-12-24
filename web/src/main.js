@@ -2,10 +2,22 @@ import { mount } from 'svelte';
 import './app.css';
 import { initI18n } from './lib/i18n';
 import { checkLocalBypass, tryGatewaySession } from './lib/api/client';
+import { parseKioskHash } from './lib/wall-mode';
+import { setWallKiosk } from './lib/wall-mode.svelte';
 
 import App from './App.svelte';
 
 initI18n();
+
+// A wall launcher opens #/surveillance?kiosk=1. The flag rides in the fragment
+// (never sent to the server); read it, then strip it from the visible URL.
+const kioskIntent = parseKioskHash(window.location.hash);
+if (kioskIntent.kiosk !== null) {
+  setWallKiosk(kioskIntent.kiosk);
+  if (kioskIntent.hash !== window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + kioskIntent.hash);
+  }
+}
 
 // Bootstrap auth state BEFORE mount so the synchronous isAuthenticated()
 // route gate in App.svelte sees the final result:

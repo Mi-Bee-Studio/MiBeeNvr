@@ -4,7 +4,7 @@
   import type { Camera, ProtocolInfo, CameraProtocolsResponse } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
-  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus, GripVertical } from 'lucide-svelte';
+  import { Loader2, AlertCircle, Video, VideoOff, X, Settings, ImageOff, CircleCheck, CirclePause, Search, Plus, GripVertical, Maximize, Minimize } from 'lucide-svelte';
   import PtzControl from '$lib/components/PtzControl.svelte';
   import CameraPickerPanel from '$lib/components/surveillance/CameraPickerPanel.svelte';
   import CameraPlayer from '$lib/components/CameraPlayer.svelte';
@@ -16,6 +16,8 @@
   import { getCameraProtocolOverride, getMaxGridCameras, setMaxGridCameras, isPhotoWallEnabled, setPhotoWallEnabled, getWallRotationSecs, setWallRotationSecs, WALL_ROTATION_OPTIONS, MAX_GRID_CAMERAS_OPTIONS, MAX_GRID_CAMERAS_DEFAULT, getWallTemplateId, setWallTemplateId, getClassicLayout, setClassicLayout, isStrictSlotsEnabled, setStrictSlotsEnabled, type ClassicLayout } from '$lib/preferences';
   import { WALL_TEMPLATES, wallGeometry, getWallTemplate, tileQualityFor, wallRowEstimate, fillSelection, CLASSIC_GRID_SIZE, type WallTemplate } from '$lib/wall-layouts';
   import { getGridQuality, toggleGridQuality } from '$lib/stream-quality.svelte';
+  import { computeWallFit, WALL_GAP_DEFAULT } from '$lib/wall-fit';
+  import { isWallMode, setWallKiosk, isAppChromeHidden, isWallToolbarHidden, setWallFullscreen, isWallLowPower } from '$lib/wall-mode.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
   import type { WallPreset } from '$lib/wall-presets';
   import { listWallPresets } from '$lib/wall-presets';
@@ -35,6 +37,11 @@
   let loading = $state(true);
   let error = $state('');
   let expandedCameraId = $state<string | null>(null);
+
+  // --- Dedicated screen (wall / kiosk) mode ---
+  // The viewport drives the fitted grid; it is read only in wall mode, so a
+  // normal browser window keeps the existing responsive tiers untouched.
+  let viewport = $state({ width: window.innerWidth, height: window.innerHeight });
 
   // Drag-and-drop reorder state. We use a handle-initiated drag so it
   // doesn't collide with click/dblclick-to-expand. draggedIndex marks the
@@ -112,6 +119,38 @@
   // How many leading tiles are featured 2×2 — drives quality clamping and
   // the rotation hover-pause (uniform >4 grids keep the single featured tile).
   const featuredTileCount = $derived(photoWallActive ? activeWallTemplate.featured : 1);
+
+  // Wall mode = kiosk (launcher) or browser fullscreen. The chrome auto-hides
+  // on the wall; the fitted grid uses the whole screen and letterboxes itself
+  // instead of stretching any tile.
+  const wallModeActive = $derived(isWallMode());
+  const chromeHidden = $derived(isAppChromeHidden('/surveillance'));
+  const toolbarHidden = $derived(isWallToolbarHidden());
+  // The picker needs the normal layout to be usable, so fitting pauses while
+  // it is open.
+  const wallFitActive = $derived(wallModeActive && !configOpen);
+  const wallFit = $derived(
+    computeWallFit({
+      count: cameras.length,
+      viewport,
+      insetTop: chromeHidden ? 0 : 68,
+      insetBottom: 8,
+      insetX: 8,
+      gap: WALL_GAP_DEFAULT,
+      photoWall:
+        photoWallActive && wallGeom
+          ? {
+              cols: wallGeom.cols,
+              rows: wallRowEstimate(wallGeom.cols, activeWallTemplate.featured, cameras.length),
+            }
+          : null,
+      expanded: expandedCameraId !== null,
+    }),
+  );
+  // Per-tile throttling is opt-in (Settings → Surveillance wall → Low-power)
+  // and only matters once the wall is denser than the classic four: below that
+  // everything stays live (the calibrated default).
+  const wallThrottle = $derived(wallFitActive && cameras.length > CLASSIC_GRID_SIZE && isWallLowPower());
 
   $effect(() => {
     if (rotationSecs <= 0 || !photoWallActive || rotationPaused || !tabVisible || routeSuspended || expandedCameraId || configOpen) return;
@@ -478,18 +517,22 @@
   // count fills gaplessly. Column count comes from the template (runtime
   // value), so the grid is styled inline rather than via Tailwind tiers.
   function wallGridStyle(): string {
+    if (wallFitActive) {
+      const f = wallFit;
+      return `position:absolute; left:${f.left}px; top:${f.top}px; width:${f.width}px; height:${f.height}px; grid-template-columns: repeat(${f.cols}, minmax(0, 1fr)); grid-template-rows: repeat(${f.rows}, minmax(0, 1fr)); gap:${WALL_GAP_DEFAULT}px;`;
+    }
     if (!photoWallActive || !wallGeom) return '';
     return `grid-template-columns: repeat(${wallGeom.cols}, minmax(0, 1fr));`;
   }
 
   function getCellClass(camera: Camera, index: number, count: number): string {
     if (expandedCameraId) {
-      return camera.id === expandedCameraId
-        ? 'col-span-2 row-span-2'
-        : 'hidden';
+      if (camera.id !== expandedCameraId) return 'hidden';
+      return wallFitActive ? '' : 'col-span-2 row-span-2';
     }
-    // #1455: the featured 2x1 lead tile is the 'classic' form only.
-    if (classicLayout === 'classic' && count === 3 && index === 0) {
+    // #1455: the featured 2x1 lead tile is the 'classic' form only; in
+    // wall mode the fitted grid also collapses the 3-tile form to two cols.
+    if ((classicLayout === 'classic' || !wallFitActive) && count === 3 && index === 0) {
       return 'col-span-2';
     }
     return '';
@@ -498,6 +541,13 @@
   // Featured tiles get explicit grid lines from the template; every other
   // cell keeps only its height floor and lets dense auto-flow place it.
   function cellStyle(index: number, count: number): string {
+    if (wallFitActive) {
+      if (photoWallActive && wallGeom && index < wallGeom.featured) {
+        const p = wallGeom.placements[index];
+        return `grid-column: ${p.col} / span 2; grid-row: ${p.row} / span 2;`;
+      }
+      return '';
+    }
     const minHeight = getCellMinHeight(count);
     if (photoWallActive && wallGeom && index < wallGeom.featured) {
       const p = wallGeom.placements[index];
@@ -719,9 +769,24 @@
 
 
   function handleFullscreenChange() {
+    setWallFullscreen(!!document.fullscreenElement);
     if (!document.fullscreenElement) {
       shrinkToGrid();
     }
+  }
+
+  // One button for the whole wall mode: enter = kiosk chrome hiding + browser
+  // fullscreen; leave = exit fullscreen and drop the kiosk flag.
+  async function toggleWallMode(): Promise<void> {
+    if (isWallMode()) {
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch { /* already gone */ }
+      }
+      setWallKiosk(false);
+      return;
+    }
+    setWallKiosk(true);
+    try { await document.documentElement.requestFullscreen(); } catch { /* kiosk-only still works */ }
   }
   function handleCellClick(camera: Camera, index: number) {
     if (expandedCameraId === camera.id) {
@@ -872,6 +937,11 @@
     }
     document.addEventListener('fullscreenchange', handleFullscreenChange);
 
+    // The fitted wall follows the real viewport (TV overscan, rotation).
+    const resizeHandler = () => { viewport = { width: window.innerWidth, height: window.innerHeight }; };
+    window.addEventListener('resize', resizeHandler);
+    resizeHandler();
+
     // Page Visibility API: the orchestrator learns about tab hides/shows via
     // the combined-visibility effect below (tab × route suspension, D①);
     // this handler only records the raw tab state.
@@ -895,6 +965,7 @@
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('visibilitychange', visibilityHandler);
+      window.removeEventListener('resize', resizeHandler);
       window.fetch = originalFetch;
       clearProtocolsRechecks();
       _orchUnsub();
@@ -956,16 +1027,33 @@
   });
 </script>
 
-<div class="min-h-screen th-bg-primary pt-[68px]">
-  <main class="mx-auto px-3 sm:px-4 lg:px-6 py-4 sm:py-6" style="max-width: 100%;">
+<div class="min-h-screen th-bg-primary" style={wallFitActive ? 'padding-top:0; overflow:hidden;' : 'padding-top:68px;'}>
+  <main
+    class="mx-auto px-3 sm:px-4 lg:px-6 py-4 sm:py-6"
+    style={wallFitActive ? 'max-width:none; width:100vw; height:100vh; padding:0; position:relative;' : 'max-width: 100%;'}
+  >
 
     <!-- Header -->
-    <div class="flex items-center justify-between mb-4 sm:mb-6">
-      <h1 class="text-lg sm:text-xl font-bold th-text-primary flex items-center gap-2">
+    <div
+      class="wall-toolbar flex items-center justify-between mb-4 sm:mb-6"
+      class:wall-toolbar-overlay={wallModeActive}
+      class:wall-toolbar-hidden={toolbarHidden}
+    >
+      <h1 class="text-lg sm:text-xl font-bold th-text-primary flex items-center gap-2" class:wall-title-hidden={wallModeActive}>
         <Video size={20} class="text-accent" />
         {t('surveillance.title')}
       </h1>
       <div class="flex items-center gap-1">
+        <!-- Wall mode: hide the chrome, fit the grid to the screen and go
+             fullscreen. One toggle for both directions. -->
+        <button
+          class="btn btn-ghost p-2"
+          onclick={() => void toggleWallMode()}
+          title={isWallMode() ? t('surveillance.wallModeExit') : t('surveillance.wallMode')}
+          aria-pressed={isWallMode()}
+        >
+          {#if isWallMode()}<Minimize size={18} />{:else}<Maximize size={18} />{/if}
+        </button>
         <!-- Grid preview quality (#513): sub tiles save decode/bandwidth;
              cameras without a sub stream silently stay on main. -->
         <button
@@ -1167,6 +1255,11 @@
                 suspended={expandedCameraId !== null && expandedCameraId !== camera.id}
                 streamUrl={getStreamUrl(camera.id)}
                 quality={tileQuality(index)}
+                renderMaxDpr={wallThrottle ? 1 : 2}
+                keyframeOnly={wallThrottle && expandedCameraId === null && index >= featuredTileCount}
+                thumbnailIntervalMs={wallThrottle ? 3000 : 0}
+                aiAllowed={!wallThrottle || expandedCameraId !== null}
+                aiMinFrameSkip={wallThrottle ? 12 : 0}
               />
             {/if}
 
@@ -1266,4 +1359,32 @@
     }
   }
 
+  /* --- Dedicated screen (wall / kiosk) mode --- */
+  /* The toolbar floats over the wall instead of consuming height, and follows
+     the same reveal/hide state as the app header. Bottom-right so it never
+     fights the top-edge reveal strip. */
+  .wall-toolbar-overlay {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    z-index: 900;
+    margin: 0;
+    padding: 4px 6px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  .wall-toolbar-overlay.wall-toolbar-hidden {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+
+  .wall-title-hidden {
+    display: none;
+  }
 </style>
