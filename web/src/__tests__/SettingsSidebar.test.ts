@@ -43,7 +43,7 @@ async function stubPanel() {
 }
 
 const DESKTOP_ORDER = [
-  'general', 'about',
+  'general', 'wall', 'about',
   'storage', 'processing',
   'cameras', 'gb28181', 'doorbell',
   'streaming', 'p2p', 'dlna',
