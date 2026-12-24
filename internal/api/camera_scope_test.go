@@ -39,8 +39,10 @@ func TestCameraScopeEndToEnd(t *testing.T) {
 
 	env := newUsersTestEnvWithDB(t, db, []config.AuthUser{
 		{Username: "admin", Password: "admin-pass-123", Role: config.RoleAdmin},
-		{Username: "family", Password: "family-pass-123", Role: config.RoleViewer,
-			Cameras: []string{"cam-1"}, Groups: []string{"front"}},
+		{
+			Username: "family", Password: "family-pass-123", Role: config.RoleViewer,
+			Cameras: []string{"cam-1"}, Groups: []string{"front"},
+		},
 	})
 
 	// /api/auth/me exposes the scoped whitelist.

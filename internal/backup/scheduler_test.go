@@ -56,9 +56,11 @@ func (f *fakeStore) Put(_ context.Context, key string, body io.Reader, size int6
 	f.sizes = append(f.sizes, int64(len(b)))
 	return "etag", nil
 }
+
 func (f *fakeStore) Head(_ context.Context, _ string) (objectstore.ObjectInfo, error) {
 	return objectstore.ObjectInfo{}, errors.New("not implemented")
 }
+
 func (f *fakeStore) GetRange(_ context.Context, _ string, _, _ int64) (io.ReadCloser, objectstore.ObjectInfo, error) {
 	return nil, objectstore.ObjectInfo{}, errors.New("not implemented")
 }
