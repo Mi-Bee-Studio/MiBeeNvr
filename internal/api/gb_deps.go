@@ -46,6 +46,7 @@ func (h *Handler) snapshotGBDeps() gbapi.Deps {
 		PTZSuppress: func(cameraID string, window time.Duration) {
 			h.suppressPTZMotion(cameraID, window)
 		},
+		Patrol: h.patrolMgr,
 		XiaomiVectorMove: func(w http.ResponseWriter, cameraID string, pan, tilt, zoom float64) {
 			camerasapi.HandleXiaomiVectorPTZMove(camerasDeps(h), w, cameraID, pan, tilt, zoom)
 		},

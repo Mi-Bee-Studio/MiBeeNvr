@@ -285,6 +285,8 @@ export {
 
 // Shared UI documents — surveillance-wall layout (#1207)
 export { getSurveillanceLayout, saveSurveillanceLayout } from './ui-state';
+export { getPatrol, savePatrol, patrolAction } from './camera-patrol';
+export type { PatrolConfig, PatrolStatus, PatrolInfo, PatrolStep, PatrolAction } from './camera-patrol';
 export type { SurveillanceLayoutResponse } from './ui-state';
 
 export type {

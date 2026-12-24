@@ -287,6 +287,7 @@ export interface CreateCameraRequest {
   dark_frame_threshold?: number;
   /** Recording schedule (#958): time-range gate. Omit = 24/7. */
   recording_schedule?: CameraRecordingScheduleConfig;
+  patrol?: PatrolConfig;
   // Push/ingest fields (SRT/RTMP)
   stream_key?: string;
   srt_passphrase?: string;
@@ -376,6 +377,7 @@ export interface UpdateCameraRequest {
   dark_frame_threshold?: number;
   /** Recording schedule (#958): time-range gate. Omit = unchanged. */
   recording_schedule?: CameraRecordingScheduleConfig;
+  patrol?: PatrolConfig;
   // Push/ingest fields (SRT/RTMP)
   stream_key?: string;
   srt_passphrase?: string;
@@ -532,3 +534,32 @@ export const DEFAULT_PROTOCOLS: ProtocolInfo[] = [
     capabilities: { hls: true, ptz: true, snapshot: false, discovery: false, auth: false },
   },
 ];
+
+// Preset patrol (#1443): per-camera PTZ tour configuration and runtime state.
+export interface PatrolStep {
+  preset: string;
+  dwell?: number;
+}
+
+export interface PatrolConfig {
+  enabled?: boolean;
+  mode?: '' | 'auto' | 'native' | 'nvr';
+  steps?: PatrolStep[];
+  schedule?: string;
+  return_home?: boolean;
+  resume_after_s?: number;
+}
+
+export interface PatrolStatus {
+  state: 'stopped' | 'running' | 'paused' | 'paused_manual' | 'idle';
+  tier?: 'native' | 'nvr' | 'unsupported';
+  reason?: string;
+  step?: number;
+}
+
+export interface PatrolInfo {
+  config?: PatrolConfig | null;
+  status?: PatrolStatus;
+  native_tour_capable?: boolean | null;
+  capability_reason?: string;
+}

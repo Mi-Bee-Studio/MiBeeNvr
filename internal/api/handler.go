@@ -26,6 +26,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/event"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/patrol"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/flv"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/gb28181"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/hls"
@@ -274,6 +275,9 @@ type Handler struct {
 	// xiaomiPTZMotor overrides Xiaomi motor dispatch when set (tests); nil
 	// routes commands through the camera manager's Xiaomi recorder.
 	xiaomiPTZMotor func(cameraID, direction string, speed int) error
+	// patrolMgr runs the preset-patrol loop (#1443); manual PTZ handlers
+	// notify it so a running patrol steps aside. Nil = patrol not wired.
+	patrolMgr *patrol.Manager
 	// ptzSuppress blinds the pixgate pixel gate while a PTZ command moves
 	// the camera (global scene change must not read as activity).
 	ptzSuppress    func(cameraID string, window time.Duration)
@@ -701,6 +705,13 @@ const ()
 
 // SetPTZSuppressor wires the pixgate suppression hook fired on every PTZ
 // command (move / stop / goto preset), all protocols.
+// SetPatrolManager wires the preset-patrol engine (#1443).
+func (h *Handler) SetPatrolManager(pm *patrol.Manager) {
+	h.gbMu.Lock()
+	defer h.gbMu.Unlock()
+	h.patrolMgr = pm
+}
+
 func (h *Handler) SetPTZSuppressor(f func(cameraID string, window time.Duration)) {
 	h.ptzSuppress = f
 }

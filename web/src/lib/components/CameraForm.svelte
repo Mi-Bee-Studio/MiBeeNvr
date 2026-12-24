@@ -14,6 +14,9 @@
         testConnection,
         getSettings,
         getCameraProfiles,
+        getPTZPresets,
+        getPatrol,
+        savePatrol,
     } from '$lib/api';
     import type { DeviceProfileOption } from '$lib/api';
     import type {
@@ -28,6 +31,8 @@
         AdaptiveRecordingConfig,
         CameraAudioTriggerConfig,
         CameraPixgateConfig,
+        PatrolConfig,
+        PatrolStep,
     } from '$lib/api';
     import { Eye, EyeOff, PlugZap, Layers, Brain } from 'lucide-svelte';
     import { showToast } from '$lib/toast.svelte';
@@ -166,6 +171,18 @@
   let formPixgateWasEnabled = false;
   // Audio trigger (#478): loudness input on top of the adaptive gate. Only
   // meaningful (and only sent) for adaptive + G.711/AAC cameras.
+  // Preset patrol editor (#1443): ONVIF cameras only; presets come from the
+  // device so steps always reference real tokens.
+  let formPatrolEnabled = $state(false);
+  let formPatrolMode = $state<''|'auto'|'native'|'nvr'>('');
+  let formPatrolSteps = $state<PatrolStep[]>([]);
+  let formPatrolSchedule = $state('');
+  let formPatrolReturnHome = $state(false);
+  let formPatrolResumeAfter = $state(0);
+  let formPatrolPresetOptions = $state<{ token: string; name: string }[]>([]);
+  let formPatrolWasEnabled = false;
+  let formPatrolTourCapable = $state<boolean | null>(null);
+
   let formAudioTriggerEnabled = $state(false);
   let formAudioMinDBFS = $state('');
   let formAudioPreCaptureS = $state('');
@@ -459,6 +476,26 @@ let validationErrors = $state<Record<string, string>>({});
     formAdaptiveWasAmbient = formAmbientAudio;
     formAudioTriggerEnabled = camera.audio_trigger?.enabled ?? false;
     formAudioTriggerWasEnabled = formAudioTriggerEnabled;
+    // Patrol block (#1443): preload the editor for existing ONVIF cameras.
+    formPatrolEnabled = camera.patrol?.enabled ?? false;
+    formPatrolWasEnabled = formPatrolEnabled;
+    formPatrolMode = camera.patrol?.mode ?? '';
+    formPatrolSteps = (camera.patrol?.steps ?? []).map((st) => ({ preset: st.preset, dwell: st.dwell ?? 0 }));
+    formPatrolSchedule = camera.patrol?.schedule ?? '';
+    formPatrolReturnHome = camera.patrol?.return_home ?? false;
+    formPatrolResumeAfter = camera.patrol?.resume_after_s ?? 0;
+    if (camera.protocol === 'onvif' && camera.id) {
+      getPTZPresets(camera.id).then((presets) => {
+        formPatrolPresetOptions = presets.map((p) => ({ token: p.token, name: p.name }));
+      }).catch(() => {
+        formPatrolPresetOptions = [];
+      });
+      getPatrol(camera.id).then((info) => {
+        formPatrolTourCapable = info.native_tour_capable ?? null;
+      }).catch(() => {
+        formPatrolTourCapable = null;
+      });
+    }
     formAudioMinDBFS =
       typeof camera.audio_trigger?.min_dbfs === 'number' ? String(camera.audio_trigger.min_dbfs) : '';
     formAudioPreCaptureS =
@@ -661,6 +698,26 @@ function buildAudioTriggerPayload(): CameraAudioTriggerConfig | undefined {
     return p;
 }
 
+// Patrol payload (#1443): pure PTZ orchestration — never restarts the
+// recorder. An untouched, never-enabled block sends undefined (nil =
+// unchanged) so adding a patrol to one camera never clobbers another
+// protocol's config; {enabled:false} clears an armed block.
+function buildPatrolPayload(): PatrolConfig | undefined {
+  if (formProtocol !== 'onvif') return undefined;
+  if (!formPatrolEnabled) return formPatrolWasEnabled ? { enabled: false } : undefined;
+  const steps = formPatrolSteps
+    .filter((st) => st.preset)
+    .map((st) => ({ preset: st.preset, dwell: st.dwell > 0 ? st.dwell : undefined }));
+  return {
+    enabled: true,
+    mode: formPatrolMode || undefined,
+    steps,
+    schedule: formPatrolSchedule.trim() || undefined,
+    return_home: formPatrolReturnHome || undefined,
+    resume_after_s: formPatrolResumeAfter > 0 ? formPatrolResumeAfter : undefined,
+  };
+}
+
 // Pixgate payload (#636): same leaving-adaptive clearing semantics as the
 // audio trigger. Applies on NVR restart (documented in the hint).
 function buildPixgatePayload(): CameraPixgateConfig | undefined {
@@ -722,6 +779,7 @@ async function performCameraSave() {
             recording_tier: formRecordingTier,
             adaptive: buildAdaptivePayload(),
             audio_trigger: buildAudioTriggerPayload(),
+            patrol: buildPatrolPayload(),
             pixgate: buildPixgatePayload(),
             subnet_hints: formProtocol === 'onvif' ? parseSubnetHints(formSubnetHints) : undefined,
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
@@ -799,6 +857,7 @@ async function performCameraSave() {
             recording_tier: formRecordingTier,
             adaptive: buildAdaptivePayload(),
             audio_trigger: buildAudioTriggerPayload(),
+            patrol: buildPatrolPayload(),
             pixgate: buildPixgatePayload(),
             subnet_hints: formProtocol === 'onvif' ? parseSubnetHints(formSubnetHints) : undefined,
             stream_key: (formProtocol === 'rtmp' || formProtocol === 'whip') ? (formStreamKey || undefined) : undefined,
@@ -1285,6 +1344,71 @@ async function performCameraSave() {
           <p class="th-text-muted text-xs mt-1">{t('cameras.retentionDaysHint')}</p>
         </div>
       </div>
+
+      <!-- Preset patrol editor (#1443): existing ONVIF cameras with presets -->
+      {#if formProtocol === 'onvif' && editingCamera?.id}
+        <div class="mt-4 pt-4 border-t th-border">
+          <div class="flex items-center justify-between">
+            <label class="input-label mb-0">{t('cameras.patrol')}</label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" bind:checked={formPatrolEnabled} />
+              <span>{t('cameras.patrol.enable')}</span>
+            </label>
+          </div>
+          {#if formPatrolTourCapable !== null}
+            <p class="th-text-muted text-xs mt-1">
+              {formPatrolTourCapable ? t('cameras.patrol.tourCapable') : t('cameras.patrol.tourNotCapable')}
+            </p>
+          {/if}
+          {#if formPatrolEnabled}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+              <div>
+                <label for="cam-patrol-mode" class="input-label">{t('cameras.patrol.mode')}</label>
+                <select id="cam-patrol-mode" class="input" bind:value={formPatrolMode}>
+                  <option value="">{t('cameras.patrol.modeAuto')}</option>
+                  <option value="native">{t('cameras.patrol.modeNative')}</option>
+                  <option value="nvr">{t('cameras.patrol.modeNvr')}</option>
+                </select>
+              </div>
+              <div>
+                <label for="cam-patrol-schedule" class="input-label">{t('cameras.patrol.schedule')}</label>
+                <input id="cam-patrol-schedule" type="text" class="input" bind:value={formPatrolSchedule} placeholder="07:00-22:00" />
+                <p class="th-text-muted text-xs mt-1">{t('cameras.patrol.scheduleHint')}</p>
+              </div>
+            </div>
+            <div class="mt-3">
+              <label class="input-label">{t('cameras.patrol.step')}</label>
+              {#each formPatrolSteps as step, i}
+                <div class="flex items-center gap-2 mt-1">
+                  <select class="input" bind:value={step.preset}>
+                    <option value="">{t('cameras.patrol.step')} {i + 1}</option>
+                    {#each formPatrolPresetOptions as opt (opt.token)}
+                      <option value={opt.token}>{opt.name}</option>
+                    {/each}
+                  </select>
+                  <input type="number" min="3" max="3600" class="input w-28" bind:value={step.dwell} placeholder={t('cameras.patrol.dwell')} />
+                  <button type="button" class="btn-secondary text-xs px-2 py-1" onclick={() => formPatrolSteps.splice(i, 1)}>
+                    {t('cameras.patrol.removeStep')}
+                  </button>
+                </div>
+              {/each}
+              <button type="button" class="btn-secondary text-xs px-2 py-1 mt-2" onclick={() => formPatrolSteps.push({ preset: '', dwell: 0 })}>
+                + {t('cameras.patrol.addStep')}
+              </button>
+            </div>
+            <div class="mt-3 space-y-2 text-sm">
+              <label class="flex items-center gap-2">
+                <input type="checkbox" bind:checked={formPatrolReturnHome} />
+                <span>{t('cameras.patrol.returnHome')}</span>
+              </label>
+              <label class="flex items-center gap-2">
+                <span>{t('cameras.patrol.resumeAfter')}</span>
+                <input type="number" min="0" max="86400" class="input w-28" bind:value={formPatrolResumeAfter} />
+              </label>
+            </div>
+          {/if}
+        </div>
+      {/if}
     </div>
   </details>
 
