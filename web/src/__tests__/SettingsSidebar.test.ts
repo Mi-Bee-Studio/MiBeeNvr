@@ -10,7 +10,7 @@ vi.mock('lucide-svelte', () => {
   const icons = [
     'Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv',
     'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'Users', 'ScrollText',
-    'DatabaseBackup', 'ChevronDown',
+    'DatabaseBackup', 'ChevronDown', 'Monitor',
   ];
   const mock: Record<string, () => HTMLElement> = {};
   for (const name of icons) mock[name] = () => document.createElement('span');
