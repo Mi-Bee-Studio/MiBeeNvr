@@ -149,6 +149,8 @@ type AuthUser struct {
 	Username string
 	Hash     string
 	Role     string
+	Cameras  []string
+	Groups   []string
 }
 
 type AuthProvider struct {
@@ -169,10 +171,14 @@ type AuthProvider struct {
 // stampIdentity records the authenticated principal for RBAC (request context)
 // and for the audit middleware (shared holder filled during the request).
 func stampIdentity(r *http.Request, username, role string) *http.Request {
+	return stampIdentityScoped(r, username, role, nil, nil)
+}
+
+func stampIdentityScoped(r *http.Request, username, role string, cameras, groups []string) *http.Request {
 	if h := authctx.HolderFrom(r.Context()); h != nil {
 		h.Username, h.Role = username, role
 	}
-	return r.WithContext(WithIdentity(r.Context(), username, role))
+	return r.WithContext(WithIdentityScoped(r.Context(), username, role, cameras, groups))
 }
 
 // users returns the configured accounts, falling back to the legacy pair.
@@ -276,7 +282,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 						// cannot widen what this session may touch. Without the
 						// stamp every shared-view request failed with 403.
 						vr := r.WithContext(WithViewer(r.Context(), sess))
-						next.ServeHTTP(w, stampIdentity(vr, "share:"+sess.AccountID, "viewer"))
+						next.ServeHTTP(w, stampIdentityScoped(vr, "share:"+sess.AccountID, "viewer", sess.Cameras, nil))
 						return
 					}
 				}
@@ -419,7 +425,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				if rateLimit.Enabled {
 					authFailures.Delete(ip)
 				}
-				next.ServeHTTP(w, stampIdentity(r, account.Username, account.Role))
+				next.ServeHTTP(w, stampIdentityScoped(r, account.Username, account.Role, account.Cameras, account.Groups))
 				return
 			}
 
@@ -460,7 +466,7 @@ func NewAuthMiddleware(provider AuthProvider, plaintextPassword string, rateLimi
 				authFailures.Delete(ip)
 			}
 			recordAuthAttempt("success")
-			next.ServeHTTP(w, stampIdentity(r, account.Username, account.Role))
+			next.ServeHTTP(w, stampIdentityScoped(r, account.Username, account.Role, account.Cameras, account.Groups))
 		})
 	}, effectiveHash
 }

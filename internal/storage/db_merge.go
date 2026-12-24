@@ -653,7 +653,7 @@ func (d *DB) ListRecordingsByMergeStatus(ctx context.Context, statuses []string,
 		return nil, err
 	}
 	defer rows.Close()
-	recs, err := scanRecordingRows(rows)
+	recs, err := scanRecordingRows(rows, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -699,7 +699,7 @@ func (d *DB) ListFakeMergedRecordings(ctx context.Context, cameraID string, limi
 		return nil, err
 	}
 	defer rows.Close()
-	recs, err := scanRecordingRows(rows)
+	recs, err := scanRecordingRows(rows, limit)
 	if err != nil {
 		return nil, err
 	}

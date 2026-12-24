@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/backup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/codec"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -191,6 +192,24 @@ func buildMaintenanceDeps(deps *appDeps) (timelapseSourceDeleter, *snapshot.Capt
 			"bucket", rc.Bucket, "prefix", rc.Prefix, "workers", rc.Upload.MaxConcurrency,
 			"auto_evict_after_days", rc.Evict.AfterDays)
 	}
+	// Scheduled automatic backups (#63): disabled by default. Shares the S3
+	// store with offload when storage.remote is configured, and the I/O budget
+	// so VACUUM INTO yields to foreground recording writes.
+	if cfg.BackupSchedule.Enabled {
+		sched, err := backup.NewScheduler(backup.Options{
+			Config:     cfg.BackupSchedule,
+			DBPath:     db.Path(),
+			ConfigPath: deps.configPath,
+			AppVersion: cfg.Version,
+			IOBudget:   deps.ioBudget,
+			Store:      deps.offloadStore,
+		})
+		if err != nil {
+			return timelapseSourceDeleter{}, nil, nil, fmt.Errorf("backup schedule: %w", err)
+		}
+		deps.backupScheduler = sched
+	}
+
 	// Hot-rebuild hook for PUT /api/settings storage.remote: build and validate
 	// the new S3 client/manager/proxy BEFORE stopping the running instance so
 	// an invalid config never drops an active uploader.

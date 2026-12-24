@@ -24,7 +24,11 @@ curl -u admin:密码 'http://<NVR地址>:9090/api/audit?actor=family&action=DELE
 curl -u admin:密码 -o audit.csv 'http://<NVR地址>:9090/api/audit/export.csv?limit=5000'
 ```
 
-返回 JSON: `{ "entries": [...], "count": N }`；每条含 `id, ts, actor, role, action, target, result, ip, detail`。
+返回 JSON: `{ "entries": [...], "count": N }`；每条含 `id, ts, source, actor, role, action, target, result, ip, detail`（内存音频条目无 `id`）。
+
+### 音频访问事件
+
+录像 WAV 下载与实时监听会话另记在进程内环形缓冲（最新 200 条），已合并进 `/api/audit` 与 `/api/audit/export.csv`，带 `source: "audio"` 与 `action: "audio:wav"` / `audio:live`；HTTP 审计行带 `source: "http"`。可用 `?source=all|http|audio` 过滤（默认 `all`）；操作者/动作/结果文本过滤仅作用于 HTTP 行。CSV 相应增加 `source` 与 `detail` 两列。
 
 ## 写入与保留
 

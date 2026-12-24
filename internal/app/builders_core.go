@@ -330,7 +330,10 @@ func buildCoreDeps(deps *appDeps) error {
 			users := cfg.Auth.EffectiveUsers()
 			out := make([]authmw.AuthUser, 0, len(users))
 			for _, u := range users {
-				out = append(out, authmw.AuthUser{Username: u.Username, Hash: u.PasswordHash, Role: config.NormalizeRole(u.Role)})
+				out = append(out, authmw.AuthUser{
+					Username: u.Username, Hash: u.PasswordHash, Role: config.NormalizeRole(u.Role),
+					Cameras: u.Cameras, Groups: u.Groups,
+				})
 			}
 			return out
 		},
@@ -346,6 +349,15 @@ func buildCoreDeps(deps *appDeps) error {
 		Enabled:       cfg.Auth.RateLimit.Enabled == nil || *cfg.Auth.RateLimit.Enabled,
 		MaxFailures:   cfg.Auth.RateLimit.MaxFailures,
 		WindowMinutes: cfg.Auth.RateLimit.WindowMinutes,
+	})
+	// Camera/group whitelist resolver (#63): group membership lives in the
+	// cameras table (group_name), resolved live on each scoped authorization.
+	authmw.SetCameraGroupResolver(func(cameraID string) []string {
+		row, err := db.GetCamera(context.Background(), cameraID)
+		if err != nil || row == nil || row.GroupName == "" {
+			return nil
+		}
+		return []string{row.GroupName}
 	})
 	if effectiveHash != "" && cfg.Auth.PasswordHash == "" && cfg.Auth.Password != "" {
 		slog.Info("persisting auto-hashed password to config", "component", "main")

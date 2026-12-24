@@ -18,6 +18,7 @@
     Film,
     Info,
     Save,
+    Wifi,
     RotateCcw,
     Globe,
     Users,
@@ -45,6 +46,7 @@
   import AuditPanel from './settings/AuditPanel.svelte';
   import BackupPanel from './settings/BackupPanel.svelte';
   import WallPanel from './settings/WallPanel.svelte';
+  import OnboardingPanel from '$lib/components/OnboardingPanel.svelte';
 
   // Grouped, task-oriented navigation (#1348). Item ids are the URL contract
   // (#/settings/<id>) and the panel-registration ids used by settingsForm, so
@@ -69,6 +71,7 @@
       labelKey: 'settings.groups.devices',
       items: [
         { id: 'cameras', labelKey: 'settings.sidebar.cameras', icon: Camera, components: [CameraAccessPanel] },
+        { id: 'onboarding', labelKey: 'settings.sidebar.onboarding', icon: Wifi, components: [OnboardingPanel], adminOnly: true },
         { id: 'gb28181', labelKey: 'settings.sidebar.gb28181', icon: RadioTower, components: [GB28181Panel] },
         { id: 'doorbell', labelKey: 'settings.sidebar.doorbell', icon: BellRing, components: [DoorbellPanel] },
       ],

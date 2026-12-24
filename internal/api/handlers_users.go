@@ -29,8 +29,24 @@ import (
 var userMutMu sync.Mutex
 
 type managedUser struct {
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	Username string   `json:"username"`
+	Role     string   `json:"role"`
+	Cameras  []string `json:"cameras,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
+// sanitizeScope normalizes a camera/group whitelist list.
+func sanitizeScope(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // handleMe reports the authenticated principal's own identity. Every role may
@@ -39,7 +55,10 @@ type managedUser struct {
 // GET /api/auth/me
 func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	id, _ := middleware.IdentityFrom(r.Context())
-	writeJSON(w, http.StatusOK, map[string]string{"username": id.Username, "role": id.Role})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username": id.Username, "role": id.Role,
+		"cameras": id.Cameras, "groups": id.Groups,
+	})
 }
 
 // handleListUsers returns the configured accounts without credential material.
@@ -51,15 +70,20 @@ func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users := h.materializedUsers()
 	out := make([]managedUser, 0, len(users))
 	for _, u := range users {
-		out = append(out, managedUser{Username: u.Username, Role: effectiveRole(u)})
+		out = append(out, managedUser{
+			Username: u.Username, Role: effectiveRole(u),
+			Cameras: sanitizeScope(u.Cameras), Groups: sanitizeScope(u.Groups),
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
 }
 
 type createUserRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
+	Username string   `json:"username"`
+	Password string   `json:"password"`
+	Role     string   `json:"role"`
+	Cameras  []string `json:"cameras"`
+	Groups   []string `json:"groups"`
 }
 
 // handleCreateUser adds one account.
@@ -105,7 +129,10 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	// Copy-then-append: never alias materializedUsers' backing array.
 	next := make([]config.AuthUser, len(users), len(users)+1)
 	copy(next, users)
-	next = append(next, config.AuthUser{Username: name, PasswordHash: hash, Role: role})
+	next = append(next, config.AuthUser{
+		Username: name, PasswordHash: hash, Role: role,
+		Cameras: sanitizeScope(req.Cameras), Groups: sanitizeScope(req.Groups),
+	})
 	h.config.Auth.Users = next
 	if err := h.saveUsers(w, r); err != nil {
 		return
@@ -115,8 +142,10 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateUserRequest struct {
-	Role     string `json:"role"`
-	Password string `json:"password"`
+	Role     string    `json:"role"`
+	Password string    `json:"password"`
+	Cameras  *[]string `json:"cameras"`
+	Groups   *[]string `json:"groups"`
 }
 
 // handleUpdateUser changes an account's role and/or password.
@@ -128,8 +157,8 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.Role == "" && req.Password == "" {
-		WriteError(w, http.StatusBadRequest, "nothing to update — provide role and/or password")
+	if req.Role == "" && req.Password == "" && req.Cameras == nil && req.Groups == nil {
+		WriteError(w, http.StatusBadRequest, "nothing to update — provide role, password and/or camera/group whitelist")
 		return
 	}
 	role := ""
@@ -177,6 +206,12 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if hash != "" {
 		users[idx].PasswordHash = hash
 		users[idx].Password = ""
+	}
+	if req.Cameras != nil {
+		users[idx].Cameras = sanitizeScope(*req.Cameras)
+	}
+	if req.Groups != nil {
+		users[idx].Groups = sanitizeScope(*req.Groups)
 	}
 	h.config.Auth.Users = users
 	if err := h.saveUsers(w, r); err != nil {

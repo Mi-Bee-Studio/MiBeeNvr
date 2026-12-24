@@ -1,3 +1,5 @@
+> The same flow is available in the Web UI at **Settings → Camera Onboarding** and as the last step of the first-run Setup Wizard when `camera_onboarding.enabled` is true.
+
 # Onboarding API
 
 Zero-touch camera onboarding: discover cameras sitting on a factory-default subnet and move them onto the NVR's subnet for enrollment. Concept and walkthrough: [Zero-Touch Camera Onboarding](../onboarding.md).

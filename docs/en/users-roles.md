@@ -43,7 +43,21 @@ Accounts under `auth.users` must use `password_hash` (plaintext `password` is no
 
 The audit `role` field now carries the real role; writes rejected by RBAC land as `denied` with the login username as actor (session-token requests as `session`).
 
-## Not yet available
+## Camera / group whitelist
 
-- A Settings → Users & permissions UI (configure YAML and restart for now).
-- Frontend hiding of write controls (the backend enforces; hiding is cosmetic).
+Non-admin accounts can be scoped to a subset of cameras with `cameras` (exact camera IDs) and/or `groups` (group names from `cameras.group_name`); the two are unioned. An empty whitelist keeps full access, and admins are always unrestricted. Scoped identities receive `403` on single-camera routes and query-scoped requests for other cameras, and camera/recordings/timeline lists are filtered to allowed cameras. Manage from **Settings → Users & permissions** (`GET/POST/PUT /api/auth/users`, `/api/auth/me` reports the current scope).
+
+```yaml
+auth:
+  users:
+    - username: family
+      password_hash: "$2a$10$..."
+      role: viewer
+      cameras: ["front-door"]
+      groups: ["indoor"]
+```
+
+## Web management
+
+**Settings → Users & permissions** provides hot-applied user CRUD (bcrypt password hashing, role changes, camera/group whitelist editing) without a restart.
+

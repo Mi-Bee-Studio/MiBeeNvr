@@ -1,3 +1,5 @@
+> 开启 `camera_onboarding.enabled` 后，同一流程亦可在 **设置 → 零接触接入** 与首次引导向导最后一步的 Web 界面中使用。
+
 # Onboarding API（零接触接入）
 
 相机零接触接入：发现落在出厂默认网段的相机，改网到 NVR 所在网段并纳管。概念与走查见[相机零接触接入](../onboarding.md)。

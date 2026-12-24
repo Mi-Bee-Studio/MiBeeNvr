@@ -110,3 +110,15 @@ func TestBackupRestoreSchedulesRestart(t *testing.T) {
 		t.Fatal("restart trigger was not fired")
 	}
 }
+
+func TestBackupScheduleStatus(t *testing.T) {
+	db, store := setupTestDB(t)
+	t.Cleanup(func() { db.Close() })
+	h := TestHandler(db, store)
+
+	rr := doRequest(t, h.Routes(), http.MethodGet, "/api/backup/schedule", nil, "", "")
+	require.Equal(t, http.StatusOK, rr.Code)
+	var st map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &st))
+	assert.Equal(t, false, st["enabled"])
+}

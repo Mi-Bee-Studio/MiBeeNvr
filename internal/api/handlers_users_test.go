@@ -62,7 +62,10 @@ func newUsersTestEnvWithDB(t *testing.T, db *storage.DB, users []config.AuthUser
 			list := cfg.Auth.EffectiveUsers()
 			out := make([]middleware.AuthUser, 0, len(list))
 			for _, u := range list {
-				out = append(out, middleware.AuthUser{Username: u.Username, Hash: u.PasswordHash, Role: u.Role})
+				out = append(out, middleware.AuthUser{
+					Username: u.Username, Hash: u.PasswordHash, Role: u.Role,
+					Cameras: u.Cameras, Groups: u.Groups,
+				})
 			}
 			return out
 		},

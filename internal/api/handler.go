@@ -22,6 +22,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/relayapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/streamsapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/systemapi"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/backup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -193,6 +194,7 @@ type Handler struct {
 	p2pBindingTokens p2pBindingTokenCache
 	configPath       string
 	clipSvc          *ClipService
+	backupSched      interface{ Status() backup.Status }
 	rum              *rumStats
 	// snapStore owns the shared JPEG-still TTL cache (snapshot / latest-frame /
 	// HLS stale-serve) — state lives in the streamsapi domain package, the
@@ -323,6 +325,11 @@ type Handler struct {
 // SetClipService wires the share-clip renderer (#1218). Nil disables the APIs.
 func (h *Handler) SetClipService(s *ClipService) { h.clipSvc = s }
 
+// SetBackupScheduler exposes the scheduled backup status surface (#63).
+func (h *Handler) SetBackupScheduler(s interface{ Status() backup.Status }) {
+	h.backupSched = s
+}
+
 func NewHandler(db *storage.DB, store *storage.Manager, authMW func(http.Handler) http.Handler, cfg *config.Config, camMgr *camera.CameraManager, hlsMgr *hls.Manager, configPath string, mergeMgr *merge.MergeManager, cloudProxy CloudAuthProxy, mergeScheduler *timelapse.MergeScheduler, gb28181DeviceMgr *platform.DeviceManager, gb28181SessionMgr *platform.SessionManager, timeSync TimeSyncOps) *Handler {
 	h := &Handler{rum: newRUMStats(), db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
 	h.snapStore = streamsapi.NewSnapshotStore()
@@ -388,6 +395,8 @@ func (h *Handler) Routes() http.Handler {
 			r.Use(mw)
 		}
 		r.Use(h.authMW)
+		// Camera/group whitelist enforcement on query-scoped requests (#63).
+		r.Use(middleware.CameraScopeMiddleware)
 		r.Use(middleware.RBACMiddleware())
 		// Audit surface (#1223): admin-only by virtue of the authed group.
 		r.Get("/api/audit", h.handleListAudit)
@@ -461,6 +470,8 @@ func (h *Handler) Routes() http.Handler {
 		// VACUUM INTO; restore stages files and requires a restart.
 		r.Get("/api/backup", h.handleBackupExport)
 		r.Post("/api/backup/restore", h.handleBackupRestore)
+		r.Get("/api/backup/schedule", h.handleBackupScheduleStatus)
+		r.Get("/api/credprobe/status", h.handleCredProbeStatus)
 		// Support bundle: counts/versions/redacted summary, safe to attach to a
 		// public issue by design (#1224).
 		r.Get("/api/diagnostics/bundle", h.handleDiagnosticsBundle)

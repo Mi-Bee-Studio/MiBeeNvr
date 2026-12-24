@@ -269,6 +269,10 @@ type AuthUser struct {
 	PasswordHash string `yaml:"password_hash"`
 	Password     string `yaml:"password"` // legacy/initial only; hashed at load for the admin account
 	Role         string `yaml:"role"`     // admin | operator | viewer (default admin)
+	// Cameras/Groups restrict non-admin accounts to a camera/group whitelist
+	// (#63). Empty = full access (backward compatible); admin always unrestricted.
+	Cameras []string `yaml:"cameras,omitempty"`
+	Groups  []string `yaml:"groups,omitempty"`
 }
 
 type AuthConfig struct {

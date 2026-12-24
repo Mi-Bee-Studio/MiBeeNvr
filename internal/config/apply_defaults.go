@@ -14,6 +14,8 @@ import (
 // extracted from ApplyDefaults() for readability. Each section applies zero-value
 // checks in declaration order. All mutations go through the *Config pointer.
 func applyConfigDefaults(cfg *Config) {
+	// Scheduled backup defaults (#63).
+	cfg.BackupSchedule.ApplyDefaults()
 	// Camera time-sync defaults (#time-sync).
 	applyTimeSyncDefaults(cfg)
 	// Timezone

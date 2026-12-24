@@ -91,6 +91,11 @@ func (s *server) handleListRecordings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Camera/group whitelist (#63): scoped accounts only see allowed cameras.
+	recordings, scopedCount := httpx.FilterByCameraScope(r, recordings, func(rec model.Recording) string { return rec.CameraID })
+	if scopedCount >= 0 {
+		total = scopedCount
+	}
 	if recordings == nil {
 		recordings = []model.Recording{}
 	}
@@ -207,6 +212,10 @@ func (s *server) handleTimelineSegments(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "failed to list timeline segments")
 		return
+	}
+	segments, scopedCount := httpx.FilterByCameraScope(r, segments, func(seg model.TimelineSegment) string { return seg.CameraID })
+	if scopedCount >= 0 {
+		total = scopedCount
 	}
 	if segments == nil {
 		segments = []model.TimelineSegment{}

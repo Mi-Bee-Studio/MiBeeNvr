@@ -12,10 +12,12 @@
   let actor = $state('');
   let action = $state('');
   let result = $state('');
+  let source = $state<'all' | 'http' | 'audio'>('all');
   let limit = $state(500);
 
   function query(): AuditQuery {
     return {
+      source,
       actor: actor.trim() || undefined,
       action: action.trim() || undefined,
       result: result || undefined,
@@ -61,6 +63,14 @@
       <input class="input input-sm w-28" placeholder="POST/PUT/…" bind:value={action} />
     </label>
     <label class="flex flex-col gap-1">
+      <span class="text-xs th-text-muted">{t('audit.source')}</span>
+      <select class="select select-sm" bind:value={source}>
+        <option value="all">{t('audit.sourceAll')}</option>
+        <option value="http">{t('audit.sourceHttp')}</option>
+        <option value="audio">{t('audit.sourceAudio')}</option>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
       <span class="text-xs th-text-muted">{t('audit.result')}</span>
       <select class="select select-sm" bind:value={result}>
         <option value="">{t('audit.any')}</option>
@@ -95,6 +105,7 @@
         <thead>
           <tr class="text-left text-xs th-text-muted border-b th-border">
             <th class="py-2 pr-4 whitespace-nowrap">{t('audit.time')}</th>
+            <th class="py-2 pr-4">{t('audit.source')}</th>
             <th class="py-2 pr-4">{t('audit.actor')}</th>
             <th class="py-2 pr-4">{t('audit.roleLabel')}</th>
             <th class="py-2 pr-4">{t('audit.action')}</th>
@@ -104,9 +115,12 @@
           </tr>
         </thead>
         <tbody>
-          {#each entries as e (e.id)}
+          {#each entries as e, idx (e.id ?? `audio-${e.ts}-${idx}`)}
             <tr class="border-b th-border last:border-0 {e.result === 'denied' ? 'bg-red-500/5' : ''}">
               <td class="py-1.5 pr-4 whitespace-nowrap text-xs th-text-muted">{formatDate(e.ts)}</td>
+              <td class="py-1.5 pr-4 text-xs {e.source === 'audio' ? 'text-accent' : 'th-text-muted'}">
+                {e.source === 'audio' ? t('audit.sourceAudio') : t('audit.sourceHttp')}
+              </td>
               <td class="py-1.5 pr-4">{e.actor}</td>
               <td class="py-1.5 pr-4 text-xs th-text-muted">{e.role}</td>
               <td class="py-1.5 pr-4 font-mono text-xs">{e.action}</td>

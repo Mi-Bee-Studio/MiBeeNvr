@@ -34,6 +34,7 @@ func Register(r chi.Router, deps Deps) {
 			r.Delete("/{name}", s.handleDeleteCameraGroup)
 		})
 		r.Route("/{id}", func(r chi.Router) {
+			r.Use(middleware.CameraScopeMiddleware)
 			r.Get("/", s.handleGetCamera)
 			r.Put("/", s.handleUpdateCamera)
 			r.Delete("/", s.handleDeleteCamera)
@@ -78,9 +79,9 @@ func Register(r chi.Router, deps Deps) {
 		})
 	})
 	// Push-out relay status (per-camera) — flat route, kept with cameras
-	r.Get("/api/cameras/{id}/push-status", s.handleCameraPushStatus)
+	r.With(middleware.CameraScopeMiddleware).Get("/api/cameras/{id}/push-status", s.handleCameraPushStatus)
 	// Per-camera health (flat route)
-	r.Get("/api/cameras/{id}/health", s.handleGetCameraHealth)
+	r.With(middleware.CameraScopeMiddleware).Get("/api/cameras/{id}/health", s.handleGetCameraHealth)
 
 	// Xiaomi cloud devices
 	r.Route("/api/xiaomi", func(r chi.Router) {
@@ -99,7 +100,7 @@ func Register(r chi.Router, deps Deps) {
 		r.Get("/check-vendor", s.handleCheckVendor)
 	})
 	// Xiaomi audio upstream WS
-	r.Get("/api/ws/camera/{id}/audio-upstream", s.handleAudioUpstreamWS)
+	r.With(middleware.CameraScopeMiddleware).Get("/api/ws/camera/{id}/audio-upstream", s.handleAudioUpstreamWS)
 
 	// Live listening: per-IP rate-limited group (mirrors the pre-extraction
 	// media group — the WAV transcode is CPU work; sessions are long-lived
@@ -110,8 +111,8 @@ func Register(r chi.Router, deps Deps) {
 			Window:      time.Minute,
 		})
 		r.Use(rl.Handler)
-		r.Get("/api/cameras/{cameraID}/audio/live.wav", s.handleAudioLiveWav)
-		r.Get("/api/cameras/{cameraID}/audio/live", s.handleAudioLive)
+		r.With(middleware.CameraScopeMiddleware).Get("/api/cameras/{cameraID}/audio/live.wav", s.handleAudioLiveWav)
+		r.With(middleware.CameraScopeMiddleware).Get("/api/cameras/{cameraID}/audio/live", s.handleAudioLive)
 	})
 
 	// Zero-touch onboarding

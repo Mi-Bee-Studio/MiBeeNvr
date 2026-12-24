@@ -77,6 +77,8 @@ type GB28181Recorder struct {
 	frameCount      int
 	ptsBase         int64 // first AU's RTP timestamp (90kHz), PTS origin
 	lastPtsTicks    int64 // last written AU's RTP timestamp (monotonic guard)
+	lastRxPtsTicks  int64 // last received AU's RTP timestamp (clock-jump guard)
+	hasRxPts        bool  // lastRxPtsTicks initialized
 
 	// Audio state (PS audio demux, #340). The audio track is added lazily on
 	// the first frame — GB28181 streams may start video-only and interleave
@@ -266,6 +268,23 @@ func (r *GB28181Recorder) WriteNALU(au [][]byte, ptsTicks int64, isIDR bool) {
 		// OnInvite).
 		r.status = model.StatusRecording
 	}
+
+	// RTP clock-domain jump guard (#75): compare CONSECUTIVE RECEIVED AUs,
+	// not consecutive WRITTEN samples. Adaptive timelapse intentionally skips
+	// disk writes (one IDR per TimelapseInterval); measuring the gap against
+	// lastPtsTicks misclassified that sparse cadence as a 5s clock jump on
+	// .62.104 whenever a gated window exceeded maxClockJumpTicks (409 false
+	// segment splits in 7 days). Genuine clock recycles still jump between
+	// adjacent received AUs and are caught here.
+	if r.hasRxPts && r.muxer != nil && ptsTicks-r.lastRxPtsTicks > maxClockJumpTicks {
+		RecordRTPClockJump(r.cfg.CameraID)
+		gb28181Logger.Warn("gb28181: RTP clock jumped — closing segment at discontinuity",
+			"camera_id", r.cfg.CameraID,
+			"gap", ticksToDuration(ptsTicks-r.lastRxPtsTicks))
+		r.closeCurrentSegmentLocked()
+	}
+	r.lastRxPtsTicks = ptsTicks
+	r.hasRxPts = true
 	if r.codecType == "" || !r.codecDefinitive {
 		if c, definitive := detectCodecDetailed(au, r.cfg.Encoding); c != "" {
 			// A definitive parameter-set detection overrides an earlier
@@ -353,20 +372,6 @@ func (r *GB28181Recorder) WriteNALU(au [][]byte, ptsTicks int64, isIDR bool) {
 	}
 
 	r.mu.Lock()
-	// RTP clock-domain jump guard: an upstream session recycle (device, or a
-	// cascaded lower platform re-INVITE) restarts the 90kHz clock at a new
-	// arbitrary base. Mid-segment that arrives as a huge FORWARD gap;
-	// trusting it inflates sample PTS — and merged MP4 durations — to days
-	// (observed 41h). Close the segment at the discontinuity; the next IDR
-	// re-anchors ptsBase in the new clock domain.
-	if r.muxer != nil && ptsTicks-r.lastPtsTicks > maxClockJumpTicks {
-		RecordRTPClockJump(r.cfg.CameraID)
-		gb28181Logger.Warn("gb28181: RTP clock jumped — closing segment at discontinuity",
-			"camera_id", r.cfg.CameraID,
-			"gap", ticksToDuration(ptsTicks-r.lastPtsTicks))
-		r.closeCurrentSegmentLocked()
-		curMux = nil
-	}
 	// Adaptive write-density gate (issue #435): classify the AU's VCL NALU,
 	// drop the disk write in sparse mode, and flush the retained GOP on the
 	// timelapse→normal exit BEFORE the current frame. The hub fan-out above

@@ -2,13 +2,15 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
-  import { Users, UserPlus, KeyRound, Trash2 } from 'lucide-svelte';
+  import { Users, UserPlus, KeyRound, Trash2, ShieldCheck } from 'lucide-svelte';
   import {
     getMe,
     listUsers,
     createUser,
     updateUser,
     deleteUser,
+    listCameras,
+    listCameraGroups,
     type ManagedUser,
     type UserRole,
   } from '$lib/api';
@@ -24,6 +26,41 @@
   let newUsername = $state('');
   let newPassword = $state('');
   let newRole = $state<UserRole>('viewer');
+  let newCameras = $state('');
+  let newGroups = $state('');
+
+  // Camera/group whitelist editor (#63)
+  let cameraOptions = $state<{ id: string; name: string }[]>([]);
+  let groupOptions = $state<string[]>([]);
+  let scopeTarget = $state<ManagedUser | null>(null);
+  let scopeCameras = $state<string[]>([]);
+  let scopeGroups = $state<string[]>([]);
+
+  function parseList(raw: string): string[] {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+  function toggle(list: string[], value: string): string[] {
+    return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+  }
+  function openScope(u: ManagedUser) {
+    scopeTarget = u;
+    scopeCameras = [...(u.cameras ?? [])];
+    scopeGroups = [...(u.groups ?? [])];
+  }
+  async function saveScope() {
+    if (!scopeTarget) return;
+    busy = true;
+    try {
+      await updateUser(scopeTarget.username, { cameras: scopeCameras, groups: scopeGroups });
+      showToast(t('users.updated'), 'success');
+      scopeTarget = null;
+      await load();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      busy = false;
+    }
+  }
 
   // Pending destructive actions
   let deleteTarget = $state<ManagedUser | null>(null);
@@ -40,9 +77,16 @@
   async function load() {
     loading = true;
     try {
-      const [list, identity] = await Promise.all([listUsers(), getMe().catch(() => null)]);
+      const [list, identity, cams, groups] = await Promise.all([
+        listUsers(),
+        getMe().catch(() => null),
+        listCameras().catch(() => []),
+        listCameraGroups().catch(() => []),
+      ]);
       users = list;
       me = identity;
+      cameraOptions = cams.map((c) => ({ id: c.id, name: c.name || c.id }));
+      groupOptions = groups;
     } catch (e) {
       showToast(String(e), 'error');
     } finally {
@@ -56,12 +100,17 @@
     if (!newUsername.trim() || !newPassword) return;
     busy = true;
     try {
-      await createUser(newUsername.trim(), newPassword, newRole);
+      await createUser(newUsername.trim(), newPassword, newRole, {
+        cameras: parseList(newCameras),
+        groups: parseList(newGroups),
+      });
       showToast(t('users.created'), 'success');
       showAdd = false;
       newUsername = '';
       newPassword = '';
       newRole = 'viewer';
+      newCameras = '';
+      newGroups = '';
       await load();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
@@ -159,6 +208,11 @@
           <option value="admin">{roleLabels.admin}</option>
         </select>
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input class="input input-sm" placeholder={t('users.scopeCameras') + ' (id, id)' } bind:value={newCameras} />
+        <input class="input input-sm" placeholder={t('users.scopeGroups') + ' (name, name)'} bind:value={newGroups} />
+      </div>
+      <p class="text-xs th-text-muted">{t('users.scopeHint')}</p>
       <div class="flex gap-2 justify-end">
         <button type="button" class="btn btn-sm" onclick={() => (showAdd = false)}>
           {t('common.cancel')}
@@ -206,6 +260,15 @@
                 </select>
               </td>
               <td class="py-2 pr-4 text-right whitespace-nowrap">
+                {#if u.role !== 'admin'}
+                  <button
+                    class="btn btn-xs"
+                    title={t('users.scope')}
+                    onclick={() => openScope(u)}
+                  >
+                    <ShieldCheck size={12} /> {t('users.scope')}
+                  </button>
+                {/if}
                 <button
                   class="btn btn-xs"
                   title={t('users.resetPassword')}
@@ -226,6 +289,51 @@
                 </button>
               </td>
             </tr>
+            {#if scopeTarget?.username === u.username}
+              <tr class="border-b th-border">
+                <td colspan="3" class="py-2">
+                  <div class="p-3 rounded border th-border space-y-2 text-xs">
+                    <p class="th-text-muted">{t('users.scopeHint')}</p>
+                    <div class="flex flex-wrap gap-3">
+                      <label class="font-medium th-text-primary">{t('users.scopeCameras')}</label>
+                      {#each cameraOptions as cam (cam.id)}
+                        <label class="flex items-center gap-1 th-text-secondary">
+                          <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs"
+                            checked={scopeCameras.includes(cam.id)}
+                            onchange={() => (scopeCameras = toggle(scopeCameras, cam.id))}
+                          />
+                          {cam.name}
+                        </label>
+                      {/each}
+                    </div>
+                    <div class="flex flex-wrap gap-3">
+                      <label class="font-medium th-text-primary">{t('users.scopeGroups')}</label>
+                      {#each groupOptions as g (g)}
+                        <label class="flex items-center gap-1 th-text-secondary">
+                          <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs"
+                            checked={scopeGroups.includes(g)}
+                            onchange={() => (scopeGroups = toggle(scopeGroups, g))}
+                          />
+                          {g}
+                        </label>
+                      {/each}
+                    </div>
+                    <div class="flex gap-2">
+                      <button class="btn btn-sm btn-primary" disabled={busy} onclick={() => void saveScope()}>
+                        {t('common.save')}
+                      </button>
+                      <button type="button" class="btn btn-sm" onclick={() => (scopeTarget = null)}>
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            {/if}
             {#if resetTarget?.username === u.username}
               <tr class="border-b th-border">
                 <td colspan="3" class="py-2">

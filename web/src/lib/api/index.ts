@@ -443,9 +443,28 @@ export * from './offload';
 export { getMe, listUsers, createUser, updateUser, deleteUser } from './users';
 export type { ManagedUser, MeResponse, UserRole } from './users';
 
-// Consistency backup/restore (#1325)
-export { downloadBackup, restoreBackup } from './backup';
-export type { BackupRestoreResult } from './backup';
+// Credential-probe weak-password findings (#63)
+export { getCredProbeStatus } from './credprobe';
+export type { WeakCredential } from './credprobe';
+
+// Zero-touch camera onboarding (#1120, #63)
+export {
+  getOnboardingStatus,
+  getOnboardingJob,
+  startOnboardingScan,
+  startOnboardingAdopt,
+} from './onboarding';
+export type {
+  OnboardingStatus,
+  OnboardingJob,
+  OnboardingCandidate,
+  OnboardingAdoptRequest,
+  OnboardingAdoptResult,
+} from './onboarding';
+
+// Consistency backup/restore (#1325) + scheduled backups (#63)
+export { downloadBackup, getBackupSchedule, restoreBackup } from './backup';
+export type { BackupRestoreResult, BackupScheduleStatus } from './backup';
 
 // Audit log read surface (#1324)
 export { listAudit, auditCsvUrl } from './audit';

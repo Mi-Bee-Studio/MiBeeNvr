@@ -1107,7 +1107,7 @@ Newly auto-discovered cameras often still sit on factory-default passwords. When
 
 - Cameras enrolled WITH a password are never probed; an unreachable/erratic device aborts the run immediately (no hammering, no camera-side lockouts).
 - The built-in list can be replaced entirely via `candidates`; `attempt_interval_ms` paces attempts (default 2s).
-- **Config-file only by design — there is deliberately no web UI or API for this feature.**
+- Probing itself remains config-driven and once-only. Confirmed matches that were not auto-rotated are exposed read-only via `GET /api/credprobe/status` (admin-only) and highlighted in the camera card and health panel with a one-click jump to the camera's ONVIF password form.
 
 ```yaml
 credential_probe:
@@ -1135,6 +1135,20 @@ camera_onboarding:
 
 - Startup validation rejects a `default_subnet` that is not CIDR, an `alias_ip` outside the subnet, a static mode without a valid `target_static_ip`, and `scan_interval_s` below 60 (non-zero) — a too-fast sweep would hammer the LAN.
 - While enabled, scan and adopt run as async jobs over `POST /api/onboarding/scan` / `POST /api/onboarding/adopt`; every endpoint answers `409` while the feature is off.
+
+## Scheduled Backups (`backup_schedule:`)
+
+Optional automatic export of the config + metadata database bundle (disabled by default); see [Backup and Restore](backup-restore.md#scheduled-backups-backup_schedule) for the full guide.
+
+```yaml
+backup_schedule:
+  enabled: false
+  interval: 24h                # Go duration, >= 1h (24h daily, 168h weekly)
+  directory: ""                # default: <data_dir>/backup/scheduled
+  retention: 7                 # number of bundles to keep
+  include_secrets: false       # redact credentials by default
+  s3_prefix: ""                # optional; requires storage.remote.enabled
+```
 
 ## Cleanup Configuration
 
@@ -2158,6 +2172,20 @@ The configuration is validated on startup with these constraints:
 - **Segments**: `{root_dir}/recordings/{encoding}/{camera_id}/`
 - **Snapshots**: `{root_dir}/snapshots/{camera_id}/`
 - **WebDAV**: `{root_dav}{root_dir}/` (where root_dav is reverse proxy path)
+
+### Per-account camera/group whitelist
+
+Non-admin accounts may restrict which cameras they can see via `cameras` (exact camera IDs) and `groups` (camera group names from `cameras.group_name`). Empty lists mean full access (backward compatible); admins are always unrestricted. Enforced on camera-scoped API routes (`403`) and filtered from camera/recordings/timeline lists. Manageable from **Settings → Users & permissions** and `POST/PUT /api/auth/users`.
+
+```yaml
+auth:
+  users:
+    - username: family
+      password_hash: "$2a$10$..."
+      role: viewer
+      cameras: ["front-door"]   # optional exact IDs
+      groups: ["indoor"]        # optional group names (union with cameras)
+```
 
 ## Quick Configuration
 

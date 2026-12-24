@@ -67,3 +67,35 @@ func (d *DB) GetCredentialProbeStatus(ctx context.Context, cameraID string) (exi
 	}
 	return true, status, matchedUsername, rotated, nil
 }
+
+// WeakCredential is one camera left on a factory-default credential after a
+// credprobe match without automatic rotation (#63).
+type WeakCredential struct {
+	CameraID        string `json:"camera_id"`
+	CameraName      string `json:"camera_name"`
+	MatchedUsername string `json:"matched_username"`
+}
+
+// ListWeakCredentialCameras returns cameras whose credprobe matched a default
+// password and was not rotated, for UI highlighting and remediation.
+func (d *DB) ListWeakCredentialCameras(ctx context.Context) ([]WeakCredential, error) {
+	rows, err := d.db.QueryContext(ctx,
+		`SELECT p.camera_id, COALESCE(NULLIF(c.name,''), p.camera_id), p.matched_username
+		 FROM camera_cred_probe p
+		 LEFT JOIN cameras c ON c.id=p.camera_id
+		 WHERE p.status=? AND p.rotated=0
+		 ORDER BY p.camera_id`, CredProbeStatusMatched)
+	if err != nil {
+		return nil, fmt.Errorf("list weak credentials: %w", err)
+	}
+	defer rows.Close()
+	out := []WeakCredential{}
+	for rows.Next() {
+		var w WeakCredential
+		if err := rows.Scan(&w.CameraID, &w.CameraName, &w.MatchedUsername); err != nil {
+			return nil, fmt.Errorf("scan weak credential: %w", err)
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
