@@ -294,7 +294,7 @@ func ValidatePatrolConfig(cameraID string, p *PatrolConfig) error {
 	}
 	if p.Schedule != "" {
 		parts := p.Schedule
-		for i := 0; i < len(parts); i++ {
+		for i := range len(parts) {
 			if parts[i] == '-' {
 				if _, _, err := parseHHMM(parts[:i]); err != nil {
 					return fmt.Errorf("cameras.%s.patrol.schedule start: %w", cameraID, err)

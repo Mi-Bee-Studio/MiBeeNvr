@@ -98,10 +98,10 @@ func (t *TourControllerImpl) EnsureTour(ctx context.Context, name string, spots 
 	}
 
 	tour := &ptz.PresetTour{
-		Token:      token,
-		Name:       name,
-		AutoStart:  false,
-		TourSpots:  make([]ptz.PresetTourSpot, 0, len(spots)),
+		Token:     token,
+		Name:      name,
+		AutoStart: false,
+		TourSpots: make([]ptz.PresetTourSpot, 0, len(spots)),
 		StartingCondition: ptz.PresetTourStartingCondition{
 			Direction: ptz.PresetTourDirectionForward,
 		},

@@ -20,11 +20,11 @@ import (
 type fakeTour struct {
 	supported  bool
 	supportErr error
-	tours     map[string][]onvif.TourSpot // name -> spots pushed by EnsureTour
-	started   int
-	paused    int
-	stopped   int
-	startErr  error
+	tours      map[string][]onvif.TourSpot // name -> spots pushed by EnsureTour
+	started    int
+	paused     int
+	stopped    int
+	startErr   error
 }
 
 func (f *fakeTour) Supported(context.Context) (bool, error) {
@@ -54,12 +54,12 @@ func (f *fakeTour) Pause(context.Context, string) error { f.paused++; return nil
 func (f *fakeTour) Stop(context.Context, string) error  { f.stopped++; return nil }
 
 type harness struct {
-	m        *Manager
-	cameraID string
+	m         *Manager
+	cameraID  string
 	gotoCalls []string
-	tour     *fakeTour
-	cfg      *config.PatrolConfig
-	now      time.Time
+	tour      *fakeTour
+	cfg       *config.PatrolConfig
+	now       time.Time
 }
 
 func newHarness(t *testing.T, cfg *config.PatrolConfig, tour *fakeTour) *harness {

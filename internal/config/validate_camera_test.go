@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-
 func TestValidatePatrolConfig(t *testing.T) {
 	ok := &PatrolConfig{Enabled: true, Steps: []PatrolStep{{PresetToken: "7", DwellSec: 10}}, Schedule: "07:00-22:00"}
 	require.NoError(t, ValidatePatrolConfig("cam-1", ok))

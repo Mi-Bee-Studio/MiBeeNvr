@@ -198,7 +198,7 @@ func (m *Manager) buildRun(ctx context.Context, cameraID string, cfg *config.Pat
 			m.log.Info("patrol native tours unsupported; using NVR tier", "camera_id", cameraID)
 		}
 	} else if forcedNative {
-		return nil, fmt.Errorf("camera %q: native tour requested but tour controller unavailable (%v)", cameraID, err)
+		return nil, fmt.Errorf("camera %q: native tour requested but tour controller unavailable (%w)", cameraID, err)
 	}
 
 	if err := m.validatePresets(ctx, cameraID, cfg); err != nil {
@@ -519,7 +519,7 @@ func tourSpots(steps []config.PatrolStep) []onvif.TourSpot {
 // window whose start is after its end wraps across midnight.
 func scheduleWindowContains(window string, t time.Time) bool {
 	var start, end string
-	for i := 0; i < len(window); i++ {
+	for i := range len(window) {
 		if window[i] == '-' {
 			start, end = window[:i], window[i+1:]
 			break
