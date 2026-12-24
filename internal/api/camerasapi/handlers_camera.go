@@ -85,6 +85,7 @@ func injectYAMLConfigFields(row *storage.CameraRow, cfg *config.Config) {
 		row.Pixgate = cam.Pixgate
 		row.Adaptive = cam.Adaptive
 		row.AudioTrigger = cam.AudioTrigger
+		row.Patrol = cam.Patrol
 		if cam.Protocol == "gb28181" {
 			gb := cam.GB28181
 			row.GB28181 = &gb
@@ -438,6 +439,7 @@ func (s *server) handleUpdateCamera(w http.ResponseWriter, r *http.Request) {
 		Adaptive  *config.AdaptiveRecordingConfig `json:"adaptive"`
 		// Audio trigger (#478): loudness input for adaptive recording.
 		AudioTrigger *config.CameraAudioTriggerConfig `json:"audio_trigger"`
+		Patrol       *config.PatrolConfig             `json:"patrol"`
 		// Push/ingest fields (SRT/RTMP)
 		StreamKey     *string `json:"stream_key"`
 		SRTPassphrase *string `json:"srt_passphrase"`
@@ -569,6 +571,7 @@ func (s *server) handleUpdateCamera(w http.ResponseWriter, r *http.Request) {
 		Pixgate:                body.Pixgate,
 		Adaptive:               body.Adaptive,
 		AudioTrigger:           body.AudioTrigger,
+		Patrol:                 body.Patrol,
 		StreamKey:              body.StreamKey,
 		SRTPassphrase:          body.SRTPassphrase,
 		SRTStreamID:            body.SRTStreamID,

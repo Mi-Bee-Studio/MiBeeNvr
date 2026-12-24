@@ -21,6 +21,9 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/health"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/motion"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onvif"
+
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/patrol"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/pixgate"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
@@ -393,6 +396,54 @@ func registerMediaServices(a *App, deps *appDeps) error {
 			if err := a.Register(m); err != nil {
 				return fmt.Errorf("register pixgate: %w", err)
 			}
+		}
+	}
+
+	// 4.3c'. preset patrol (#1443) — one engine for every PTZ camera. The
+	// NVR tier recalls presets through the camera manager's ONVIF clients;
+	// the native tier drives the device's own PresetTour facility. Cameras
+	// with patrol.enabled + a schedule auto-start here (the engine parks
+	// itself outside the window); enabled-without-schedule waits for the
+	// operator's start command.
+	if deps.camMgr != nil && deps.handler != nil {
+		pm := patrol.New(nil)
+		pm.Config = func(cameraID string) *config.PatrolConfig {
+			for i := range deps.cfg.Cameras {
+				if deps.cfg.Cameras[i].ID == cameraID {
+					return deps.cfg.Cameras[i].Patrol
+				}
+			}
+			return nil
+		}
+		pm.Cameras = func() []string {
+			var ids []string
+			for i := range deps.cfg.Cameras {
+				if p := deps.cfg.Cameras[i].Patrol; p != nil && p.Enabled {
+					ids = append(ids, deps.cfg.Cameras[i].ID)
+				}
+			}
+			return ids
+		}
+		pm.Presets = func(ctx context.Context, cameraID string) ([]onvif.PTZPreset, error) {
+			ptz, err := deps.camMgr.GetONVIFPTZController(ctx, cameraID)
+			if err != nil {
+				return nil, err
+			}
+			return ptz.GetPresets(ctx)
+		}
+		pm.GoTo = func(ctx context.Context, cameraID, token string) error {
+			ptz, err := deps.camMgr.GetONVIFPTZController(ctx, cameraID)
+			if err != nil {
+				return err
+			}
+			return ptz.GoToPreset(ctx, token)
+		}
+		pm.Tours = func(ctx context.Context, cameraID string) (onvif.TourController, error) {
+			return deps.camMgr.GetONVIFTourController(ctx, cameraID)
+		}
+		deps.handler.SetPatrolManager(pm)
+		if err := a.Register(&patrolService{m: pm}); err != nil {
+			return fmt.Errorf("register patrol: %w", err)
 		}
 	}
 
@@ -866,3 +917,21 @@ type subStreamHubSource struct {
 
 func (s *subStreamHubSource) Hub() *streamhub.StreamHub { return s.src.Hub() }
 func (s *subStreamHubSource) Release()                  { s.camMgr.ReleaseSubStream(s.cameraID) }
+
+// patrolService adapts *patrol.Manager to the app.Service lifecycle: app
+// start auto-arms schedule-window patrols, app stop ends every run.
+type patrolService struct {
+	m *patrol.Manager
+}
+
+func (s *patrolService) Name() string { return "patrol" }
+
+func (s *patrolService) Start(_ context.Context) error {
+	s.m.AutoStart(context.Background())
+	return nil
+}
+
+func (s *patrolService) Stop() error {
+	s.m.StopAll(context.Background())
+	return nil
+}

@@ -145,6 +145,9 @@ func (s *server) sendGB28181PTZ(w http.ResponseWriter, channelID, direction stri
 func (s *server) handlePTZMove(w http.ResponseWriter, r *http.Request) {
 	cameraID := chi.URLParam(r, "id")
 	s.deps.PTZSuppress(cameraID, PTZSuppressWindowMove)
+	if s.deps.Patrol != nil {
+		s.deps.Patrol.NotifyManualPTZ(cameraID)
+	}
 	var req struct {
 		Mode string  `json:"mode"`
 		Pan  float64 `json:"pan"`
@@ -369,6 +372,9 @@ func (s *server) handlePTZCreatePreset(w http.ResponseWriter, r *http.Request) {
 func (s *server) handlePTZGoToPreset(w http.ResponseWriter, r *http.Request) {
 	cameraID := chi.URLParam(r, "id")
 	s.deps.PTZSuppress(cameraID, PTZSuppressWindowMove)
+	if s.deps.Patrol != nil {
+		s.deps.Patrol.NotifyManualPTZ(cameraID)
+	}
 	token := chi.URLParam(r, "token")
 	if s.cameraProtocol(r, cameraID) == "gb28181" {
 		s.handleGB28181PTZGoToPreset(w, r, cameraID, token)

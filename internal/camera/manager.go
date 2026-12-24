@@ -117,6 +117,11 @@ type CameraUpdate struct {
 	// cameras. nil = unchanged; {enabled:false} disarms. Changes require a
 	// recorder restart (read at recorder construction).
 	AudioTrigger *config.CameraAudioTriggerConfig
+	// Patrol replaces the preset-patrol configuration (#1443). nil =
+	// unchanged. Pure PTZ orchestration — never touches the recorder; the
+	// running patrol picks up config changes on its next loop iteration and
+	// a stopped patrol on its next start.
+	Patrol *config.PatrolConfig
 	// Push/ingest camera fields (SRT/RTMP). nil = unchanged.
 	StreamKey     *string
 	SRTPassphrase *string
@@ -202,6 +207,7 @@ type CameraManager struct {
 	onvifClients     map[string]*onvif.Client            // camera_id → cached ONVIF client
 	onvifMu          sync.Mutex                          // protects onvifClients + testPTZControllers
 	testPTZCtlrs     map[string]onvif.PTZController      // camera_id → PTZ controller override (testing only)
+	testTourCtlrs    map[string]onvif.TourController     // camera_id → preset-tour controller override (testing only)
 	errorDetails     map[string]*model.CameraErrorDetail // cameraID → latest error detail
 	errorDetailsMu   sync.RWMutex                        // protects errorDetails
 	eventSubscribers map[string]onvif.EventSubscriber    // camera_id → event subscriber

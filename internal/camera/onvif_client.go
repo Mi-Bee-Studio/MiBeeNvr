@@ -167,6 +167,47 @@ func (cm *CameraManager) GetONVIFPTZController(ctx context.Context, cameraID str
 	return client.NewPTZController(profiles[0].Token), nil
 }
 
+// GetONVIFTourController returns a TourController (native ONVIF preset
+// tours, #1443) for the given ONVIF camera. Mirrors GetONVIFPTZController;
+// test overrides share the PTZ override map — a test PTZController mock
+// never carries tour capability, so patrol tests exercise the NVR tier
+// through this path unless they install a tour override.
+func (cm *CameraManager) GetONVIFTourController(ctx context.Context, cameraID string) (onvif.TourController, error) {
+	cm.onvifMu.Lock()
+	override := cm.testTourCtlrs[cameraID]
+	cm.onvifMu.Unlock()
+	if override != nil {
+		return override, nil
+	}
+	client, err := cm.getOrCreateONVIFClient(ctx, cameraID)
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := client.GetProfiles(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get profiles for camera %q: %w", cameraID, err)
+	}
+	if len(profiles) == 0 {
+		return nil, &model.ONVIFNoProfilesError{CameraID: cameraID}
+	}
+	return client.NewTourController(profiles[0].Token), nil
+}
+
+// SetONVIFTourController installs (or clears, with nil) a test tour
+// controller override for one camera.
+func (cm *CameraManager) SetONVIFTourController(cameraID string, c onvif.TourController) {
+	cm.onvifMu.Lock()
+	defer cm.onvifMu.Unlock()
+	if cm.testTourCtlrs == nil {
+		cm.testTourCtlrs = make(map[string]onvif.TourController)
+	}
+	if c == nil {
+		delete(cm.testTourCtlrs, cameraID)
+		return
+	}
+	cm.testTourCtlrs[cameraID] = c
+}
+
 // GetImagingController returns an ImagingController for the given ONVIF camera.
 // Returns error if camera is not found, not ONVIF, or client creation fails.
 func (cm *CameraManager) GetImagingController(ctx context.Context, cameraID string) (onvif.ImagingController, error) {

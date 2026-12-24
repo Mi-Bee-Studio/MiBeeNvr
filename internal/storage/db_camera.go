@@ -117,6 +117,8 @@ type CameraRow struct {
 	Adaptive *config.AdaptiveRecordingConfig `json:"adaptive,omitempty"`
 	// Audio trigger (#478): loudness input for recording_mode: adaptive.
 	AudioTrigger *config.CameraAudioTriggerConfig `json:"audio_trigger,omitempty"`
+	// Preset patrol (#1443): config-injected (not a DB column).
+	Patrol *config.PatrolConfig `json:"patrol,omitempty"`
 	// Cascade gate (injected from YAML at API response time): false = hidden
 	// from the GB28181 cascade catalog, INVITEs refused. nil = exposed.
 	CascadeEnabled *bool `json:"cascade_enabled,omitempty"`

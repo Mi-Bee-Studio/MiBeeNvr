@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/patrol"
+
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/gb28181"
@@ -45,6 +47,9 @@ type Deps struct {
 	// PTZSuppress blinds the pixgate pixel gate while a PTZ command moves
 	// the camera. Nil = no suppression hook.
 	PTZSuppress func(cameraID string, window time.Duration)
+	// Patrol is the preset-patrol engine (#1443); manual PTZ handlers call
+	// NotifyManualPTZ so a running patrol steps aside. Nil = patrol off.
+	Patrol *patrol.Manager
 	// Xiaomi dispatch hooks — the unified PTZ surface routes Xiaomi cameras
 	// into the cameras domain (wired from the api root). Nil = no xiaomi
 	// support wired.

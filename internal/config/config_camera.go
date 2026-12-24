@@ -166,6 +166,12 @@ type CameraConfig struct {
 	// without any player changes. Applies on restart (boot-wired).
 	ThermalReadout *ThermalReadoutConfig `yaml:"thermal_readout,omitempty" json:"thermal_readout,omitempty"`
 
+	// Patrol configures the preset patrol loop (#1443) for PTZ-capable
+	// cameras: an ordered preset sequence the camera walks while the patrol
+	// is running. Runtime state (running/paused) is not persisted — a
+	// Schedule window re-arms it, otherwise the operator presses start.
+	Patrol *PatrolConfig `yaml:"patrol,omitempty" json:"patrol,omitempty"`
+
 	// RecordingMode selects the write-density strategy (issue #435):
 	//   "" | "continuous" — record every frame (default, current behavior)
 	//   "adaptive"        — dynamic timelapse: while the compressed-domain
@@ -298,6 +304,44 @@ type ThermalVisibleRect struct {
 
 // ThermalReadoutKindHikvision is the Hikvision ISAPI radiometric readout.
 const ThermalReadoutKindHikvision = "hikvision"
+
+// Patrol executor modes (#1443). "" / PatrolModeAuto prefers the camera's
+// native ONVIF preset tour (dwell/transition run on the device, immune to
+// NVR restarts) and falls back to NVR-side preset recall when the device
+// does not expose PresetTour; the explicit modes force one tier.
+const (
+	PatrolModeAuto   = "auto"
+	PatrolModeNative = "native"
+	PatrolModeNVR    = "nvr"
+)
+
+// PatrolStep is one stop of a preset patrol: a preset token saved on the
+// camera plus the seconds to dwell there before moving on.
+type PatrolStep struct {
+	PresetToken string `yaml:"preset" json:"preset"`
+	DwellSec    int    `yaml:"dwell,omitempty" json:"dwell,omitempty"` // default 10, clamped 3..3600
+}
+
+// PatrolConfig configures the preset patrol loop for a PTZ camera (#1443).
+// The patrol only moves the camera while it is running (POST .../patrol/start
+// or a schedule window); recording, pixgate and manual PTZ are untouched —
+// manual PTZ commands pause the loop (see ResumeAfterSec).
+type PatrolConfig struct {
+	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Mode selects the executor: "" / "auto" | "native" | "nvr".
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Steps is the ordered preset sequence. 1..32 stops.
+	Steps []PatrolStep `yaml:"steps,omitempty" json:"steps,omitempty"`
+	// Schedule optionally gates the patrol to a daily window "HH:MM-HH:MM"
+	// (local NVR time). Outside the window the patrol idles; a camera with
+	// Enabled + Schedule starts automatically when the window opens.
+	Schedule string `yaml:"schedule,omitempty" json:"schedule,omitempty"`
+	// ReturnHome revisits the first step's preset when the patrol stops.
+	ReturnHome bool `yaml:"return_home,omitempty" json:"return_home,omitempty"`
+	// ResumeAfterSec auto-resumes this many seconds after a manual PTZ
+	// command paused the patrol. 0 = stay paused until resumed explicitly.
+	ResumeAfterSec int `yaml:"resume_after_s,omitempty" json:"resume_after_s,omitempty"`
+}
 
 // AdaptiveRecordingConfig tunes recording_mode: adaptive (issue #435).
 // Durations are strings ("60s") parsed at wire-up, mirroring the
