@@ -2704,5 +2704,13 @@
   "cameras.suspectedThermal": "（疑似热成像）",
   "cameras.addAsSecondChannel": "添加为第二通道",
   "cameras.secondChannelAdded": "第二通道已添加",
-  "cameras.secondChannelHint": "同一设备的其它 Profile 会作为独立摄像头加入：凭据在服务端复制，且自动与当前通道配对（切换 chip + 双窗并列）。"
+  "cameras.secondChannelHint": "同一设备的其它 Profile 会作为独立摄像头加入：凭据在服务端复制，且自动与当前通道配对（切换 chip + 双窗并列）。",
+  "dashboard.classicLayout": "宫格形态",
+  "dashboard.classicLayoutHint": "2-4 路的排布方式：经典（一大两小）/ 均等 / 竖排",
+  "dashboard.classicLayout.classic": "经典",
+  "dashboard.classicLayout.uniform": "均等",
+  "dashboard.classicLayout.stack": "竖排",
+  "dashboard.strictSlots": "严格占位",
+  "dashboard.strictSlotsHint": "所选路数不足时保留布局几何，空位显示占位框（而不是收缩网格）",
+  "dashboard.emptySlot": "空位"
 }

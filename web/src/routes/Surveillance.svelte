@@ -13,7 +13,7 @@
   import { createPlayerOrchestrator, makeRegistration, type PlayerOrchestrator } from '$lib/player/orchestrator.svelte';
   import { probeCaps } from '$lib/player/capabilities-cache';
   import { isAudioCapable, type ProtocolsResponse } from '$lib/stream-selection';
-  import { getCameraProtocolOverride, getMaxGridCameras, setMaxGridCameras, isPhotoWallEnabled, setPhotoWallEnabled, getWallRotationSecs, setWallRotationSecs, WALL_ROTATION_OPTIONS, MAX_GRID_CAMERAS_OPTIONS, MAX_GRID_CAMERAS_DEFAULT, getWallTemplateId, setWallTemplateId } from '$lib/preferences';
+  import { getCameraProtocolOverride, getMaxGridCameras, setMaxGridCameras, isPhotoWallEnabled, setPhotoWallEnabled, getWallRotationSecs, setWallRotationSecs, WALL_ROTATION_OPTIONS, MAX_GRID_CAMERAS_OPTIONS, MAX_GRID_CAMERAS_DEFAULT, getWallTemplateId, setWallTemplateId, getClassicLayout, setClassicLayout, isStrictSlotsEnabled, setStrictSlotsEnabled, type ClassicLayout } from '$lib/preferences';
   import { WALL_TEMPLATES, wallGeometry, getWallTemplate, tileQualityFor, wallRowEstimate, fillSelection, CLASSIC_GRID_SIZE, type WallTemplate } from '$lib/wall-layouts';
   import { getGridQuality, toggleGridQuality } from '$lib/stream-quality.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
@@ -65,6 +65,10 @@
   // overbooking it triggers LRU eviction churn.
   let maxGridCameras = $state(getMaxGridCameras());
   let photoWall = $state(isPhotoWallEnabled());
+  // Classic-grid form + strict slots (#1455): how 2-4 tiles arrange and
+  // whether the tier's geometry holds with placeholder tiles.
+  let classicLayout = $state<ClassicLayout>(getClassicLayout());
+  let strictSlots = $state(isStrictSlotsEnabled());
   let serverBudget = $state(HLS_MAX_STREAMS_FALLBACK);
 
   // Featured-tile rotation (#1072 P1): default off; hovering any featured
@@ -225,6 +229,8 @@
       rotationSecs,
       wallTemplateId,
       presets: listWallPresets(),
+      classicLayout,
+      strictSlots,
     };
   }
 
@@ -244,6 +250,8 @@
     photoWall = layout.photoWall;
     rotationSecs = layout.rotationSecs;
     wallTemplateId = layout.wallTemplateId;
+    classicLayout = layout.classicLayout;
+    strictSlots = layout.strictSlots;
   }
 
   // Grid half of a document: map saved ids onto the live camera list (stale
@@ -442,12 +450,27 @@
 
   // Uniform column tiers (#1072): ≤4 keeps the classic two-column grid; above
   // that 3 columns up to 9 tiles and 4 columns beyond (lg+ only — narrow
-  // screens stay single-column).
+  // screens stay single-column). #1455: at ≤4 the layout form picks the
+  // arrangement — 'uniform' equal tiles (3 = one row of three), 'stack'
+  // full-width rows; strict slots sizes the grid from the tier, not the
+  // camera count, so the geometry holds while placeholder tiles fill the gap.
+  function layoutTileCount(count: number): number {
+    if (strictSlots && !photoWallActive && count > 0 && count < maxGridCameras && maxGridCameras <= CLASSIC_GRID_SIZE) {
+      return maxGridCameras;
+    }
+    return count;
+  }
+
   function getGridClass(count: number): string {
-    if (count <= 1) return 'grid-cols-1';
-    if (count <= 4) return 'grid-cols-1 sm:grid-cols-2';
-    if (count <= 9) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
-    return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+    const n = layoutTileCount(count);
+    if (n <= 1) return 'grid-cols-1';
+    if (n > 4) {
+      if (n <= 9) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+      return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+    }
+    if (classicLayout === 'stack') return 'grid-cols-1';
+    if (classicLayout === 'uniform' && n === 3) return 'grid-cols-3';
+    return 'grid-cols-1 sm:grid-cols-2';
   }
 
   // Photo-wall layout (#1072): featured 2×2 tiles anchor at the template's
@@ -465,7 +488,8 @@
         ? 'col-span-2 row-span-2'
         : 'hidden';
     }
-    if (count === 3 && index === 0) {
+    // #1455: the featured 2x1 lead tile is the 'classic' form only.
+    if (classicLayout === 'classic' && count === 3 && index === 0) {
       return 'col-span-2';
     }
     return '';
@@ -977,6 +1001,8 @@
         bind:photoWall
         bind:rotationSecs
         bind:wallTemplateId
+        bind:classicLayout
+        bind:strictSlots
         bind:pendingCameraIds
         {layoutSource}
         {presetsVersion}
@@ -1019,6 +1045,18 @@
         onexpand={(e: CustomEvent) => expandToHls(e.detail.cameraId)}
         onshrink={(e: CustomEvent) => shrinkToGrid()}
       >
+        {#if !photoWallActive && strictSlots && cameras.length > 0 && layoutTileCount(cameras.length) > cameras.length}
+          {#each Array.from({ length: layoutTileCount(cameras.length) - cameras.length }) as _, slot (slot)}
+            <div
+              class="relative rounded-lg border-2 border-dashed th-border flex flex-col items-center justify-center gap-2 text-center {getGridClass(cameras.length).includes('grid-cols-1') && classicLayout !== 'uniform' ? '' : ''}"
+              style="min-height: {getCellMinHeight(layoutTileCount(cameras.length))};"
+              aria-hidden="true"
+            >
+              <VideoOff size={20} class="th-text-muted" />
+              <span class="text-xs th-text-muted px-2">{t('dashboard.emptySlot')}</span>
+            </div>
+          {/each}
+        {/if}
         {#each cameras as camera, index (camera.id)}
 {@const status = getStatusBadge(camera)}
           {@const mode = getCameraMode(camera)}

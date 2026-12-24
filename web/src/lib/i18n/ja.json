@@ -2704,5 +2704,13 @@
   "cameras.suspectedThermal": "（熱画像の可能性）",
   "cameras.addAsSecondChannel": "第2チャンネルとして追加",
   "cameras.secondChannelAdded": "第2チャンネルを追加しました",
-  "cameras.secondChannelHint": "同一デバイスの他のプロファイルは独立したカメラとして追加されます：資格情報はサーバー側でコピーされ、現在のチャンネルと自動的にペアリングされます。"
+  "cameras.secondChannelHint": "同一デバイスの他のプロファイルは独立したカメラとして追加されます：資格情報はサーバー側でコピーされ、現在のチャンネルと自動的にペアリングされます。",
+  "dashboard.classicLayout": "グリッド形式",
+  "dashboard.classicLayoutHint": "2〜4画面の配置：クラシック（1大2小）/ 均等 / 縦積み",
+  "dashboard.classicLayout.classic": "クラシック",
+  "dashboard.classicLayout.uniform": "均等",
+  "dashboard.classicLayout.stack": "縦積み",
+  "dashboard.strictSlots": "厳格スロット",
+  "dashboard.strictSlotsHint": "カメラが不足してもレイアウトを維持し、空きスロットにプレースホルダーを表示",
+  "dashboard.emptySlot": "空きスロット"
 }

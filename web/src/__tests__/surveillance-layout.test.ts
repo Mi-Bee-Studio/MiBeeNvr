@@ -34,6 +34,8 @@ const layout = (over: Partial<SurveillanceLayout> = {}): SurveillanceLayout => (
   rotationSecs: 30,
   wallTemplateId: 'dual',
   presets: [preset(1)],
+  classicLayout: 'classic',
+  strictSlots: false,
   ...over,
 });
 
@@ -85,6 +87,8 @@ describe('surveillance layout persistence', () => {
       rotationSecs: 60,
       wallTemplateId: 'triple',
       presets: [preset(1), preset(2)],
+      classicLayout: 'classic',
+      strictSlots: false,
     });
   });
 
@@ -180,5 +184,42 @@ describe('surveillance layout persistence', () => {
     await vi.advanceTimersByTimeAsync(500);
 
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('classic layout + strict slots (#1455)', () => {
+  it('normalizes classicLayout to known forms and strictSlots to boolean', () => {
+    const doc = normalizeServerLayout({
+      cameraIds: ['a'],
+      maxGridCameras: 4,
+      photoWall: false,
+      rotationSecs: 0,
+      wallTemplateId: 'triple',
+      presets: [],
+      classicLayout: 'stack',
+      strictSlots: true,
+    });
+    expect(doc?.classicLayout).toBe('stack');
+    expect(doc?.strictSlots).toBe(true);
+  });
+
+  it('falls back to defaults on unknown values', () => {
+    const doc = normalizeServerLayout({
+      cameraIds: [],
+      classicLayout: 'diagonal',
+      strictSlots: 'yes',
+    });
+    expect(doc?.classicLayout).toBe('classic');
+    expect(doc?.strictSlots).toBe(false);
+  });
+
+  it('round-trips through the whole document', () => {
+    const layout = readLocalLayout();
+    layout.classicLayout = 'uniform';
+    layout.strictSlots = true;
+    writeLocalLayout(layout);
+    const again = readLocalLayout();
+    expect(again.classicLayout).toBe('uniform');
+    expect(again.strictSlots).toBe(true);
   });
 });

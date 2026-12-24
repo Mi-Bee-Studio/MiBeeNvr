@@ -118,6 +118,35 @@ export function setPhotoWallEnabled(v: boolean): void {
   setPreference('photo_wall', v);
 }
 
+/** Classic-grid layout form (#1455): how 2-4 tiles arrange.
+ *  'classic' — the calibrated default (3 tiles = one featured 2x1 + two 1x1);
+ *  'uniform' — every tile equal (3 = one row of three, 4 = 2x2);
+ *  'stack'   — vertical strips, one full-width row per camera (portrait
+ *  walls / phone-style). Only meaningful at or below CLASSIC_GRID_SIZE. */
+export type ClassicLayout = 'classic' | 'uniform' | 'stack';
+export const CLASSIC_LAYOUTS: readonly ClassicLayout[] = ['classic', 'uniform', 'stack'];
+export const CLASSIC_LAYOUT_DEFAULT: ClassicLayout = 'classic';
+
+export function getClassicLayout(): ClassicLayout {
+  const v = getPreference('classic_layout', CLASSIC_LAYOUT_DEFAULT);
+  return (CLASSIC_LAYOUTS as readonly string[]).includes(v) ? (v as ClassicLayout) : CLASSIC_LAYOUT_DEFAULT;
+}
+
+export function setClassicLayout(v: ClassicLayout): void {
+  setPreference('classic_layout', v);
+}
+
+/** Strict slots (#1455): keep the selected tier's geometry and render empty
+ *  placeholder tiles for cameras that don't exist, instead of collapsing the
+ *  grid to the actual count. */
+export function isStrictSlotsEnabled(): boolean {
+  return getPreference('strict_slots', false) === true;
+}
+
+export function setStrictSlotsEnabled(v: boolean): void {
+  setPreference('strict_slots', v);
+}
+
 /** Featured-tile rotation interval in seconds; 0 = off (default). Pauses on
  *  hover over the featured tile. */
 export const WALL_ROTATION_OPTIONS = [0, 30, 60, 300] as const;

@@ -2704,5 +2704,13 @@
   "cameras.suspectedThermal": "(likely thermal)",
   "cameras.addAsSecondChannel": "Add as second channel",
   "cameras.secondChannelAdded": "Second channel added",
-  "cameras.secondChannelHint": "Other profiles of this device are added as separate cameras: credentials are copied server-side and the new entry is paired with this one (switch chip + side-by-side panes)."
+  "cameras.secondChannelHint": "Other profiles of this device are added as separate cameras: credentials are copied server-side and the new entry is paired with this one (switch chip + side-by-side panes).",
+  "dashboard.classicLayout": "Grid form",
+  "dashboard.classicLayoutHint": "How 2-4 tiles arrange: classic (one featured + two) / uniform / stacked",
+  "dashboard.classicLayout.classic": "Classic",
+  "dashboard.classicLayout.uniform": "Uniform",
+  "dashboard.classicLayout.stack": "Stacked",
+  "dashboard.strictSlots": "Strict slots",
+  "dashboard.strictSlotsHint": "Keep the selected tier's geometry when cameras are missing — empty slots render placeholders instead of collapsing the grid",
+  "dashboard.emptySlot": "Empty slot"
 }
