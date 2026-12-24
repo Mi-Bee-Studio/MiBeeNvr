@@ -24,6 +24,7 @@
     ScrollText,
     DatabaseBackup,
     ChevronDown,
+    Monitor,
   } from 'lucide-svelte';
   import { getMe } from '$lib/api';
 
@@ -43,6 +44,7 @@
   import UsersPanel from './settings/UsersPanel.svelte';
   import AuditPanel from './settings/AuditPanel.svelte';
   import BackupPanel from './settings/BackupPanel.svelte';
+  import WallPanel from './settings/WallPanel.svelte';
 
   // Grouped, task-oriented navigation (#1348). Item ids are the URL contract
   // (#/settings/<id>) and the panel-registration ids used by settingsForm, so
@@ -52,6 +54,7 @@
       labelKey: 'settings.groups.general',
       items: [
         { id: 'general', labelKey: 'settings.sidebar.general', icon: Settings, components: [GeneralPanel, TLSPanel] },
+        { id: 'wall', labelKey: 'settings.sidebar.wall', icon: Monitor, components: [WallPanel] },
         { id: 'about', labelKey: 'settings.sidebar.about', icon: Info, components: [UpdatePanel] },
       ],
     },

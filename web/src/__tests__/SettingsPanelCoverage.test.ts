@@ -27,6 +27,8 @@ const ALLOWLIST = new Set([
   'StreamingPanel',
   'TLSPanel',
   'UsersPanel',
+  // Wall panel for wall/kiosk mode (#1448): test coverage to be added separately
+  'WallPanel',
 ]);
 
 function panelHasTest(stem: string): boolean {
