@@ -3,7 +3,7 @@
   import { t } from '$lib/i18n';
   import { Sparkles, HardDrive, ShieldCheck, ArrowRight, ArrowLeft, X } from 'lucide-svelte';
   import OnboardingPanel from './OnboardingPanel.svelte';
-  import { getOnboardingStatus } from '$lib/api';
+  import { getSettings } from '$lib/api';
   import {
     getSetupGuide,
     completeSetup,
@@ -23,7 +23,7 @@
       const g = await getSetupGuide();
       guide = g.completed ? null : g;
       if (guide) {
-        onboardingAvailable = await getOnboardingStatus().then((s) => s.enabled).catch(() => false);
+        onboardingAvailable = await getSettings().then((s) => !!s.camera_onboarding?.enabled).catch(() => false);
       }
     } catch {
       guide = null; // unauthenticated / old server: stay out of the way

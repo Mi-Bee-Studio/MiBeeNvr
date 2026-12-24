@@ -53,6 +53,12 @@ func (s *server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"recording": map[string]any{
 			"default_enabled": s.deps.Config.RecordingGate(nil),
 		},
+		// Zero-touch camera onboarding capability (200 probe for the Web UI:
+		// /api/onboarding/status answers 409 while disabled, which the SPA
+		// console smoke treats as a resource error).
+		"camera_onboarding": map[string]any{
+			"enabled": s.deps.Config.CameraOnboarding.Enabled,
+		},
 		"webdav": map[string]any{
 			"enabled":     s.deps.Config.WebDAV.Enabled != nil && *s.deps.Config.WebDAV.Enabled,
 			"path_prefix": s.deps.Config.WebDAV.PathPrefix,

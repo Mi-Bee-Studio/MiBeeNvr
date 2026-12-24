@@ -164,6 +164,7 @@ export interface NotificationsStatus {
 }
 
 export interface SettingsConfig {
+  camera_onboarding?: { enabled: boolean };
   cleanup: CleanupConfig;
   recording?: RecordingSettingsConfig;
   webdav: WebDAVConfig;

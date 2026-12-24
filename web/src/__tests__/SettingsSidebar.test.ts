@@ -9,7 +9,7 @@ vi.mock('$lib/i18n', () => ({
 vi.mock('lucide-svelte', () => {
   const icons = [
     'Settings', 'HardDrive', 'Camera', 'Radio', 'RadioTower', 'BellRing', 'Bell', 'Tv',
-    'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'Users', 'ScrollText'
+    'BrainCircuit', 'Film', 'Info', 'Save', 'RotateCcw', 'Globe', 'Users', 'ScrollText',
     'DatabaseBackup', 'ChevronDown', 'Monitor', 'Wifi',
   ];
   const mock: Record<string, () => HTMLElement> = {};

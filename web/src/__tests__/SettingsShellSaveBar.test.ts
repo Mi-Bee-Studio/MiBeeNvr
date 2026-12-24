@@ -33,7 +33,7 @@ vi.mock('lucide-svelte', () => {
     'ScrollText',
     'DatabaseBackup',
     'AlertTriangle',
-    'ChevronDown'
+    'ChevronDown',
     'Monitor', 'Wifi',
   ];
   const mock: Record<string, () => HTMLElement> = {};

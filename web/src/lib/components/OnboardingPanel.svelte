@@ -4,6 +4,7 @@
   import { showToast } from '$lib/toast.svelte';
   import { Wifi, Search, CheckCircle2 } from 'lucide-svelte';
   import {
+    getSettings,
     getOnboardingStatus,
     startOnboardingScan,
     startOnboardingAdopt,
@@ -27,10 +28,14 @@
 
   onMount(async () => {
     try {
-      status = await getOnboardingStatus();
-      enabled = status.enabled;
+      // Capability probe rides the 200 /api/settings response: calling
+      // /api/onboarding/status while disabled returns 409, which browsers
+      // log as a resource error on the settings sweep.
+      const cfg = await getSettings();
+      enabled = !!cfg.camera_onboarding?.enabled;
+      if (enabled) status = await getOnboardingStatus();
     } catch {
-      enabled = false; // 409 when feature disabled
+      enabled = false;
     }
   });
   onDestroy(() => {
