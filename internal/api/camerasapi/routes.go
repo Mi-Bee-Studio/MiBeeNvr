@@ -62,6 +62,8 @@ func Register(r chi.Router, deps Deps) {
 			r.Post("/rediscover", s.handleRediscoverCamera)
 			// External adaptive-recording trigger (issue #478).
 			r.Post("/adaptive/trigger", s.handleAdaptiveTrigger)
+			// One-click second-channel clone for dual-spectrum devices (#1454).
+			r.Post("/channels/clone", s.handleCloneChannel)
 			// Camera-side ONVIF motion subscription diagnostics (#711).
 			r.Get("/onvif-events", s.handleONVIFEventsStatus)
 			// Xiaomi-specific PTZ and device info endpoints

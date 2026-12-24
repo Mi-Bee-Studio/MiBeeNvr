@@ -123,6 +123,7 @@ export {
   getXiaomiDeviceInfo,
   // ONVIF media profiles (main-profile picker)
   getCameraProfiles,
+  cloneChannel,
 } from './cameras';
 export type {
   CameraTranscodingConfig,

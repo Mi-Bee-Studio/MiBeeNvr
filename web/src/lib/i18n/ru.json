@@ -2700,5 +2700,9 @@
   "cameras.patrol.returnHome": "После остановки — к первой предустановке",
   "cameras.patrol.resumeAfter": "Автопродолжение после ручного PTZ (с, 0 = ждать)",
   "cameras.patrol.tourCapable": "Поддержка нативного тура",
-  "cameras.patrol.tourNotCapable": "Нет нативного тура (будет патруль NVR)"
+  "cameras.patrol.tourNotCapable": "Нет нативного тура (будет патруль NVR)",
+  "cameras.suspectedThermal": "(вероятно, тепловизор)",
+  "cameras.addAsSecondChannel": "Добавить 2-м каналом",
+  "cameras.secondChannelAdded": "Второй канал добавлен",
+  "cameras.secondChannelHint": "Другие профили устройства добавляются отдельными камерами: учётные данные копируются на сервере, новая запись автоматически связывается с текущей."
 }

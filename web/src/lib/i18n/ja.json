@@ -2700,5 +2700,9 @@
   "cameras.patrol.returnHome": "停止後、最初のプリセットへ",
   "cameras.patrol.resumeAfter": "手動操作後の自動再開秒数（0=自動再開しない）",
   "cameras.patrol.tourCapable": "ネイティブツアー対応",
-  "cameras.patrol.tourNotCapable": "ネイティブツアー非対応（NVR側を使用）"
+  "cameras.patrol.tourNotCapable": "ネイティブツアー非対応（NVR側を使用）",
+  "cameras.suspectedThermal": "（熱画像の可能性）",
+  "cameras.addAsSecondChannel": "第2チャンネルとして追加",
+  "cameras.secondChannelAdded": "第2チャンネルを追加しました",
+  "cameras.secondChannelHint": "同一デバイスの他のプロファイルは独立したカメラとして追加されます：資格情報はサーバー側でコピーされ、現在のチャンネルと自動的にペアリングされます。"
 }

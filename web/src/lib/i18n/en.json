@@ -2700,5 +2700,9 @@
   "cameras.patrol.returnHome": "Return to first preset on stop",
   "cameras.patrol.resumeAfter": "Auto-resume after manual PTZ (seconds, 0 = stay paused)",
   "cameras.patrol.tourCapable": "Native tour supported",
-  "cameras.patrol.tourNotCapable": "No native tour (NVR-side patrol will be used)"
+  "cameras.patrol.tourNotCapable": "No native tour (NVR-side patrol will be used)",
+  "cameras.suspectedThermal": "(likely thermal)",
+  "cameras.addAsSecondChannel": "Add as second channel",
+  "cameras.secondChannelAdded": "Second channel added",
+  "cameras.secondChannelHint": "Other profiles of this device are added as separate cameras: credentials are copied server-side and the new entry is paired with this one (switch chip + side-by-side panes)."
 }
