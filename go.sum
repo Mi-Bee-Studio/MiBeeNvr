@@ -134,8 +134,8 @@ github.com/mickeyzzc/gb28181-go v0.16.2 h1:ly8CE1CYffOXpp3rfiFI7v0E4Ht34PHM94F0R
 github.com/mickeyzzc/gb28181-go v0.16.2/go.mod h1:BHoRPKNAn9T8uPDFuYGl2ybBNDA5+IHNbyLsb3v230g=
 github.com/mickeyzzc/gosip v0.0.0-20261207045125-b495561b66fd h1:AyE6o1BuS6KZsm/vSf9aZolBRBD3wfPfL/KTALXNO0g=
 github.com/mickeyzzc/gosip v0.0.0-20261207045125-b495561b66fd/go.mod h1:Cb2Ioas/4d5T9XUMFKLxjMxjmZVBONNrICOyiDdS4Xw=
-github.com/mickeyzzc/onvif-go/v2 v2.7.6 h1:4sIwoaLki5mov8ew81l6gybQLb004vg+l/Qf+KY13FQ=
-github.com/mickeyzzc/onvif-go/v2 v2.7.6/go.mod h1:Ev+Uh2j6Ii6pJ5JrHm50wv4ZburLr97GZwTYovj0YsU=
+github.com/mickeyzzc/onvif-go/v2 v2.7.7 h1:SiTcerWMBoqS5wtJAUzgs+PIvqI1QqZa4DFNnGat77o=
+github.com/mickeyzzc/onvif-go/v2 v2.7.7/go.mod h1:Ev+Uh2j6Ii6pJ5JrHm50wv4ZburLr97GZwTYovj0YsU=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/ncruces/go-strftime v1.2.0 h1:YoXY6lZj7fKOGvyMS1pMFKFURdu6wXvnx5LYjyqTScQ=
