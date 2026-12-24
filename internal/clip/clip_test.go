@@ -100,3 +100,40 @@ func TestCutRejectsBeforeFirstKeyframe(t *testing.T) {
 	require.ErrorIs(t, ErrNoKeyframe, ErrNoKeyframe)
 	_ = os.RemoveAll(dir)
 }
+
+func TestTrimSegmentClearsHasAudioWhenAudioWindowEmpty(t *testing.T) {
+	info := &merge.SegmentInfo{
+		Codec:          "h264",
+		Timescale:      1000,
+		TotalDuration:  2 * time.Second,
+		HasAudio:       true,
+		AudioCodec:     "aac",
+		AudioTimescale: 1000,
+		AudioConfig:    []byte{0x12, 0x10},
+		Samples: []merge.SampleEntry{
+			{Duration: 500, IsKeyFrame: true},
+			{Duration: 500, IsKeyFrame: false},
+			{Duration: 500, IsKeyFrame: true},
+			{Duration: 500, IsKeyFrame: false},
+		},
+		SampleCount: 4,
+		AudioSamples: []merge.SampleEntry{
+			{Duration: 250},
+			{Duration: 250},
+		},
+		AudioSampleCount: 2,
+	}
+
+	trimmed, actualStart, keptDur, err := trimSegment(info, time.Second, 2*time.Second, true)
+	require.NoError(t, err)
+	assert.Equal(t, time.Second, actualStart)
+	assert.Equal(t, time.Second, keptDur)
+	assert.Empty(t, trimmed.AudioSamples)
+	assert.False(t, trimmed.HasAudio, "HasAudio must be cleared when no audio samples fall in the clip window")
+}
+
+func TestDirOfRootPath(t *testing.T) {
+	assert.Equal(t, "/", dirOf("/clip.mp4"))
+	assert.Equal(t, ".", dirOf("clip.mp4"))
+	assert.Equal(t, "/tmp/clips", dirOf("/tmp/clips/out.mp4"))
+}
