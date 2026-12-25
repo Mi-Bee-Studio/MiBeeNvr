@@ -31,6 +31,7 @@ export {
   getAuthHeader,
   forceRelogin,
   tryGatewaySession,
+  TOKEN_REFRESH_EVENT,
   API_BASE,
   apiRequest,
   apiRequestBlob,

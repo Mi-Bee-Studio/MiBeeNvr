@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { storeToken, getToken, logout, clearToken, tryGatewaySession } from '$lib/api';
+import { storeToken, getToken, logout, clearToken, tryGatewaySession, TOKEN_REFRESH_EVENT } from '$lib/api';
 
 // Backgrounded-window expiry (fnOS desktop app, >2h hidden — no requests, no
 // sliding renewal) must be recoverable by re-running the gateway SSO bootstrap
@@ -81,5 +81,14 @@ describe('gateway SSO re-mint (expiry recovery)', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(tryGatewaySession()).resolves.toBe(false);
     expect(getToken()).toBeNull();
+  });
+});
+
+describe('external token refresh (kiosk watchdog)', () => {
+  it('reloads the page when a watchdog mints a new session token', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    window.dispatchEvent(new Event(TOKEN_REFRESH_EVENT));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
