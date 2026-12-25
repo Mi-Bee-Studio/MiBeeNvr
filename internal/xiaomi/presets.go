@@ -81,7 +81,7 @@ func parseXiaomiPresetValue(value any) []XiaomiPreset {
 		if !ok {
 			continue
 		}
-		token := ""
+		var token string
 		if idx, ok := obj["idx"]; ok {
 			token = fmt.Sprintf("%v", idx)
 		} else {

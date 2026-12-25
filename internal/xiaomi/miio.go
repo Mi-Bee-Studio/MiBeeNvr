@@ -217,7 +217,8 @@ func (c *MIIOClient) Call(method string, params any, timeout time.Duration) ([]b
 		timeout = 3 * time.Second
 	}
 	_ = c.conn.SetDeadline(time.Now().Add(timeout))
-	defer c.conn.SetDeadline(time.Time{})
+	defer func() { _ = c.conn.SetDeadline(time.Time{}) }()
+
 	buf := make([]byte, 4096)
 	n, err := c.conn.Read(buf)
 	if err != nil {

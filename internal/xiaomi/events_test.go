@@ -22,9 +22,9 @@ func TestCloudRequestGetEncryptedRoundTrip(t *testing.T) {
 	const wantParams = `{"did":"d1","limit":5}`
 	const wantResponse = `{"data":{"eventList":[{"id":1}]}}`
 
-	var ts *httptest.Server
-	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "ENCRYPT-RC4", r.Header.Get("MIOT-ENCRYPT-ALGORITHM"))
+
 		require.NotEmpty(t, r.URL.Query().Get("rc4_hash__"))
 		require.NotEmpty(t, r.URL.Query().Get("signature"))
 		nonce, err := base64.StdEncoding.DecodeString(r.URL.Query().Get("_nonce"))
@@ -53,9 +53,9 @@ func TestCloudRequestEventImageAES128CBC(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46}
 
-	var ts *httptest.Server
-	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nonce, err := base64.StdEncoding.DecodeString(r.URL.Query().Get("_nonce"))
+
 		require.NoError(t, err)
 		signed := genSignedNonce(key, nonce)
 		dataEnc, err := base64.StdEncoding.DecodeString(r.URL.Query().Get("data"))

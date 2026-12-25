@@ -45,7 +45,8 @@ func TestMIIOClientHelloAndSetMotor(t *testing.T) {
 	go func() {
 		defer close(done)
 		buf := make([]byte, 4096)
-		for i := 0; i < 2; i++ {
+		for range 2 {
+
 			n, addr, err := pc.ReadFrom(buf)
 			if err != nil {
 				return

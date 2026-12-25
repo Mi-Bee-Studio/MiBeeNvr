@@ -66,15 +66,6 @@ func cs2TestDRWFrame(ch byte, seq uint16, payload []byte) []byte {
 	return frame
 }
 
-func cs2TestCommandFrame(cmd uint32, payload []byte) []byte {
-	// Channel 0 DRW frame: 4-byte BE payload length prefix + command.
-	body := make([]byte, 4+4+len(payload))
-	binary.BigEndian.PutUint32(body, uint32(4+len(payload)))
-	binary.BigEndian.PutUint32(body[4:], cmd)
-	copy(body[8:], payload)
-	return cs2TestDRWFrame(0, 1, body)
-}
-
 // TestCS2WorkerUnknownChannelAndSharedAudioChannel pins the upstream
 // 779f449/25f1b1b and 5b60766 fixes: an out-of-range channel must never panic
 // or disconnect the worker, UDP must still ACK unknown channels, and channel 3

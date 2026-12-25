@@ -66,7 +66,7 @@ func TestCloudFinishAuthFollowsSkipURLOnce(t *testing.T) {
 			setAuthCookies(w)
 			return
 		}
-		skip := ts.URL + "/skip"
+		skip := "http://" + r.Host + "/skip"
 		w.Header().Set("Location", skip)
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprintf(w, `{"skipUrl":%q}`, skip)

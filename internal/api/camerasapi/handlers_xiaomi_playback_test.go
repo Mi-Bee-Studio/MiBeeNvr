@@ -122,12 +122,12 @@ func TestXiaomiPlaybackHappyPath(t *testing.T) {
 	r.Post("/api/cameras/{id}/xiaomi/playback/live", s.handleXiaomiPlaybackLive)
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/cameras/cam-x/xiaomi/sd/files", nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/cameras/cam-x/xiaomi/sd/files", nil))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"start":1700000000`)
 
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("POST", "/api/cameras/cam-x/xiaomi/playback", strings.NewReader(`{"start":1700000000,"speed":4}`)))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/cameras/cam-x/xiaomi/playback", strings.NewReader(`{"start":1700000000,"speed":4}`)))
 	// Playback response 0x10E will not arrive on a mock without a command loop;
 	// verify the 0x10D request did reach the MISS wire instead of a validation error.
 	require.Equal(t, http.StatusBadGateway, w.Code)
