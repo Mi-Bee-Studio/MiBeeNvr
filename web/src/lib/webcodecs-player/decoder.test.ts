@@ -361,6 +361,51 @@ describe('Decoder', () => {
       decoder.close();
     });
 
+    it('rate-limits keyframes in thumbnail mode', async () => {
+      const now = vi.spyOn(performance, 'now');
+      const decoder = new Decoder();
+      await decoder.configure(makeH264CodecInfo());
+      const instance = mockDecoderInstances[0];
+
+      decoder.setKeyframeOnly(true);
+      decoder.setThumbnailInterval(3000);
+
+      now.mockReturnValue(1000);
+      decoder.decode([new Uint8Array([0x65])], 0, true);
+      expect(instance.decode).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(2500);
+      decoder.decode([new Uint8Array([0x65])], 1, true);
+      expect(instance.decode).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(4000);
+      decoder.decode([new Uint8Array([0x65])], 2, true);
+      expect(instance.decode).toHaveBeenCalledTimes(2);
+
+      now.mockRestore();
+      decoder.close();
+    });
+
+    it('skips delta frames in keyframe-only mode (wall low power)', async () => {
+      const decoder = new Decoder();
+      await decoder.configure(makeH264CodecInfo());
+      const instance = mockDecoderInstances[0];
+
+      decoder.setKeyframeOnly(true);
+      decoder.decode([new Uint8Array([0x41])], 1000, false);
+      expect(instance.decode).not.toHaveBeenCalled();
+
+      decoder.decode([new Uint8Array([0x65])], 2000, true);
+      expect(instance.decode).toHaveBeenCalledTimes(1);
+      expect(instance.decode.mock.calls[0][0].type).toBe('key');
+
+      // Turning it back off resumes normal decoding.
+      decoder.setKeyframeOnly(false);
+      decoder.decode([new Uint8Array([0x41])], 3000, false);
+      expect(instance.decode).toHaveBeenCalledTimes(2);
+      decoder.close();
+    });
+
     it('should prepend Annex B start codes to NALU data', async () => {
       const decoder = new Decoder();
       const ci = makeH264CodecInfo();

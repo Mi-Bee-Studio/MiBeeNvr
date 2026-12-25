@@ -68,6 +68,13 @@ func Register(r chi.Router, deps Deps) {
 	r.Post("/api/cameras/{id}/ptz/stop", wrap(deps, (*server).handlePTZStop))
 	r.Get("/api/cameras/{id}/ptz/status", wrap(deps, (*server).handlePTZStatus))
 	r.Get("/api/cameras/{id}/ptz/presets", wrap(deps, (*server).handlePTZGetPresets))
+	// Preset patrol (#1443) — config + runtime control, ONVIF cameras.
+	r.Get("/api/cameras/{id}/patrol", wrap(deps, (*server).handlePatrolGet))
+	r.Put("/api/cameras/{id}/patrol", wrap(deps, (*server).handlePatrolPut))
+	r.Post("/api/cameras/{id}/patrol/start", wrap(deps, (*server).handlePatrolStart))
+	r.Post("/api/cameras/{id}/patrol/stop", wrap(deps, (*server).handlePatrolStop))
+	r.Post("/api/cameras/{id}/patrol/pause", wrap(deps, (*server).handlePatrolPause))
+	r.Post("/api/cameras/{id}/patrol/resume", wrap(deps, (*server).handlePatrolResume))
 	r.Post("/api/cameras/{id}/ptz/presets", wrap(deps, (*server).handlePTZCreatePreset))
 	r.Post("/api/cameras/{id}/ptz/presets/{token}/goto", wrap(deps, (*server).handlePTZGoToPreset))
 	r.Delete("/api/cameras/{id}/ptz/presets/{token}", wrap(deps, (*server).handlePTZDeletePreset))

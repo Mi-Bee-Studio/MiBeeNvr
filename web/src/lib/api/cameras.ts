@@ -334,6 +334,19 @@ export interface DeviceProfileOption {
   height?: number;
 }
 
+/** One-click second-channel clone (#1454): create a sibling camera from
+ *  another media profile of the same ONVIF device. Credentials are copied
+ *  server-side; the returned spectrum_group links both entries. */
+export async function cloneChannel(
+  cameraId: string,
+  body: { profile_token: string; name?: string; imaging_type?: string; spectrum_group?: string },
+): Promise<{ id: string; spectrum_group: string; source_link?: string }> {
+  return apiRequest(`/cameras/${cameraId}/channels/clone`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 /** Fetch a registered ONVIF camera's media profiles (edit-form picker). */
 export async function getCameraProfiles(cameraId: string, signal?: AbortSignal): Promise<DeviceProfileOption[]> {
   const result = await apiRequest<{ profiles: DeviceProfileOption[] }>(`/cameras/${cameraId}/onvif/profiles`, {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Detection } from '$lib/ai-detection/inference';
   import { t } from '$lib/i18n';
+  import { fitRenderSize } from '$lib/render-size';
 
   let {
     detections = [],
@@ -32,19 +33,30 @@
     if (!canvasEl || !_v || _w === 0 || _h === 0 || _d.length === 0) {
       if (canvasEl) {
         const ctx = canvasEl.getContext('2d');
+        ctx?.setTransform(1, 0, 0, 1, 0, 0);
         ctx?.clearRect(0, 0, canvasEl.width, canvasEl.height);
       }
       return;
     }
 
-    if (canvasEl.width !== _w || canvasEl.height !== _h) {
-      canvasEl.width = _w;
-      canvasEl.height = _h;
+    // The overlay used to be a source-resolution canvas (2K per tile): huge
+    // memory and raster cost for a few boxes. Size it to the displayed box
+    // (DPR capped at 1) and scale the drawing coordinates instead.
+    const target = fitRenderSize(
+      { width: _w, height: _h },
+      { width: canvasEl.clientWidth, height: canvasEl.clientHeight },
+      { dpr: window.devicePixelRatio, maxDpr: 1 },
+    );
+    if (canvasEl.width !== target.width || canvasEl.height !== target.height) {
+      canvasEl.width = target.width;
+      canvasEl.height = target.height;
     }
 
     const ctx = canvasEl.getContext('2d');
     if (!ctx) return;
 
+    const k = target.width / _w || 1;
+    ctx.setTransform(k, 0, 0, target.height / _h || 1, 0, 0);
     ctx.clearRect(0, 0, _w, _h);
 
     for (const det of _d) {
@@ -53,14 +65,15 @@
       const label = `${det.label} ${Math.round(det.confidence * 100)}%`;
 
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      // Divide by the scale so the stroke/label keep their on-screen size.
+      ctx.lineWidth = 2 / k;
       ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
 
-      ctx.font = '11px monospace';
+      ctx.font = `${11 / k}px monospace`;
       const textMetrics = ctx.measureText(label);
-      const textHeight = 14;
-      const padX = 4;
-      const padY = 2;
+      const textHeight = 14 / k;
+      const padX = 4 / k;
+      const padY = 2 / k;
       const labelW = textMetrics.width + padX * 2;
       const labelH = textHeight + padY * 2;
 

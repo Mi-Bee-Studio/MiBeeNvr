@@ -8,6 +8,8 @@
 // Kept separate from Webgl2Renderer (which samples a single RGBA texture) so
 // each mode owns its own program; both may share the canvas's only GL context.
 
+import { fitRenderSize } from '$lib/render-size';
+
 const VERT = `#version 300 es
 in vec2 aPosition;
 out vec2 vTexCoord;
@@ -138,6 +140,7 @@ export class Webgl2YuvRenderer {
     width: number,
     height: number,
     onResize?: (width: number, height: number) => void,
+    opts: { maxDpr?: number } = {},
   ): void {
     const gl = this.gl;
     if (!gl || !this.program || !this.vao) return;
@@ -148,12 +151,18 @@ export class Webgl2YuvRenderer {
     const uLen = cw * ch;
     if (i420.length < yLen + 2 * uLen) return;
 
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      onResize?.(width, height);
-      gl.viewport(0, 0, width, height);
+    // Fragment cost scales with the backing store: draw at display size.
+    const target = fitRenderSize(
+      { width, height },
+      { width: canvas.clientWidth, height: canvas.clientHeight },
+      { dpr: typeof window !== 'undefined' ? window.devicePixelRatio : 1, maxDpr: opts.maxDpr },
+    );
+    if (canvas.width !== target.width || canvas.height !== target.height) {
+      canvas.width = target.width;
+      canvas.height = target.height;
+      onResize?.(target.width, target.height);
     }
+    gl.viewport(0, 0, canvas.width, canvas.height);
 
     gl.useProgram(this.program);
     this.upload(gl, 0, i420.subarray(0, yLen), width, height);

@@ -817,6 +817,12 @@ func (cm *CameraManager) UpdateCamera(ctx context.Context, cameraID string, upda
 		}
 		cam.AudioTrigger = updates.AudioTrigger
 	}
+	if updates.Patrol != nil {
+		// Patrol config is pure PTZ orchestration (#1443) — never restarts
+		// the recorder. Config validation happened at the API boundary; the
+		// engine re-reads the camera row each tick, so edits land live.
+		cam.Patrol = updates.Patrol
+	}
 
 	// Persist to database
 	if cm.db != nil {

@@ -299,6 +299,18 @@ func (c *Client) NewPTZController(profileToken string) PTZController {
 	return NewPTZController(c.client, profileToken)
 }
 
+// NewTourController creates a TourController (native ONVIF preset tours,
+// #1443) backed by this client's onvif-go connection. Returns nil if the
+// client is not connected.
+func (c *Client) NewTourController(profileToken string) TourController {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.client == nil {
+		return nil
+	}
+	return NewTourController(c.client, profileToken)
+}
+
 // NewDeviceManager creates a DeviceManager backed by this client's onvif-go connection.
 // Requires Connect() to have been called first. Returns nil if not connected.
 func (c *Client) NewDeviceManager() DeviceManager {

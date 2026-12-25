@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ptzMove, ptzStop, getPTZPresets, goToPTZPreset } from '$lib/api';
-  import type { PTZPreset } from '$lib/api';
+  import { ptzMove, ptzStop, getPTZPresets, goToPTZPreset, getPatrol, patrolAction } from '$lib/api';
+  import type { PTZPreset, PatrolInfo, PatrolAction } from '$lib/api';
   import { t } from '$lib/i18n';
   import { ChevronUp, ChevronDown, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-svelte';
   let { cameraId, enabled = false, protocol = '' }: { cameraId: string; enabled?: boolean; protocol?: string } = $props();
@@ -91,6 +91,46 @@
     }
   }
   let isXiaomi = $derived(protocol === 'xiaomi');
+
+  // Preset patrol (#1443): status + start/pause/resume/stop. ONVIF cameras
+  // only (the engine drives ONVIF presets / the device's native tour).
+  let patrolInfo = $state<PatrolInfo | null>(null);
+  let patrolBusy = $state(false);
+  const isOnvif = $derived(protocol === 'onvif');
+  $effect(() => {
+    if (enabled && cameraId && isOnvif) {
+      loadPatrol();
+    }
+  });
+  async function loadPatrol() {
+    try {
+      patrolInfo = await getPatrol(cameraId);
+    } catch {
+      patrolInfo = null;
+    }
+  }
+  async function handlePatrol(action: PatrolAction) {
+    patrolBusy = true;
+    try {
+      await patrolAction(cameraId, action);
+      await loadPatrol();
+    } catch (e) {
+      reportPtzError(e);
+    } finally {
+      patrolBusy = false;
+    }
+  }
+  const patrolState = $derived(patrolInfo?.status?.state ?? 'stopped');
+  const patrolLabel = $derived(
+    ({
+      running: t('ptz.patrolRunning'),
+      paused: t('ptz.patrolPaused'),
+      paused_manual: t('ptz.patrolPausedManual'),
+      idle: t('ptz.patrolIdle'),
+      stopped: t('ptz.patrolStopped'),
+    } as Record<string, string>)[patrolState] ?? t('ptz.patrolStopped'),
+  );
+  const patrolTier = $derived(patrolInfo?.status?.tier === 'native' ? t('ptz.patrolNative') : t('ptz.patrolNvr'));
 </script>
 
 <!-- Losing the window (alt-tab / mobile app switch) must stop an in-flight
@@ -222,6 +262,29 @@
             <option value={preset.token}>{preset.name}</option>
           {/each}
         </select>
+      </div>
+    {/if}
+    <!-- Preset patrol row (#1443, ONVIF only) -->
+    {#if isOnvif && patrolInfo}
+      <div class="ptz-patrol">
+        <div class="ptz-patrol-head">
+          <span class="ptz-patrol-label">{t('ptz.patrol')}</span>
+          <span class="ptz-patrol-status" class:ptz-patrol-active={patrolState === 'running'}>
+            {patrolLabel}{#if patrolState === 'running'}<span class="ptz-patrol-tier">· {patrolTier}</span>{/if}
+          </span>
+        </div>
+        <div class="ptz-patrol-btns">
+          {#if patrolState === 'stopped'}
+            <button class="ptz-patrol-btn" disabled={patrolBusy} onclick={() => handlePatrol('start')}>{t('ptz.patrolStart')}</button>
+          {:else}
+            {#if patrolState === 'running' || patrolState === 'idle'}
+              <button class="ptz-patrol-btn" disabled={patrolBusy} onclick={() => handlePatrol('pause')}>{t('ptz.patrolPause')}</button>
+            {:else}
+              <button class="ptz-patrol-btn" disabled={patrolBusy} onclick={() => handlePatrol('resume')}>{t('ptz.patrolResume')}</button>
+            {/if}
+            <button class="ptz-patrol-btn ptz-patrol-stop" disabled={patrolBusy} onclick={() => handlePatrol('stop')}>{t('ptz.patrolStop')}</button>
+          {/if}
+        </div>
       </div>
     {/if}
   </div>
@@ -406,5 +469,71 @@
     outline: none;
     border-color: var(--color-primary);
     box-shadow: var(--focus-ring);
+  }
+  .ptz-patrol {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .ptz-patrol-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .ptz-patrol-label {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .ptz-patrol-status {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+  }
+
+  .ptz-patrol-active {
+    color: var(--color-success, #22c55e);
+    font-weight: 600;
+  }
+
+  .ptz-patrol-tier {
+    color: var(--text-secondary);
+    font-weight: 400;
+  }
+
+  .ptz-patrol-btns {
+    display: flex;
+    gap: 0.375rem;
+  }
+
+  .ptz-patrol-btn {
+    flex: 1;
+    padding: 0.3rem 0.4rem;
+    font-size: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .ptz-patrol-btn:hover:not(:disabled) {
+    background: var(--bg-hover, var(--bg-elevated));
+  }
+
+  .ptz-patrol-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .ptz-patrol-stop {
+    color: var(--color-danger);
   }
 </style>

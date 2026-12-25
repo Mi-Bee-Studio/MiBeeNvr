@@ -80,6 +80,11 @@ func ValidateCameraRecordingMode(cam CameraConfig) error {
 	if cam.MotionSource == MotionSourceCameraONVIF && cam.Protocol != "onvif" {
 		return fmt.Errorf("cameras.%s.motion_source=camera:onvif requires an onvif protocol camera (got %q)", cam.ID, cam.Protocol)
 	}
+	if p := cam.Patrol; p != nil {
+		if err := ValidatePatrolConfig(cam.ID, p); err != nil {
+			return err
+		}
+	}
 	switch cam.MJPEGForm {
 	case "", MJPEGFormAVI, MJPEGFormDir:
 	default:
@@ -248,6 +253,61 @@ func validateDaysOfWeek(field string, days []int) error {
 		if d < 0 || d > 6 {
 			return fmt.Errorf("%s[%d] must be between 0 (Sunday) and 6 (Saturday), got %d", field, i, d)
 		}
+	}
+	return nil
+}
+
+// Patrol dwell bounds: long enough for the PTZ to arrive and the scene to
+// matter, short enough that a 4-stop tour still turns within minutes.
+const (
+	PatrolMinDwellSec = 3
+	PatrolMaxDwellSec = 3600
+	PatrolMaxSteps    = 32
+	PatrolMaxPresets  = 256
+)
+
+// ValidatePatrolConfig enforces the patrol block invariants (#1443): known
+// mode, 1..32 steps with non-empty preset tokens and clamped dwell times,
+// and an optional "HH:MM-HH:MM" schedule window.
+func ValidatePatrolConfig(cameraID string, p *PatrolConfig) error {
+	switch p.Mode {
+	case "", PatrolModeAuto, PatrolModeNative, PatrolModeNVR:
+	default:
+		return fmt.Errorf("cameras.%s.patrol.mode must be empty, \"auto\", \"native\" or \"nvr\" (got %q)", cameraID, p.Mode)
+	}
+	if len(p.Steps) == 0 {
+		if p.Enabled {
+			return fmt.Errorf("cameras.%s.patrol.enabled requires at least one step", cameraID)
+		}
+		return nil
+	}
+	if len(p.Steps) > PatrolMaxSteps {
+		return fmt.Errorf("cameras.%s.patrol.steps supports at most %d stops (got %d)", cameraID, PatrolMaxSteps, len(p.Steps))
+	}
+	for i, s := range p.Steps {
+		if len(s.PresetToken) == 0 || len(s.PresetToken) > PatrolMaxPresets {
+			return fmt.Errorf("cameras.%s.patrol.steps[%d].preset must be 1-%d characters", cameraID, i, PatrolMaxPresets)
+		}
+		if s.DwellSec != 0 && (s.DwellSec < PatrolMinDwellSec || s.DwellSec > PatrolMaxDwellSec) {
+			return fmt.Errorf("cameras.%s.patrol.steps[%d].dwell must be %d-%d seconds (got %d)", cameraID, i, PatrolMinDwellSec, PatrolMaxDwellSec, s.DwellSec)
+		}
+	}
+	if p.Schedule != "" {
+		parts := p.Schedule
+		for i := range len(parts) {
+			if parts[i] == '-' {
+				if _, _, err := parseHHMM(parts[:i]); err != nil {
+					return fmt.Errorf("cameras.%s.patrol.schedule start: %w", cameraID, err)
+				}
+				if _, _, err := parseHHMM(parts[i+1:]); err != nil {
+					return fmt.Errorf("cameras.%s.patrol.schedule end: %w", cameraID, err)
+				}
+				break
+			}
+		}
+	}
+	if p.ResumeAfterSec < 0 || p.ResumeAfterSec > 24*3600 {
+		return fmt.Errorf("cameras.%s.patrol.resume_after_s must be 0-86400 (got %d)", cameraID, p.ResumeAfterSec)
 	}
 	return nil
 }

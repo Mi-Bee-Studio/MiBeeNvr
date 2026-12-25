@@ -63,6 +63,12 @@ type uiLayoutDoc struct {
 	RotationSecs   int              `json:"rotationSecs"`
 	WallTemplateID string           `json:"wallTemplateId"`
 	Presets        []uiLayoutPreset `json:"presets"`
+	// Classic-grid form (#1455): "classic" (default) | "uniform" | "stack".
+	// Opaque to this handler — the client normalizes; unknown values are
+	// passed through untouched and fall back client-side.
+	ClassicLayout string `json:"classicLayout,omitempty"`
+	// Strict slots (#1455): keep tier geometry with placeholder tiles.
+	StrictSlots bool `json:"strictSlots,omitempty"`
 }
 
 type uiLayoutResponse struct {

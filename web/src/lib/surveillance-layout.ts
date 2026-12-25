@@ -15,19 +15,26 @@
 // unit-testable.
 
 import {
+  CLASSIC_LAYOUT_DEFAULT,
+  CLASSIC_LAYOUTS,
   MAX_GRID_CAMERAS_DEFAULT,
   MAX_GRID_CAMERAS_OPTIONS,
   WALL_ROTATION_DEFAULT,
   WALL_ROTATION_OPTIONS,
   WALL_TEMPLATE_DEFAULT,
+  getClassicLayout,
   getMaxGridCameras,
   getWallRotationSecs,
   getWallTemplateId,
   isPhotoWallEnabled,
+  isStrictSlotsEnabled,
+  setClassicLayout,
   setMaxGridCameras,
   setPhotoWallEnabled,
+  setStrictSlotsEnabled,
   setWallRotationSecs,
   setWallTemplateId,
+  type ClassicLayout,
 } from './preferences';
 import {
   MAX_WALL_PRESETS,
@@ -55,6 +62,10 @@ export interface SurveillanceLayout {
   rotationSecs: number;
   wallTemplateId: string;
   presets: WallPreset[];
+  /** Classic-grid form (#1455): 'classic' | 'uniform' | 'stack'. */
+  classicLayout: ClassicLayout;
+  /** Strict slots (#1455): keep tier geometry with placeholder tiles. */
+  strictSlots: boolean;
 }
 
 function isTemplateId(v: unknown): boolean {
@@ -69,6 +80,10 @@ function coerceGridCameras(v: unknown): number {
 
 function coerceRotationSecs(v: unknown): number {
   return typeof v === 'number' && (WALL_ROTATION_OPTIONS as readonly number[]).includes(v) ? v : WALL_ROTATION_DEFAULT;
+}
+
+function coerceClassicLayout(v: unknown): ClassicLayout {
+  return (CLASSIC_LAYOUTS as readonly string[]).includes(v as string) ? (v as ClassicLayout) : CLASSIC_LAYOUT_DEFAULT;
 }
 
 function normalizeCameraIds(raw: unknown): string[] {
@@ -131,6 +146,8 @@ export function readLocalLayout(): SurveillanceLayout {
     rotationSecs: getWallRotationSecs(),
     wallTemplateId: getWallTemplateId(),
     presets: listWallPresets(),
+    classicLayout: getClassicLayout(),
+    strictSlots: isStrictSlotsEnabled(),
   };
 }
 
@@ -142,6 +159,8 @@ export function writeLocalLayout(layout: SurveillanceLayout): void {
   setPhotoWallEnabled(layout.photoWall);
   setWallRotationSecs(layout.rotationSecs);
   setWallTemplateId(layout.wallTemplateId);
+  setClassicLayout(layout.classicLayout);
+  setStrictSlotsEnabled(layout.strictSlots);
   try {
     localStorage.setItem(WALL_PRESET_STORAGE_KEY, JSON.stringify(layout.presets.slice(0, MAX_WALL_PRESETS)));
   } catch (e) {
@@ -181,6 +200,8 @@ export function normalizeServerLayout(raw: unknown): SurveillanceLayout | null {
     rotationSecs: coerceRotationSecs(doc.rotationSecs),
     wallTemplateId: isTemplateId(doc.wallTemplateId) ? (doc.wallTemplateId as string) : WALL_TEMPLATE_DEFAULT,
     presets,
+    classicLayout: coerceClassicLayout(doc.classicLayout),
+    strictSlots: doc.strictSlots === true,
   };
 }
 
