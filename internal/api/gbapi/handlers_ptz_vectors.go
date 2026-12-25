@@ -246,6 +246,21 @@ func (s *server) handlePTZStop(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handlePTZStatus(w http.ResponseWriter, r *http.Request) {
 	cameraID := chi.URLParam(r, "id")
+	if s.cameraProtocol(r, cameraID) == "xiaomi" && s.deps.XiaomiPTZStatus != nil {
+		pan, tilt, moving, err := s.deps.XiaomiPTZStatus(cameraID)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if s.deps.XiaomiPTZStatusCode != nil {
+				status = s.deps.XiaomiPTZStatusCode(err)
+			}
+			WriteError(w, status, fmt.Sprintf("get PTZ status failed: %v", err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"pan": pan, "tilt": tilt, "zoom": 0.0, "moving": moving,
+		})
+		return
+	}
 	if !s.requireONVIF(w, r) {
 		return
 	}
@@ -293,6 +308,18 @@ func (s *server) handlePTZGetPresets(w http.ResponseWriter, r *http.Request) {
 	cameraID := chi.URLParam(r, "id")
 	if s.cameraProtocol(r, cameraID) == "gb28181" {
 		s.handleGB28181PTZGetPresets(w, r, cameraID)
+		return
+	}
+	if s.cameraProtocol(r, cameraID) == "xiaomi" && s.deps.XiaomiPTZPresets != nil {
+		presets, err := s.deps.XiaomiPTZPresets(cameraID)
+		if err != nil {
+			WriteError(w, http.StatusBadGateway, fmt.Sprintf("get Xiaomi presets failed: %v", err))
+			return
+		}
+		if presets == nil {
+			presets = []onvif.PTZPreset{}
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"presets": presets})
 		return
 	}
 	if !s.requireONVIF(w, r) {
@@ -378,6 +405,14 @@ func (s *server) handlePTZGoToPreset(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	if s.cameraProtocol(r, cameraID) == "gb28181" {
 		s.handleGB28181PTZGoToPreset(w, r, cameraID, token)
+		return
+	}
+	if s.cameraProtocol(r, cameraID) == "xiaomi" && s.deps.XiaomiPTZGotoPreset != nil {
+		if err := s.deps.XiaomiPTZGotoPreset(cameraID, token); err != nil {
+			WriteError(w, http.StatusBadGateway, fmt.Sprintf("go to Xiaomi preset failed: %v", err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
 	if !s.requireONVIF(w, r) {

@@ -513,7 +513,7 @@ func confirmQRLogin(s *qrSession, v qrHoldPayload) (*CloudSession, error) {
 		passToken: rawText(v.PassToken),
 		ssecurity: securityBytes,
 	}
-	if err := c.finishAuth(location); err != nil {
+	if err := c.finishAuth(location, true); err != nil {
 		return nil, fmt.Errorf("xiaomi: qr login service token: %w", err)
 	}
 	// finishAuth only walks redirects/cookies; an exchange that ends without

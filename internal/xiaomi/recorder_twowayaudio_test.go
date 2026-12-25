@@ -87,17 +87,20 @@ func TestTwoWayAudioWithMockMISS(t *testing.T) {
 
 func TestTwoWayAudioWithMockMISS_CS2(t *testing.T) {
 	t.Helper()
-	// When transport is CS2, StartTwoWayAudio should fail
-	// (two-way audio requires TUTK on some camera models).
+	// CS2 two-way audio is enabled after the upstream dcff5f0 WritePacket fix.
 	r := &XiaomiRecorder{}
 	client, mock := newTestMISSClient()
-	_ = mock // default protocol is "cs2+udp"
+	respData := []byte(`{"result":"success"}`)
+	encrypted, err := Encode(respData, client.key)
+	require.NoError(t, err)
+	mock.readCmdResp = struct {
+		cmd  uint32
+		data []byte
+	}{cmd: 0x1001, data: encrypted}
 	r.missMu.Lock()
 	r.missClient = client
 	r.missMu.Unlock()
 
-	// StartSpeaker should fail on CS2.
-	err := r.StartTwoWayAudio()
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "two-way audio requires TUTK")
+	require.NoError(t, r.StartTwoWayAudio())
+	require.Equal(t, uint32(1027), r.SpeakerCodec())
 }

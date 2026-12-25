@@ -7,6 +7,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/camerasapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/gbapi"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api/streamsapi"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onvif"
 )
 
 // gbDeps adapts the Handler's fields to the GB28181/ONVIF domain Deps.
@@ -51,9 +52,28 @@ func (h *Handler) snapshotGBDeps() gbapi.Deps {
 			camerasapi.HandleXiaomiVectorPTZMove(camerasDeps(h), w, cameraID, pan, tilt, zoom)
 		},
 		XiaomiMotorCommand: func(cameraID, direction string, speed int) error {
-			return camerasapi.XiaomiMotorCommand(camerasDeps(h), cameraID, direction, speed)
+			d := camerasDeps(h)
+			if direction == "stop" && d.XiaomiHold != nil {
+				d.XiaomiHold.Stop(cameraID, func(dir string, spd int) error {
+					return camerasapi.XiaomiMotorCommand(d, cameraID, dir, spd)
+				})
+				return nil
+			}
+			return camerasapi.XiaomiMotorCommand(d, cameraID, direction, speed)
 		},
 		XiaomiPTZStatusCode: camerasapi.XiaomiPTZStatusCode,
+		XiaomiPTZStatus: func(cameraID string) (float64, float64, bool, error) {
+			return camerasapi.XiaomiPTZStatus(camerasDeps(h), cameraID)
+		},
+		XiaomiPTZPresets: func(cameraID string) ([]onvif.PTZPreset, error) {
+			return camerasapi.XiaomiPTZPresets(camerasDeps(h), cameraID)
+		},
+		XiaomiPTZGotoPreset: func(cameraID, token string) error {
+			return camerasapi.XiaomiPTZGotoPreset(camerasDeps(h), cameraID, token)
+		},
+		XiaomiPTZZoomCommand: func(cameraID string, zoom float64) error {
+			return camerasapi.XiaomiPTZZoom(camerasDeps(h), cameraID, zoom)
+		},
 	}
 }
 

@@ -33,13 +33,22 @@ func CS2Dial(host, transport string, idleTimeout time.Duration) (*CS2Conn, error
 
 	_, isTCP := conn.(*cs2TCPConn)
 
+	// Channel 2 carries media; some devices (e.g. mxiang.camera.mwc10 hub)
+	// send audio on channel 3. Both share the same output queue.
+	// Channel 1 is RDT (reliable data: SD card file list / event types).
+	media := newCS2DataChannel(250, 100)
+	audio := newCS2DataChannel(250, -1)
+	audio.popBuf = media.popBuf
+	rdt := newCS2DataChannel(0, 64)
+
 	c := &CS2Conn{
 		Conn:  conn,
 		isTCP: isTCP,
 		channels: [4]*cs2DataChannel{
-			newCS2DataChannel(0, 10), nil, newCS2DataChannel(250, 100), nil,
+			newCS2DataChannel(0, 10), rdt, media, audio,
 		},
 	}
+
 	if idleTimeout == 0 {
 		c.idleTimeout = defaultIdleTimeout
 	} else {
@@ -79,6 +88,7 @@ type CS2Conn struct {
 	mu     sync.Mutex
 	err    error
 	seqCh0 uint16
+	seqCh1 uint16
 	seqCh3 uint16
 
 	channels [4]*cs2DataChannel
@@ -227,8 +237,17 @@ func (c *CS2Conn) worker() {
 	defer c.workerExitGuard()
 
 	defer func() {
-		c.channels[0].Close()
-		c.channels[2].Close()
+		closed := make(map[chan []byte]struct{}, len(c.channels))
+		for _, ch := range c.channels {
+			if ch == nil || ch.popBuf == nil {
+				continue
+			}
+			if _, ok := closed[ch.popBuf]; ok {
+				continue
+			}
+			closed[ch.popBuf] = struct{}{}
+			ch.Close()
+		}
 	}()
 
 	// #906 forensics: on exit, dump the session's control-frame timeline.
@@ -303,35 +322,49 @@ func (c *CS2Conn) worker() {
 		case cs2MsgDrw:
 			c.stats.drwRecv++
 			ch := buf[5]
-			channel := c.channels[ch]
+
+			// Unknown/out-of-range channels must neither panic nor tear down
+			// the session; UDP still ACKs them so the camera stops retransmitting.
+			var channel *cs2DataChannel
+			if ch < uint8(len(c.channels)) {
+				channel = c.channels[ch]
+			}
+
+			// Send PING on data receive, matching the official Mi Home app
+			// (go2rtc parity) on both TCP and UDP. Throttled by the ping
+			// policy: inbound data must NOT delay the next PING.
+			if now := time.Now(); ping.due(now) {
+				c.writeControl("data-ping", []byte{cs2Magic, cs2MsgPing, 0, 0})
+				c.stats.pingSent++
+				c.stats.lastPingSent = now
+				ping.markSent(now)
+			}
 
 			if c.isTCP {
-				// Send PING on data receive, matching the official Mi Home app
-				// (go2rtc parity). Throttled by the ping policy: inbound data
-				// must NOT delay the next PING — see cs2PingPolicy.
-				if now := time.Now(); ping.due(now) {
-					c.writeControl("data-ping", []byte{cs2Magic, cs2MsgPing, 0, 0})
-					c.stats.pingSent++
-					c.stats.lastPingSent = now
-					ping.markSent(now)
+				if channel != nil {
+					err = channel.Push(buf[8:n])
 				}
-				err = channel.Push(buf[8:n])
 			} else {
 				var pushed int
-
 				seqHI, seqLO := buf[6], buf[7]
-				seq := uint16(seqHI)<<8 | uint16(seqLO)
-				pushed, err = channel.PushSeq(seq, buf[8:n])
+				if channel != nil {
+					seq := uint16(seqHI)<<8 | uint16(seqLO)
+					pushed, err = channel.PushSeq(seq, buf[8:n])
+				}
 
-				if pushed >= 0 {
-					// For UDP we should send ACK.
+				if pushed >= 0 || channel == nil {
 					ack := []byte{cs2Magic, cs2MsgDrwAck, 0, 6, cs2MagicDrw, ch, 0, 1, seqHI, seqLO}
 					c.writeControl("drw-ack", ack)
 				}
 			}
 
 			if err != nil {
-				c.setErr(fmt.Errorf("cs2: %w", err))
+				if channel != nil {
+					c.setErr(fmt.Errorf("cs2: ch%d (queue %d/%d): %w", ch,
+						len(channel.popBuf), cap(channel.popBuf), err))
+				} else {
+					c.setErr(fmt.Errorf("cs2: ch%d: %w", ch, err))
+				}
 				return
 			}
 
@@ -450,7 +483,20 @@ func (c *CS2Conn) workerExitGuard() {
 	}
 }
 
+// Close tells the camera to end the session before closing the socket.
+// On UDP, omitting this leaves the camera holding one of its few streaming
+// slots until its own timeout (~20s), which stalls reconnects (go2rtc 41ce11e).
+func (c *CS2Conn) Close() error {
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = c.Conn.Write([]byte{cs2Magic, cs2MsgClose, 0, 0})
+	return c.Conn.Close()
+}
+
 // ReadCommand reads a command response from channel 0.
+// Some firmwares encode the 0x1001 command ID big-endian while others use
+// little-endian; normalize both so callers can compare against missCmdEncoded.
+// Trailing NULs, if any, are trimmed by the MISS JSON decode layer (not here,
+// because encrypted payloads may legitimately end with a zero byte).
 func (c *CS2Conn) ReadCommand() (cmd uint32, data []byte, err error) {
 	buf, ok := c.channels[0].Pop(cs2ReadTimeout)
 	if !ok {
@@ -459,7 +505,17 @@ func (c *CS2Conn) ReadCommand() (cmd uint32, data []byte, err error) {
 		}
 		return 0, nil, fmt.Errorf("cs2: no command data for %v", cs2ReadTimeout)
 	}
-	cmd = binary.LittleEndian.Uint32(buf)
+	if len(buf) < 4 {
+		return 0, nil, fmt.Errorf("cs2: short command frame (%d bytes)", len(buf))
+	}
+	be := binary.BigEndian.Uint32(buf)
+	le := binary.LittleEndian.Uint32(buf)
+	switch {
+	case be == 0x1001, be <= 0xFFFF && le > 0xFFFF:
+		cmd = be
+	default:
+		cmd = le
+	}
 	data = buf[4:]
 	return cmd, data, err
 }
@@ -526,6 +582,37 @@ func (c *CS2Conn) ReadPacket() (hdr, payload []byte, err error) {
 	}
 }
 
+// ReadRDT returns the next decrypted-by-caller RDT message from channel 1.
+func (c *CS2Conn) ReadRDT() ([]byte, error) {
+	data, ok := c.channels[1].Pop(cs2ReadTimeout)
+	if !ok {
+		if err := c.getErr(); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("cs2: no RDT data for %v", cs2ReadTimeout)
+	}
+	return data, nil
+}
+
+// WriteRDT sends an RDT message on channel 1 (length prefix + payload).
+func (c *CS2Conn) WriteRDT(data []byte) error {
+	c.cmdMu.Lock()
+	defer c.cmdMu.Unlock()
+
+	req := make([]byte, 12+len(data))
+	req[0] = cs2Magic
+	req[1] = cs2MsgDrw
+	binary.BigEndian.PutUint16(req[2:], uint16(8+len(data)))
+	req[4] = cs2MagicDrw
+	req[5] = 1 // channel 1 = RDT
+	binary.BigEndian.PutUint16(req[6:], c.seqCh1)
+	c.seqCh1++
+	binary.BigEndian.PutUint32(req[8:], uint32(len(data)))
+	copy(req[12:], data)
+	_, err := c.Conn.Write(req)
+	return err
+}
+
 // WritePacket writes a media packet on channel 3.
 func (c *CS2Conn) WritePacket(hdr, payload []byte) error {
 	const offset = 12
@@ -542,9 +629,9 @@ func (c *CS2Conn) WritePacket(hdr, payload []byte) error {
 	c.seqCh3++
 	binary.BigEndian.PutUint32(req[8:], n)
 	copy(req[offset:], hdr)
-	// Bug-for-bug compat: original copies hdr twice instead of payload.
-	// Kept as-is to match go2rtc behavior.
-	copy(req[offset+cs2HdrSize:], hdr)
+	// Upstream go2rtc dcff5f0 (#2679): the payload must be copied here,
+	// not hdr a second time — copying hdr broke CS2 two-way audio.
+	copy(req[offset+cs2HdrSize:], payload)
 
 	_, err := c.Conn.Write(req)
 	return err
@@ -577,14 +664,22 @@ func cs2MarshalCmd(channel byte, seq uint16, cmd uint32, payload []byte) []byte 
 }
 
 func cs2NewUDPConn(host string, port int) (net.Conn, error) {
-	conn, err := net.ListenUDP("udp", nil)
-	if err != nil {
-		return nil, err
-	}
-
 	addr, err := net.ResolveUDPAddr("udp", host)
 	if err != nil {
 		addr = &net.UDPAddr{IP: net.ParseIP(host), Port: port}
+	}
+
+	// Use an IPv4 socket for IPv4 destinations and normalize the address to
+	// 4 bytes so source/destination IP comparisons stay consistent.
+	network := "udp"
+	if ip4 := addr.IP.To4(); ip4 != nil {
+		network = "udp4"
+		addr.IP = ip4
+	}
+
+	conn, err := net.ListenUDP(network, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return &cs2UDPConn{UDPConn: conn, addr: addr}, nil
@@ -603,9 +698,10 @@ func (c *cs2UDPConn) Read(b []byte) (n int, err error) {
 			return 0, err
 		}
 
-		if string(addr.IP) == string(c.addr.IP) || n >= 8 {
+		if addr.IP.Equal(c.addr.IP) || n >= 8 {
 			return n, err
 		}
+
 	}
 }
 
@@ -617,28 +713,33 @@ func (c *cs2UDPConn) RemoteAddr() net.Addr {
 	return c.addr
 }
 
+// cs2RetransmitLoop keeps retransmitting a handshake probe until stop is
+// closed. Transient write errors (e.g. ARP unresolved) must NOT terminate
+// the loop — go2rtc c5d4429 (#2393).
+func cs2RetransmitLoop(write func([]byte) error, req []byte, interval time.Duration, stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		_ = write(req)
+		select {
+		case <-stop:
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
 func (c *cs2UDPConn) WriteUntil(req []byte, ok func(res []byte) bool) ([]byte, error) {
 	stopRetransmit := make(chan struct{})
 	defer close(stopRetransmit)
 
-	go func() {
-		time.Sleep(time.Nanosecond)
-		for {
-			select {
-			case <-stopRetransmit:
-				return
-			default:
-			}
-			if _, err := c.Write(req); err != nil {
-				return
-			}
-			select {
-			case <-stopRetransmit:
-				return
-			case <-time.After(time.Second):
-			}
-		}
-	}()
+	go cs2RetransmitLoop(func(b []byte) error {
+		_, err := c.Write(b)
+		return err
+	}, req, time.Second, stopRetransmit)
 
 	buf := make([]byte, 1200)
 
@@ -648,7 +749,7 @@ func (c *cs2UDPConn) WriteUntil(req []byte, ok func(res []byte) bool) ([]byte, e
 			return nil, err
 		}
 
-		if string(addr.IP) != string(c.addr.IP) || n < 16 {
+		if !addr.IP.Equal(c.addr.IP) || n < 16 {
 			continue
 		}
 
@@ -718,6 +819,7 @@ func newCS2DataChannel(pushSize, popSize int) *cs2DataChannel {
 }
 
 type cs2DataChannel struct {
+	once     sync.Once
 	waitSeq  uint16
 	pushBuf  map[uint16][]byte
 	pushSize int
@@ -773,7 +875,7 @@ func (c *cs2DataChannel) Pop(timeout time.Duration) ([]byte, bool) {
 }
 
 func (c *cs2DataChannel) Close() {
-	close(c.popBuf)
+	c.once.Do(func() { close(c.popBuf) })
 }
 
 // PushSeq returns how many seq were processed.

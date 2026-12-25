@@ -110,7 +110,7 @@ func (s *server) handleAudioUpstreamWS(w http.ResponseWriter, r *http.Request) {
 		speakerCodec = missCodecPCM // default to raw PCM
 	}
 
-	// Warn about Opus (unsupported via browser).
+	// Warn about Opus (unsupported via browser PCM input).
 	if speakerCodec == missCodecOPUS {
 		xiaomiAudioLogger.Warn("two-way audio: camera expects Opus, browser cannot encode Opus",
 			"camera_id", id)

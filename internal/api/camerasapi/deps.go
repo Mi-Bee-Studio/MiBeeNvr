@@ -18,6 +18,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/event"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onvif"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/timelapse"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/wsstream"
@@ -54,6 +55,16 @@ type Deps struct {
 	TriggerDispatcher func(cameraID, action string, duration time.Duration)
 	// XiaomiPTZMotor overrides Xiaomi motor dispatch when set (tests).
 	XiaomiPTZMotor func(cameraID, direction string, speed int) error
+	// XiaomiHold turns press-and-hold PTZ into repeated single-step motor
+	// commands. Nil = no repeat (single step only).
+	XiaomiHold *XiaomiMotorHold
+	// XiaomiZoom handles optical zoom (MISS 530 / MIoT fallback).
+	XiaomiZoom func(cameraID string, zoom float64) error
+	// Xiaomi PTZ status/preset overrides (tests).
+	XiaomiPTZStatusFn     func(cameraID string) (pan, tilt float64, moving bool, err error)
+	XiaomiPTZPresetsFn    func(cameraID string) ([]onvif.PTZPreset, error)
+	XiaomiPTZGotoPresetFn func(cameraID, token string) error
+
 	// ShutdownSignaled reports the process-wide stream-shutdown channel
 	// (SSE loops stop on process teardown).
 	ShutdownSignaled func() <-chan struct{}

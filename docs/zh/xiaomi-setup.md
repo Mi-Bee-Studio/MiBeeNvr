@@ -30,10 +30,16 @@
 | **IMILAB A1** | `chuangmi.camera.ipc019e` | TUTK | ✅ 完全 | 室内摄像头（旧款） |
 | **小白** | `chuangmi.camera.xiaobai` | TUTK | ✅ 完全 | 云台摄像头（旧款） |
 | **米家** | `chuangmi.camera.v2` | TUTK | ✅ 完全 | 基础室内摄像头（旧款） |
+| **小米 2K 云台版 / 3 云台版** | `chuangmi.camera.029a02` / `069a01` | CS2 | ✅ 完全 | 室内云台 |
+| **小米 C100 / C300 双摄 / C400 / C500 Pro / C700** | `chuangmi.camera.077ac1` / `72ac1` / `039c04` / `061a03` / `81ac1` | CS2 | ✅ 完全 | 室内型号 |
+| **小米摄像机 4 双摄 / 4 变焦版** | `xiaomi.camera.082ac1` / `083ac1` | CS2 | ✅ 完全 | 双摄 / 变焦版 |
+| **小米室外机 CW400 / CW500 / CW700S / CW501D** | `isa.camera.hlc8` / `cw500` / `700sa` / `cw501d` | CS2 | ✅ 完全 | 室外机，部分支持补光/警笛 |
+| **电池摄像机 + 中枢网关** | `mxiang.camera.mwc10` + `mwc11` | CS2 | ✅ 完全 | 需配置 `subdid` 指向子机 DID |
 
-**重要提示**：现在同时支持 CS2 和 TUTK 协议摄像头。TUTK 旧款型号通过 `internal/tutk/` 使用旧版协议。双工音频功能仅适用于 TUTK 型号（CS2 型号不支持，因为双工音频需要 TUTK 传输）。
+**重要提示**：CS2 与 TUTK 协议摄像头均已支持（TUTK 旧款通过 `internal/tutk/`）。CS2 双向音频已可用（修复了 CS2 音频包载荷拷贝并放开传输门禁）；浏览器端为 8kHz PCM → G.711 A-law 40ms 分帧，期望 Opus 的少数型号暂不支持浏览器对讲。
 
-**新款型号（暂不支持）**：小米智能摄像机 C500 / C500 Pro、小米摄像机 4 系列（含变焦版）等较新款采用新一代 MTP P2P 协议，当前版本暂不支持——米家账号登录后这类设备获取不到 / 无法连接属预期现象而非故障，支持已列入计划。临时接入可用社区 go2rtc 桥接方案将其转为 RTSP 流后，在 NVR 中手动添加。
+**关于 MTP / agora 传输**：`/v2/device/miss_get_vendor` 返回的厂商号映射为 `1=tutk`、`3=agora`、`4=cs2`、`6=mtp`、其它按数字展示；目前仅实现了 CS2 与 TUTK。对 C500 Pro（`chuangmi.camera.061a03`）、摄像机 4 变焦版（`xiaomi.camera.083ac1`）等新型号，上游实测为 CS2；若个别固件/区域返回 `vendor=mtp` 或 `agora`，`/api/xiaomi/check-vendor` 会明确返回 `compatible: false`，可在日志中搜索 `resolved xiaomi MISS URL ... vendor=` 确认实际协商结果。
+
 ## 配置
 
 ### 基本配置
@@ -50,7 +56,9 @@ cameras:
     protocol: "xiaomi"
     encoding: "h264"
     did: "device_id_here"
+    subdid: ""                # 电池摄像机经中枢网关接入时填子机 DID
     vendor: "cs2"
+
     enabled: true
     # 可选设置
     sub_stream_url: "rtsp://xiaomi-c200-cs2.stream"
@@ -248,7 +256,8 @@ curl -u admin:password -o snapshot.jpg \
 
 ## 双工音频
 
-双工音频允许您通过支持的小米摄像头进行语音交流。此功能仅适用于 TUTK 型号 —— 它需要 TUTK 传输，因此 CS2 摄像头会返回 `two-way audio requires TUTK transport` 错误，不支持双工音频。
+双工音频允许您通过支持的小米摄像头进行语音交流，TUTK 与 CS2 型号均可使用（CS2 默认采用 G.711 A-law 8kHz、40ms 分帧；大方/小方等旧款使用 PCM；C300 等 Opus 机型暂不支持浏览器 PCM 输入）。
+
 
 ### 前置条件
 
@@ -304,20 +313,47 @@ cameras:
 
 ### 支持的操作
 
-- `pan` / `tilt` — 方向云台控制（连续速度向量，按住即动、松手即停）
-- `stop` — 停止移动（move 之后必须跟一发 stop）
-- `zoom` — 小米摄像头**不支持**（返回 400）
+- `pan` / `tilt` — 方向云台控制。MISS 电机命令为 `0x112 {"operation":1..4}`（1 左、2 右、3 上、4 下），按住期间按 200–600ms 节拍重复步进、松手发停止；大方等旧款走 ICAM 原始电机命令并需显式停止。无观看者时自动建立短时控制会话。
+- `stop` — 停止移动并取消按住循环（`{"operation":-1001}`）
+- `zoom` — 支持机型通过 MISS `530 {"value":zoom×10}` 控制光学变焦（1–9×）；不支持的机型返回 502/503 错误
+- 位置反馈：通过 `0x112 {"operation":6}` / `0x113` 读取 `angle`/`elevation` 或 CW 系列坐标，统一 `/ptz/status` 可直接用于小米摄像头
+- 预置位：米家云 MIoT 保存位置（室内 `10.1/10.2`、CW 室外 `9.1/9.2` + `6.12`），对接统一 `/ptz/presets` 与 `/ptz/presets/{token}/goto`，可与预设巡航共用
 
 ### API 使用
 
 **POST** `/api/cameras/{camera_id}/ptz/move`
 
 - **请求体**：`{"mode": "continuous", "pan": number, "tilt": number, "zoom": number}`
-- **响应**：`{"status": "ok"}`；摄像头离线时 503；zoom 向量非零时 400
+- **响应**：`{"status": "ok"}`；摄像头离线时 503
 
 **POST** `/api/cameras/{camera_id}/ptz/stop`
 
 - **响应**：`{"status": "ok"}`
+
+**GET** `/api/cameras/{camera_id}/ptz/status` · **GET** `/api/cameras/{camera_id}/ptz/presets` · **POST** `/api/cameras/{camera_id}/ptz/presets/{token}/goto`
+
+**POST** `/api/cameras/{camera_id}/xiaomi/control`
+
+- **请求体**：`{"action":"spotlight|siren|spotlight_brightness","enabled":true}` 或 `{"action":"spotlight_brightness","brightness":50}`
+- **说明**：仅限白名单型号与属性（如 CW700S/CW500/CW400 的补光与警笛），其余返回错误
+
+**GET** `/api/cameras/{camera_id}/xiaomi/events?minutes=60&limit=10` · **GET** `/api/cameras/{camera_id}/xiaomi/events/image?fileId=&stoId=`
+
+- **说明**：米家云事件列表（约 20–30s 延迟）及 AES-128-CBC 解密后的事件缩略图 JPEG
+
+**POST** `/api/cameras/{camera_id}/xiaomi/onvif/ptz`
+
+- **说明**：最小 ONVIF PTZ SOAP 代理，供 Frigate 等第三方 NVR 直接驱动小米云台；支持 `ContinuousMove`、`Stop`、`GetStatus`、`GetPresets`、`GotoPreset`
+
+### SD 卡文件与录像回放（CS2 channel 1 RDT / MISS 0x10D）
+
+- **GET** `/api/cameras/{camera_id}/xiaomi/sd/files`：通过 RDT 命令 6 读取 SD 卡录像文件列表（`start` 为 Unix 秒、`duration`、`motion`、`saved`）
+- **GET** `/api/cameras/{camera_id}/xiaomi/sd/events?day=YYYYMMDD`：通过 RDT 命令 11 读取录像事件类型（按天或全部）
+- **POST** `/api/cameras/{camera_id}/xiaomi/playback`：`{"start":<unix>,"speed":4,"channel":"0"}` 发送 MISS `0x10D` 从该文件起始时间以 1/2/4/8/16 倍速回放
+- **POST** `/api/cameras/{camera_id}/xiaomi/playback/live`：切回实时视频
+
+**注意**：小米摄像头通常只接受一条 P2P 会话，回放期间正在观看的实时画面会短暂中断；`start` 必须是 SD 卡文件的准确起始秒（可用 `/sd/files` 得到），否则相机不启动回放。
+
 
 ```bash
 # 向上转动（0.5 = 中速）

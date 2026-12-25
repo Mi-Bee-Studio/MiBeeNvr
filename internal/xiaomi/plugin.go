@@ -57,10 +57,14 @@ func (p *XiaomiPlugin) NewRecorder(cfg config.CameraConfig, store *storage.Manag
 		did = extractDID(cfg.URL)
 	}
 
+	cloud := cloudCfg
+	cloud.SubDID = cfg.SubDID
 	recCfg := XiaomiRecorderConfig{
-		CameraID:          cfg.ID,
-		DID:               did,
-		CloudCfg:          cloudCfg,
+		CameraID: cfg.ID,
+		DID:      did,
+		SubDID:   cfg.SubDID,
+		CloudCfg: cloud,
+
 		SegmentDur:        30 * time.Second,
 		DB:                db,
 		HealthDB:          db, // quality-change health events (issue #502)

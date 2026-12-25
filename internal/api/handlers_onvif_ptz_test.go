@@ -94,13 +94,18 @@ func TestPTZMove_XiaomiUnifiedRoute(t *testing.T) {
 	require.True(t, mockConn.writeCalled.Load(), "motor command should reach the MISS wire")
 }
 
-func TestPTZMove_XiaomiZoomUnsupported(t *testing.T) {
+func TestPTZMove_XiaomiZoomRoutesToCommand(t *testing.T) {
 	t.Parallel()
 	h, _ := newXiaomiPTZTestHandler(t)
+	var gotZoom float64
+	SetXiaomiZoomForTest(h, func(_ string, zoom float64) error {
+		gotZoom = zoom
+		return nil
+	})
 
 	w := postPTZ(t, h, "/api/cameras/xiaomi-cam/ptz/move", `{"mode":"continuous","pan":0,"tilt":0,"zoom":0.5}`)
-	require.Equal(t, http.StatusBadRequest, w.Code)
-	require.Contains(t, w.Body.String(), "zoom")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.InDelta(t, 5.0, gotZoom, 0.01)
 }
 
 func TestPTZStop_XiaomiUnifiedRoute(t *testing.T) {

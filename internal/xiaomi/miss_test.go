@@ -608,31 +608,65 @@ func TestStopAudio(t *testing.T) {
 
 func TestMotorControl(t *testing.T) {
 	t.Helper()
-	client, mock := newTestMISSClient()
+	for _, tc := range []struct {
+		direction string
+		operation int
+	}{
+		{"left", 1},
+		{"right", 2},
+		{"up", 3},
+		{"down", 4},
+		{"stop", -1001},
+	} {
+		t.Run(tc.direction, func(t *testing.T) {
+			client, mock := newTestMISSClient()
 
-	err := client.MotorControl("left", 50)
-	require.NoError(t, err)
+			// speed is a UI/hold cadence hint and must NOT enter the MISS wire
+			// payload — community hardware verification confirms 0x112 expects
+			// {"operation":N}, not {"direction":"...","speed":N}.
+			err := client.MotorControl(tc.direction, 50)
+			require.NoError(t, err)
 
-	cmd, data, ok := mock.lastWrittenCmd()
-	require.True(t, ok)
-	require.Equal(t, uint32(missCmdEncoded), cmd)
+			cmd, data, ok := mock.lastWrittenCmd()
+			require.True(t, ok)
+			require.Equal(t, uint32(missCmdEncoded), cmd)
 
-	decoded, err := Decode(data, client.key)
-	require.NoError(t, err)
-	innerCmd := binary.BigEndian.Uint32(decoded)
-	require.Equal(t, uint32(missCmdMotorReq), innerCmd)
+			decoded, err := Decode(data, client.key)
+			require.NoError(t, err)
+			require.Equal(t, uint32(missCmdMotorReq), binary.BigEndian.Uint32(decoded))
+			require.Equal(t, fmt.Sprintf(`{"operation":%d}`, tc.operation), string(decoded[4:]))
+		})
+	}
+}
 
-	// Verify JSON payload encoding
-	body := string(decoded[4:])
-	require.Contains(t, body, `"direction":"left"`)
-	require.Contains(t, body, `"speed":50`)
+func TestMotorOperationDafangLegacy(t *testing.T) {
+	t.Helper()
+	for _, tc := range []struct {
+		operation int
+		h, v      byte
+	}{
+		{1, 1, 0},     // left
+		{2, 2, 0},     // right (go2rtc's commented helpers had left/right swapped)
+		{3, 0, 2},     // up
+		{4, 0, 1},     // down
+		{-1001, 0, 0}, // stop
+	} {
+		t.Run(fmt.Sprintf("op_%d", tc.operation), func(t *testing.T) {
+			client, mock := newTestMISSClient()
+			client.model = ModelDafang
 
-	// Verify JSON is valid
-	var payload map[string]interface{}
-	err = json.Unmarshal(decoded[4:], &payload)
-	require.NoError(t, err)
-	require.Equal(t, "left", payload["direction"])
-	require.Equal(t, float64(50), payload["speed"])
+			require.NoError(t, client.MotorOperation(tc.operation))
+			cmd, data, ok := mock.lastWrittenCmd()
+			require.True(t, ok)
+			require.Equal(t, uint32(missCmdEncoded), cmd)
+
+			decoded, err := Decode(data, client.key)
+			require.NoError(t, err)
+			// Legacy ICAM frames are sent directly inside 0x1001 without a
+			// BE(missCmdMotorReq) prefix (go2rtc parity).
+			require.Equal(t, dafangMotorRaw(tc.h, tc.v, 5), decoded)
+		})
+	}
 }
 
 func TestGetDeviceInfo(t *testing.T) {
@@ -750,24 +784,42 @@ func TestStartSpeaker(t *testing.T) {
 	require.Equal(t, uint32(missCmdSpeakerStartReq), innerCmd)
 }
 
-func TestStartSpeakerCS2Blocked(t *testing.T) {
+func TestStartSpeakerCS2Allowed(t *testing.T) {
 	t.Helper()
 	client, mock := newTestMISSClient()
-	_ = mock // default protocol is "cs2+udp"
+	// default protocol is "cs2+udp" — upstream dcff5f0 (#2679) proved CS2
+	// two-way audio works once WritePacket copies payload instead of hdr.
+	respData := []byte(`{"result":"success"}`)
+	encrypted, err := Encode(respData, client.key)
+	require.NoError(t, err)
+	mock.readCmdResp = struct {
+		cmd  uint32
+		data []byte
+	}{cmd: missCmdEncoded, data: encrypted}
 
-	err := client.StartSpeaker()
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "two-way audio requires TUTK transport")
+	require.NoError(t, client.StartSpeaker())
 }
 
-func TestWriteAudioCS2Blocked(t *testing.T) {
+func TestWriteAudioCS2Allowed(t *testing.T) {
 	t.Helper()
-	client, mock := newTestMISSClient()
-	_ = mock // default protocol is "cs2+udp"
+	client, mock := newTestMISSClient() // cs2+udp
+	payload := []byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88}
+	require.NoError(t, client.WriteAudio(missCodecPCMA, payload))
 
-	err := client.WriteAudio(missCodecPCM, []byte("test"))
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "two-way audio requires TUTK transport")
+	hdr, encPayload, ok := mock.lastWrittenPacket()
+	require.True(t, ok)
+	require.Len(t, hdr, 32)
+	require.Equal(t, uint32(missCodecPCMA), binary.LittleEndian.Uint32(hdr[4:8]))
+	decrypted, err := Decode(encPayload, client.key)
+	require.NoError(t, err)
+	require.Equal(t, payload, decrypted)
+}
+
+func TestSpeakerCodecCS2DefaultsPCMA(t *testing.T) {
+	t.Helper()
+	client, _ := newTestMISSClient() // cs2+udp
+	client.model = "chuangmi.camera.46e01"
+	require.Equal(t, uint32(missCodecPCMA), client.SpeakerCodec())
 }
 
 func TestConcurrentWrite(t *testing.T) {

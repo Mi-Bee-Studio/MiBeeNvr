@@ -69,16 +69,20 @@ func TestTwoWayAudio_Guards(t *testing.T) {
 	routes.ServeHTTP(w, req)
 	require.Equal(t, http.StatusBadRequest, w.Code)
 
-	// Xiaomi recorder over the CS2 mock: start fails (TUTK-only) → 400,
-	// and stop is a plain packet write → 200.
+	// Xiaomi recorder over the CS2 mock: CS2 two-way audio is now enabled
+	// (upstream dcff5f0 payload fix); start succeeds with PCMA codec.
 	db2, store2 := setupTestDB(t)
 	t.Cleanup(func() { db2.Close() })
 	rec := xiaomi.NewXiaomiRecorder(xiaomi.XiaomiRecorderConfig{CameraID: "xiaomi-cam", DID: "1"}, store2)
-	rec.SetMISSClientForTest(xiaomi.NewTestMISSClient(newTestMISSConn())) // cs2
+	mockConn := newTestMISSConn()
+	encResp, err := xiaomi.Encode([]byte(`{"result":"success"}`), make([]byte, 32))
+	require.NoError(t, err)
+	mockConn.readCmdData = encResp
+	rec.SetMISSClientForTest(xiaomi.NewTestMISSClient(mockConn)) // cs2
 	routes = xiaomiAudioEnv(t, rec, "xiaomi-cam")
 	rr = doRequest(t, routes, http.MethodPost, "/api/cameras/xiaomi-cam/xiaomi/two-way-audio/start", nil, "", "")
-	require.Equal(t, http.StatusBadRequest, rr.Code)
-	require.Contains(t, rr.Body.String(), "TUTK")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "1027")
 
 	// Stop succeeds over the mock (plain packet write) → 200.
 	rr = doRequest(t, routes, http.MethodPost, "/api/cameras/xiaomi-cam/xiaomi/two-way-audio/stop", nil, "", "")

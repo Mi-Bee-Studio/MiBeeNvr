@@ -277,6 +277,11 @@ type Handler struct {
 	// xiaomiPTZMotor overrides Xiaomi motor dispatch when set (tests); nil
 	// routes commands through the camera manager's Xiaomi recorder.
 	xiaomiPTZMotor func(cameraID, direction string, speed int) error
+	// xiaomiHold tracks active press-and-hold motor loops per camera.
+	xiaomiHold *camerasapi.XiaomiMotorHold
+	// xiaomiZoom overrides Xiaomi optical zoom dispatch (tests).
+	xiaomiZoom func(cameraID string, zoom float64) error
+
 	// patrolMgr runs the preset-patrol loop (#1443); manual PTZ handlers
 	// notify it so a running patrol steps aside. Nil = patrol not wired.
 	patrolMgr *patrol.Manager
@@ -331,7 +336,8 @@ func (h *Handler) SetBackupScheduler(s interface{ Status() backup.Status }) {
 }
 
 func NewHandler(db *storage.DB, store *storage.Manager, authMW func(http.Handler) http.Handler, cfg *config.Config, camMgr *camera.CameraManager, hlsMgr *hls.Manager, configPath string, mergeMgr *merge.MergeManager, cloudProxy CloudAuthProxy, mergeScheduler *timelapse.MergeScheduler, gb28181DeviceMgr *platform.DeviceManager, gb28181SessionMgr *platform.SessionManager, timeSync TimeSyncOps) *Handler {
-	h := &Handler{rum: newRUMStats(), db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager()}
+	h := &Handler{rum: newRUMStats(), db: db, store: store, authMW: authMW, config: cfg, camMgr: camMgr, hlsMgr: hlsMgr, configPath: configPath, recFrames: recframes.New(), mergeMgr: mergeMgr, cloudProxy: cloudProxy, mergeScheduler: mergeScheduler, gb28181DeviceMgr: gb28181DeviceMgr, gb28181SessionMgr: gb28181SessionMgr, timeSync: timeSync, vodMgr: vod.NewManager(), xiaomiHold: camerasapi.NewXiaomiMotorHold()}
+
 	h.snapStore = streamsapi.NewSnapshotStore()
 	// The device-record domain service shares the handler's post-injection
 	// wiring: media API, device registry, GB timezone (#1009).
@@ -738,6 +744,11 @@ func (h *Handler) suppressPTZMotion(cameraID string, window time.Duration) {
 // When nil, commands go through the camera manager's Xiaomi recorder.
 func (h *Handler) SetXiaomiPTZMotor(f func(cameraID, direction string, speed int) error) {
 	h.xiaomiPTZMotor = f
+}
+
+// SetXiaomiZoom overrides Xiaomi optical zoom dispatch (tests).
+func SetXiaomiZoomForTest(h *Handler, f func(cameraID string, zoom float64) error) {
+	h.xiaomiZoom = f
 }
 
 // SetGB28181PTZ wires the GB28181 PTZ controller for the channel PTZ endpoint.
