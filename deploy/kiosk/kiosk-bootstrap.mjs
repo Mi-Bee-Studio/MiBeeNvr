@@ -26,7 +26,7 @@ const PASS = process.env.NVR_PASS || '';
 // one-shot override in the URL.
 const WALL_HASH = '#/surveillance';
 const WALL_URL = ORIGIN + '/' + WALL_HASH;
-const CHECK_MS = 30000;
+const CHECK_MS = 15000;
 const CDP_TIMEOUT_MS = 8000;
 const SLOW_EVAL_MS = 3000;
 
@@ -62,6 +62,7 @@ async function main() {
   });
 
   let seq = 0;
+  let evalFailures = 0;
   const pending = new Map();
   ws.onmessage = (event) => {
     const msg = JSON.parse(event.data);
@@ -89,12 +90,23 @@ async function main() {
 
   async function evaluate(expression) {
     const started = Date.now();
-    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (Date.now() - started > SLOW_EVAL_MS) {
-      throw new Error('CDP renderer unresponsive (' + (Date.now() - started) + 'ms)');
+    try {
+      const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      const elapsed = Date.now() - started;
+      if (elapsed > SLOW_EVAL_MS) {
+        throw new Error('CDP renderer unresponsive (' + elapsed + 'ms)');
+      }
+      if (res.exceptionDetails) throw new Error(res.exceptionDetails.text || 'evaluation failed');
+      evalFailures = 0;
+      return res.result.value;
+    } catch (err) {
+      evalFailures++;
+      if (evalFailures >= 2) {
+        console.error('mibee-wall: renderer unresponsive, restarting browser:', err.message || err);
+        process.exit(1);
+      }
+      throw err;
     }
-    if (res.exceptionDetails) throw new Error(res.exceptionDetails.text || 'evaluation failed');
-    return res.result.value;
   }
 
   async function openOrigin() {
