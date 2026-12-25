@@ -33,6 +33,7 @@ const (
 	ConsumerOffload   = "offload"   // S3 remote upload bytes (issue #874)
 	ConsumerRecording = "recording" // segment-sample writes, opt-in (#886)
 	ConsumerPlayback  = "playback"  // API media serving reads, opt-in (#886)
+	ConsumerBackup    = "backup"    // scheduled backup export + upload (#63)
 )
 
 // Limiter is the consumer-facing surface of a Bucket. Declared so dependent

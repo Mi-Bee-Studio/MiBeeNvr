@@ -2,6 +2,25 @@
 
 备份包包含**配置**与**录像索引数据库**，**不包含录像文件本身**。它用于迁移硬件、换盘、重装系统，以及出错前的保底快照。
 
+## 定时自动备份（`backup_schedule:`）
+
+默认关闭。开启后，NVR 每隔一个周期向本地目录导出一份事务一致备份包（可选同时上传到已配置的 S3 存储），并按份数清理旧包。导出前会向共享后台 I/O 预算（`backup` 消费者）记账，避免 `VACUUM INTO` 抢占录像写盘 I/O。
+
+```yaml
+backup_schedule:
+  enabled: false
+  interval: 24h                # Go 时长，>= 1h（24h 每日，168h 每周）
+  directory: ""                # 默认 <数据目录>/backup/scheduled
+  retention: 7                 # 保留份数（优先清理最旧）
+  include_secrets: false       # 默认脱敏（YAML 中凭据替换为 REDACTED）
+  s3_prefix: ""                # 可选；需先启用 storage.remote.enabled
+```
+
+- 服务在启动后经过一个完整周期才首次导出（避免启动 I/O 尖峰）；停机时先取消定时任务并等待退出，再关闭数据库。
+- `GET /api/backup/schedule`（仅管理员）返回当前配置及 `last_run_at`、`last_path`、`last_size`、`last_error`；**设置 → 备份与恢复** 页面同步展示该状态。
+- 备份包先写临时文件再原子改名；本地按 `retention` 保留最新若干份。`s3_prefix` 复用 `storage.remote` 上传 S3（远端保留裁剪尚未实现）。
+- 上文的手工导出/恢复与定时备份互不依赖。
+
 ## 导出
 
 ### Web API

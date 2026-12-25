@@ -667,6 +667,38 @@ func registerMaintenanceServices(a *App, deps *appDeps) error {
 		}
 	}
 
+	// 7.7. backup-scheduler (optional, #63) — periodic metadata backups.
+	// Registered after offload so its Stop cancels the ticker goroutine and
+	// joins it before the DB closes in reverse-order teardown.
+	if deps.backupScheduler != nil {
+		var backupCancel context.CancelFunc
+		var backupDone chan struct{}
+		if err := a.Register(&serviceFunc{
+			name: "backup-scheduler",
+			startFunc: func(ctx context.Context) error {
+				var runCtx context.Context
+				runCtx, backupCancel = context.WithCancel(ctx)
+				backupDone = make(chan struct{})
+				go func() {
+					defer close(backupDone)
+					deps.backupScheduler.Run(runCtx)
+				}()
+				return nil
+			},
+			stopFunc: func() error {
+				if backupCancel != nil {
+					backupCancel()
+				}
+				if backupDone != nil {
+					<-backupDone
+				}
+				return nil
+			},
+		}); err != nil {
+			return fmt.Errorf("register backup-scheduler: %w", err)
+		}
+	}
+
 	// 8. mqtt (optional)
 	if deps.mqttClient != nil {
 		if err := a.Register(&serviceFunc{

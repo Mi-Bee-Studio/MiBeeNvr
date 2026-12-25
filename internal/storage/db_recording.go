@@ -311,7 +311,7 @@ func (d *DB) ListRecordings(ctx context.Context, filter model.RecordingFilter) (
 		return nil, fmt.Errorf("list recordings: %w", err)
 	}
 	defer rows.Close()
-	return scanRecordingRows(rows)
+	return scanRecordingRows(rows, filter.Limit)
 }
 
 // ListRecordingsForVisionRepush returns up to limit recordings whose segments
@@ -340,7 +340,7 @@ func (d *DB) ListRecordingsForVisionRepush(ctx context.Context, since, until tim
 		return nil, fmt.Errorf("list recordings for vision repush: %w", err)
 	}
 	defer rows.Close()
-	return scanRecordingRows(rows)
+	return scanRecordingRows(rows, limit)
 }
 
 // ListRecordingsWithTotal returns a page of recordings plus the total count matching the

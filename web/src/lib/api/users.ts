@@ -10,11 +10,15 @@ export type UserRole = 'admin' | 'operator' | 'viewer';
 export interface ManagedUser {
   username: string;
   role: UserRole;
+  cameras?: string[];
+  groups?: string[];
 }
 
 export interface MeResponse {
   username: string;
   role: UserRole | string;
+  cameras?: string[];
+  groups?: string[];
 }
 
 export async function getMe(): Promise<MeResponse> {
@@ -26,17 +30,22 @@ export async function listUsers(): Promise<ManagedUser[]> {
   return res.users ?? [];
 }
 
-export async function createUser(username: string, password: string, role: UserRole): Promise<void> {
+export async function createUser(
+  username: string,
+  password: string,
+  role: UserRole,
+  scope?: { cameras?: string[]; groups?: string[] },
+): Promise<void> {
   await apiRequest('/auth/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, role }),
+    body: JSON.stringify({ username, password, role, ...scope }),
   });
 }
 
 export async function updateUser(
   username: string,
-  change: { role?: UserRole; password?: string },
+  change: { role?: UserRole; password?: string; cameras?: string[]; groups?: string[] },
 ): Promise<void> {
   await apiRequest(`/auth/users/${encodeURIComponent(username)}`, {
     method: 'PUT',

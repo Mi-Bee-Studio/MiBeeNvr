@@ -106,10 +106,20 @@ func recordingsOrderByClause(filter model.RecordingFilter) string {
 }
 
 // scanRecordingRows scans a standard recordings SELECT (no OVER() column) into a slice.
-func scanRecordingRows(rows *sql.Rows) ([]model.Recording, error) {
-	var res []model.Recording
+// capacity is a preallocation hint (typically the query LIMIT); <=0 uses a modest
+// default so unbounded queries still avoid repeated slice growth.
+func scanRecordingRows(rows *sql.Rows, capacity int) ([]model.Recording, error) {
+	const defaultCapacity = 128
+	const maxPrealloc = 128
+	if capacity <= 0 {
+		capacity = defaultCapacity
+	} else if capacity > maxPrealloc {
+		capacity = maxPrealloc
+	}
+	res := make([]model.Recording, 0, capacity)
 	for rows.Next() {
-		var r model.Recording
+		res = append(res, model.Recording{})
+		r := &res[len(res)-1]
 		var startedAtStr, endedAtStr, mergeStatusStr, mergePathStr, mergeTierStr, mergeErrorStr, mergeQualityStr sql.NullString
 		var mergeProgress sql.NullInt64
 		if err := rows.Scan(&r.ID, &r.CameraID, &r.FilePath, &r.Format, &startedAtStr, &endedAtStr, &r.Duration, &r.FileSize, &r.FrameCount, &mergeStatusStr, &mergePathStr, &mergeTierStr, &mergeProgress, &mergeErrorStr, &mergeQualityStr, &r.Archived, &r.MotionScore, &r.MotionConfidence, &r.ActivityFlags, &r.Layer); err != nil {
@@ -139,7 +149,6 @@ func scanRecordingRows(rows *sql.Rows) ([]model.Recording, error) {
 		}
 		r.StartedAt = scanTime(startedAtStr)
 		r.EndedAt = scanTime(endedAtStr)
-		res = append(res, r)
 	}
 	return res, rows.Err()
 }

@@ -134,6 +134,9 @@ func buildHTTPDeps(deps *appDeps, flvMgr *flv.Manager, gbLibEvents *gbsip.EventB
 	}
 	clipSvc := api.NewClipService(db, clipDataDir, 24*time.Hour)
 	handler.SetClipService(clipSvc)
+	if deps.backupScheduler != nil {
+		handler.SetBackupScheduler(deps.backupScheduler)
+	}
 	go func() {
 		for {
 			time.Sleep(time.Hour)

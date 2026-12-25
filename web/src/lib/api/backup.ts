@@ -7,9 +7,29 @@ import {
   ApiRequestError,
   appendAuthToken,
   getAuthHeader,
+  apiRequest,
   apiRequestBlob,
   readJson,
 } from './client';
+
+export interface BackupScheduleStatus {
+  enabled: boolean;
+  interval: string;
+  directory: string;
+  retention: number;
+  include_secrets: boolean;
+  s3_prefix: string;
+  last_run_at?: string;
+  last_path?: string;
+  last_size?: number;
+  last_error?: string;
+  next_run_at?: string;
+}
+
+// Read the configured automatic backup schedule and last run status (#63).
+export function getBackupSchedule(): Promise<BackupScheduleStatus> {
+  return apiRequest<BackupScheduleStatus>('/backup/schedule');
+}
 
 export interface BackupRestoreResult {
   restart_required: boolean;

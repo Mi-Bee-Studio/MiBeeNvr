@@ -141,3 +141,55 @@ func writePreallocTestSamples2(t *testing.T, path string) {
 	}
 	require.NoError(t, m.Close())
 }
+
+// TestMP4MuxerSampleHintOutputByteIdentical: sample-table preallocation
+// (explicit or derived from byte estimate) must not change output bytes.
+func TestMP4MuxerSampleHintOutputByteIdentical(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain.mp4")
+	explicit := filepath.Join(dir, "explicit.mp4")
+	derived := filepath.Join(dir, "derived.mp4")
+
+	writeHintTestSamples(t, plain, 0, 0)
+	mExp := NewMP4Muxer(explicit)
+	mExp.SetExpectedSamples(500)
+	writeHintTestSamplesWithMuxer(t, mExp, explicit)
+	mDer := NewMP4Muxer(derived)
+	mDer.SetPreallocateBytes(8 << 20)
+	writeHintTestSamplesWithMuxer(t, mDer, derived)
+
+	plainB, err := os.ReadFile(plain)
+	require.NoError(t, err)
+	for _, p := range []string{explicit, derived} {
+		b, err := os.ReadFile(p)
+		require.NoError(t, err)
+		require.Equal(t, plainB, b, "sample-table preallocation must be byte-identical: %s", p)
+	}
+}
+
+func writeHintTestSamples(t *testing.T, path string, expectedSamples int, preallocBytes int64) {
+	t.Helper()
+	m := NewMP4Muxer(path)
+	if expectedSamples > 0 {
+		m.SetExpectedSamples(expectedSamples)
+	}
+	if preallocBytes > 0 {
+		m.SetPreallocateBytes(preallocBytes)
+	}
+	writeHintTestSamplesWithMuxer(t, m, path)
+}
+
+func writeHintTestSamplesWithMuxer(t *testing.T, m *MP4Muxer, path string) {
+	t.Helper()
+	trackID, err := m.AddH264Track(testSPS, testPPS)
+	require.NoError(t, err)
+	for i := range 500 {
+		nalu := []byte{0x41, 0x9a, 0x24}
+		if i%30 == 0 {
+			nalu = []byte{0x65, 0x88, 0x80, 0x40}
+		}
+		require.NoError(t, m.WriteSample(trackID, nalu, time.Duration(i)*33*time.Millisecond, 33*time.Millisecond))
+	}
+	require.NoError(t, m.Close())
+	require.GreaterOrEqual(t, cap(m.tracks[0].samples), 500)
+}

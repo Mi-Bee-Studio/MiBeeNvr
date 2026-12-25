@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import { cameraStatusKey, cameraStatusTone, resourceTierKey } from '$lib/resource-labels';
-  import { Activity } from 'lucide-svelte';
+  import { Activity, KeyRound } from 'lucide-svelte';
+  import { loadWeakCredentials, weakCredentials } from '$lib/credprobe.svelte';
   import { getSystemHealthPanel, type SystemHealthPanel } from '$lib/api';
   import { rumEnabled, setRumEnabled } from '$lib/rum';
 
@@ -16,6 +17,7 @@
     } catch {
       panel = null;
     }
+    void loadWeakCredentials();
   });
 
   function gb(bytes: number): string {
@@ -35,6 +37,17 @@
       <Activity size={16} class="text-accent" />
       {t('health.panel.title')}
     </h3>
+    {#if weakCredentials.list.length > 0}
+      <div class="mt-3 p-3 rounded border border-amber-500/40 bg-amber-500/10 text-xs flex flex-wrap items-center justify-between gap-2">
+        <span class="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+          <KeyRound size={14} />
+          {t('credprobe.banner', { count: String(weakCredentials.list.length) })}
+        </span>
+        <button class="btn btn-xs" onclick={() => { location.hash = '#/cameras'; }}>
+          {t('credprobe.openCameras')}
+        </button>
+      </div>
+    {/if}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-sm">
       <div>
         <div class="th-text-muted text-xs">{t('health.panel.tier')}</div>

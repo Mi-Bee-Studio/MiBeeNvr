@@ -6,6 +6,7 @@
   import { showToast } from '$lib/toast.svelte';
   import { friendlyError } from '$lib/errors';
   import { cameraAddedNotice, type CameraAddedEvent } from '$lib/camera-added-event';
+  import { loadWeakCredentials } from '$lib/credprobe.svelte';
   import { AlertCircle, Camera as CameraIcon, Archive as ArchiveIcon, Plus, ExternalLink, Loader2, Pencil, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Folder, FolderOpen, ChevronsUp, ChevronsDown, Search, X, Eye, EyeOff } from 'lucide-svelte';
   import { formatFileSize } from '$lib/format';
   import { createPoll } from '$lib/poll';
@@ -631,6 +632,7 @@
 
 
   onMount(async () => {
+    void loadWeakCredentials();
     loadCameras();
     loadHealth();
     loadGroups();

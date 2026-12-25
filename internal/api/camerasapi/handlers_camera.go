@@ -100,6 +100,8 @@ func (s *server) handleListCameras(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "failed to list cameras")
 		return
 	}
+	// Camera/group whitelist (#63): scoped accounts only see allowed cameras.
+	cameras, _ = httpx.FilterByCameraScope(r, cameras, func(c storage.CameraRow) string { return c.ID })
 	if cameras == nil {
 		cameras = []storage.CameraRow{}
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/api"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/autodiscover"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/backup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/cleanup"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
@@ -90,10 +91,11 @@ type appDeps struct {
 	viewerLoginBinder func(mgr *p2p.Manager)
 	// remoteLogH is either remotelog.Handler (jsonline/loki) or otelx.OTLPLogHandler
 	// (format=otlp) — both satisfy the Close() service-stop contract.
-	remoteLogH   logShipper
-	appLoc       *time.Location
-	ioBudget     *iobudget.Bucket // shared background I/O budget (#751); nil = off (default)
-	unlinkBudget *iobudget.Bucket // recursive-deletion unlink guardrail (#755); nil = off
+	remoteLogH      logShipper
+	appLoc          *time.Location
+	backupScheduler *backup.Scheduler // scheduled automatic backups (#63); nil = disabled
+	ioBudget        *iobudget.Bucket  // shared background I/O budget (#751); nil = off (default)
+	unlinkBudget    *iobudget.Bucket  // recursive-deletion unlink guardrail (#755); nil = off
 
 	// Merge / transcode / timelapse
 	mergeMgr              *merge.MergeManager

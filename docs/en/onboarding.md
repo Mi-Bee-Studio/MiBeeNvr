@@ -23,6 +23,10 @@ If the camera is already on the NVR's subnet, use [ONVIF discovery](onvif-discov
 
 The address change applies immediately on current Hikvision firmware (field-verified, no reboot; `reboot_needed` in the result tells you when a device does ask for one).
 
+## Web UI
+
+When `camera_onboarding.enabled` is true, the flow is available in the SPA at **Settings → Camera Onboarding** and as the final step of the first-run **Setup Wizard**. The panel shows the configured subnet/alias status, triggers a scan, lists discovered candidates with their IP/model/serial, and lets you enter device credentials to adopt a camera and view the result. While the feature is off, the backend returns `409` and the panel displays the configuration hint.
+
 ## Requirements
 
 | Requirement | Why |

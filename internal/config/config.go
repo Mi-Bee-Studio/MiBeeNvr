@@ -57,6 +57,7 @@ type Config struct {
 	Timezone         string                 `yaml:"timezone"` // display timezone, e.g. "Asia/Shanghai", "America/New_York"; default "UTC"
 	TimeSync         TimeSyncConfig         `yaml:"time_sync"`
 	CredentialProbe  CredentialProbeConfig  `yaml:"credential_probe"`
+	BackupSchedule   BackupScheduleConfig   `yaml:"backup_schedule"`
 
 	// Extensions holds arbitrary key-value pairs for external modules to
 	// declare custom configuration sections. MiBeeNvr core does NOT read

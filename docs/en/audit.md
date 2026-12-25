@@ -24,7 +24,11 @@ curl -u admin:password 'http://<nvr-host>:9090/api/audit?actor=family&action=DEL
 curl -u admin:password -o audit.csv 'http://<nvr-host>:9090/api/audit/export.csv?limit=5000'
 ```
 
-The JSON response is `{ "entries": [...], "count": N }`; each entry carries `id, ts, actor, role, action, target, result, ip, detail`.
+The JSON response is `{ "entries": [...], "count": N }`; each entry carries `id, ts, source, actor, role, action, target, result, ip, detail` (`id` is omitted for in-memory audio entries).
+
+### Audio-access events
+
+Recording WAV downloads and live-listening sessions are also recorded in an in-memory ring (200 newest entries, newest first) and merged into `/api/audit` and `/api/audit/export.csv` with `source: "audio"` and `action: "audio:wav"` / `audio:live`; HTTP audit rows carry `source: "http"`. Filter with `?source=all|http|audio` (default `all`); actor/action/result text filters apply to HTTP rows only. The CSV adds `source` and `detail` columns.
 
 ## Writing and retention
 

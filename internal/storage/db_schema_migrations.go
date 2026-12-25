@@ -388,6 +388,27 @@ func parseTime(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, nil
 	}
+	// Fast paths keyed on string shape. TimeLayout omits the fractional part
+	// when nanoseconds are zero, so trying it first on whole-second rows pays
+	// a time.ParseError allocation for every scanned recording.
+	switch {
+	case len(s) == 19 && s[4] == '-' && s[7] == '-' && s[10] == ' ':
+		if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
+			return t, nil
+		}
+	case len(s) > 20 && s[4] == '-' && s[10] == ' ' && s[19] == '.':
+		if t, err := time.Parse(TimeLayout, s); err == nil {
+			return t, nil
+		}
+	case len(s) >= 20 && s[10] == 'T':
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t.UTC(), nil
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	// Fallback sequence preserves acceptance of any other legacy/interchange shape.
 	// Canonical format (current)
 	if t, err := time.Parse(TimeLayout, s); err == nil {
 		return t, nil

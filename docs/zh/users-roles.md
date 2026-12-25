@@ -44,7 +44,21 @@ mibee-nvr hash-password '你的密码'
 
 审计日志的 `role` 字段现在记录真实角色；被 RBAC 拒绝的写请求会以 `denied` 落库，actor 为登录用户名（会话请求记为 `session`）。
 
-## 尚未提供
+## 机位 / 分组白名单
 
-- 设置页「用户与权限」管理界面（当前通过 YAML 配置，修改后重启生效）。
-- 前端按角色隐藏按钮（后端已强制校验，隐藏只是体验优化）。
+非管理员账号可用 `cameras`（精确机位 ID）和/或 `groups`（`cameras.group_name` 中的分组名）限定可见机位，两者取并集。留空表示全量可见，admin 恒不受限。受限身份访问其它单机位路由或带 `camera_id` 查询的请求返回 `403`，机位/录像/时间轴列表也只返回允许机位。可在 **设置 → 用户与权限** 维护（`GET/POST/PUT /api/auth/users`，`/api/auth/me` 回报当前范围）。
+
+```yaml
+auth:
+  users:
+    - username: family
+      password_hash: "$2a$10$..."
+      role: viewer
+      cameras: ["front-door"]
+      groups: ["indoor"]
+```
+
+## Web 管理界面
+
+**设置 → 用户与权限** 提供热生效的用户增删改（bcrypt 密码、角色、机位/分组白名单），无需重启。
+

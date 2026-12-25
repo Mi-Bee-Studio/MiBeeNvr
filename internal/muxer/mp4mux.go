@@ -18,6 +18,15 @@ import (
 // defaultTimescale is the timescale used for MP4 timestamps (ticks per second).
 const defaultTimescale = 1000
 
+// Initial sample-table capacities per track: small enough for short clips,
+// large enough to skip the first 6 slice-doubling reallocations on live segments.
+const (
+	defaultSampleCap = 64
+	defaultSyncCap   = 8
+	maxSampleHint    = 32768
+	maxSyncHint      = 2048
+)
+
 // ErrClosed is returned by every operation on a muxer whose Close has already
 // run. Sentinel so callers (recorder teardown paths racing a rotation) can
 // classify it with errors.Is instead of matching the message text.
@@ -90,6 +99,9 @@ type MP4Muxer struct {
 	// transactions. Close truncates the file back to the real content end.
 	// 0 = no preallocation. Hint, not a bound.
 	preallocBytes int64
+	// expectedSamples is an optional hint for preallocating per-track sample
+	// tables (#80 P1-5). 0 = derive from preallocBytes or use a small default.
+	expectedSamples int
 }
 
 // NewMP4Muxer creates a new MP4 muxer that will write to filePath.
@@ -113,6 +125,18 @@ func (m *MP4Muxer) SetPreallocateBytes(n int64) {
 	}
 }
 
+// SetExpectedSamples advises the muxer of the expected sample count per track.
+// It preallocates the in-memory sample tables on first write so appendSample
+// avoids repeated slice-growth copies. Must be called before the first
+// WriteSample; 0 lets the muxer derive a hint from SetPreallocateBytes.
+func (m *MP4Muxer) SetExpectedSamples(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.closed && m.file == nil && n > 0 {
+		m.expectedSamples = n
+	}
+}
+
 // AddH264Track adds an H.264 video track with the given SPS and PPS codec config.
 // Returns the track ID (1-based) or an error.
 func (m *MP4Muxer) AddH264Track(sps, pps []byte) (int, error) {
@@ -129,9 +153,11 @@ func (m *MP4Muxer) AddH264Track(sps, pps []byte) (int, error) {
 	copy(ppsCopy, pps)
 
 	t := &track{
-		id:  m.nextTrackID,
-		sps: spsCopy,
-		pps: ppsCopy,
+		id:          m.nextTrackID,
+		sps:         spsCopy,
+		pps:         ppsCopy,
+		samples:     make([]sample, 0, defaultSampleCap),
+		syncSamples: make([]uint32, 0, defaultSyncCap),
 	}
 	t.width, t.height = parseSPSResolution(spsCopy)
 
@@ -158,11 +184,13 @@ func (m *MP4Muxer) AddH265Track(vps, sps, pps []byte) (int, error) {
 	copy(ppsCopy, pps)
 
 	t := &track{
-		id:     m.nextTrackID,
-		sps:    spsCopy,
-		pps:    ppsCopy,
-		vps:    vpsCopy,
-		isH265: true,
+		id:          m.nextTrackID,
+		sps:         spsCopy,
+		pps:         ppsCopy,
+		vps:         vpsCopy,
+		isH265:      true,
+		samples:     make([]sample, 0, defaultSampleCap),
+		syncSamples: make([]uint32, 0, defaultSyncCap),
 	}
 	t.width, t.height = parseHEVCSPSResolution(spsCopy)
 
@@ -193,6 +221,7 @@ func (m *MP4Muxer) AddAudioTrack(codec string, audioConfig []byte) (int, error) 
 		id:         m.nextTrackID,
 		isAudio:    true,
 		audioCodec: codec,
+		samples:    make([]sample, 0, defaultSampleCap),
 	}
 
 	if codec == "aac" {
@@ -388,6 +417,39 @@ func (m *MP4Muxer) ensureOpen() error {
 	if m.file != nil {
 		return nil
 	}
+
+	// Apply the sample-count hint before the first sample arrives. Recorders
+	// pass a byte estimate via SetPreallocateBytes; ~16KB/sample is a typical
+	// 1080p video average, so derive a bounded hint from it when no explicit
+	// sample count was supplied.
+	sampleHint := m.expectedSamples
+	if sampleHint <= 0 && m.preallocBytes > 0 {
+		sampleHint = int(m.preallocBytes / 16384)
+		if sampleHint < defaultSampleCap {
+			sampleHint = defaultSampleCap
+		}
+	}
+	if sampleHint > maxSampleHint {
+		sampleHint = maxSampleHint
+	}
+	if sampleHint > defaultSampleCap {
+		syncHint := sampleHint / 15
+		if syncHint < defaultSyncCap {
+			syncHint = defaultSyncCap
+		}
+		if syncHint > maxSyncHint {
+			syncHint = maxSyncHint
+		}
+		for _, tr := range m.tracks {
+			if cap(tr.samples) < sampleHint {
+				tr.samples = make([]sample, 0, sampleHint)
+			}
+			if !tr.isAudio && cap(tr.syncSamples) < syncHint {
+				tr.syncSamples = make([]uint32, 0, syncHint)
+			}
+		}
+	}
+
 	f, err := os.Create(m.filePath)
 	if err != nil {
 		return fmt.Errorf("create file: %w", err)

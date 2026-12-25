@@ -1033,7 +1033,7 @@ time_sync:
 
 - 已带密码入册的相机永不探测；设备不可达/应答异常立即中止（不硬试，防相机端登录锁定）。
 - 内置列表可用 `candidates` 整体替换；`attempt_interval_ms` 控制尝试间隔（默认 2 秒）。
-- **该功能只存在于配置文件——刻意不提供 Web 界面与 API。**
+- 探测本身仍由配置文件驱动且每台只跑一次；已确认命中但未自动改密的相机通过 `GET /api/credprobe/status`（仅管理员）只读暴露，并在相机卡片与健康页高亮提示，可一键跳转到该相机的 ONVIF 改密表单。
 
 ```yaml
 credential_probe:
@@ -1061,6 +1061,20 @@ camera_onboarding:
 
 - 启动校验拒绝：`default_subnet` 非 CIDR、`alias_ip` 不在网段内、静态模式缺合法 `target_static_ip`、`scan_interval_s` 非 0 但低于 60（太快会锤局域网）。
 - 开启后，扫描与纳管以异步任务运行（`POST /api/onboarding/scan` / `POST /api/onboarding/adopt`）；功能关闭时所有端点一律 `409`。
+
+## 定时自动备份（`backup_schedule:`）
+
+可选的配置 + 元数据数据库自动导出（默认关闭），详见[备份与恢复](backup-restore.md#定时自动备份backup_schedule)。
+
+```yaml
+backup_schedule:
+  enabled: false
+  interval: 24h                # Go 时长，>= 1h（24h 每日，168h 每周）
+  directory: ""                # 默认 <数据目录>/backup/scheduled
+  retention: 7                 # 保留份数
+  include_secrets: false       # 默认脱敏
+  s3_prefix: ""                # 可选；需启用 storage.remote.enabled
+```
 
 ## 清理配置
 
@@ -2077,6 +2091,20 @@ cameras:
 - **片段**: `{root_dir}/recordings/{encoding}/{camera_id}/`
 - **快照**: `{root_dir}/snapshots/{camera_id}/`
 - **WebDAV**: `{root_dav}{root_dir}/`（其中 root_dav 是反向代理路径）
+
+### 按账号限制机位/分组
+
+非管理员账号可通过 `cameras`（精确机位 ID）与 `groups`（数据库中 `cameras.group_name` 的分组名）限制可见机位；两者留空表示全量可见（向后兼容），admin 恒不受限。单相机 API 路径与带 `camera_id` 查询的请求会按白名单返回 `403`，机位/录像/时间轴列表同步过滤。可在 **设置 → 用户与权限** 页面或 `POST/PUT /api/auth/users` 维护。
+
+```yaml
+auth:
+  users:
+    - username: family
+      password_hash: "$2a$10$..."
+      role: viewer
+      cameras: ["front-door"]   # 可选：精确机位 ID
+      groups: ["indoor"]        # 可选：分组名（与 cameras 取并集）
+```
 
 ## 快速配置
 

@@ -1,3 +1,5 @@
+> **Config + metadata bundle:** `GET /api/backup` streams a transaction-consistent `.tar.gz` (default redacted; `?include_secrets=1` for full config), `POST /api/backup/restore` stages a restore, and `GET /api/backup/schedule` (admin) reports the optional `backup_schedule` state. See [Backup and Restore](../backup-restore.md).
+
 # Backup API
 
 ## Create Backup

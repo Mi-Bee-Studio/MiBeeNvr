@@ -2,6 +2,25 @@
 
 A backup bundle contains the **configuration** and the **recording index database**, and **not the recordings themselves**. Use it to migrate hardware, replace a disk, reinstall, or keep a safety snapshot before risky changes.
 
+## Scheduled backups (`backup_schedule:`)
+
+Disabled by default. When enabled, the NVR writes a transaction-consistent bundle once per interval to a local directory (and optionally uploads it to the configured S3 store), pruning old bundles by count. Exports are paced by the shared background I/O budget (`backup` consumer) so `VACUUM INTO` does not starve recording writes.
+
+```yaml
+backup_schedule:
+  enabled: false
+  interval: 24h                # Go duration, >= 1h (24h = daily, 168h = weekly)
+  directory: ""                # default: <data_dir>/backup/scheduled
+  retention: 7                 # bundles to keep (oldest pruned first)
+  include_secrets: false       # default: credentials redacted in the YAML
+  s3_prefix: ""                # optional; requires storage.remote.enabled
+```
+
+- The service starts after one full interval (no startup I/O spike) and stops cleanly before the database closes.
+- `GET /api/backup/schedule` (admin-only) reports the effective settings, `last_run_at`, `last_path`, `last_size` and `last_error`; **Settings → Backup & Restore** displays the same status.
+- Bundles are written to a temporary file and atomically renamed; local pruning keeps the newest `retention` files. `s3_prefix` uploads to S3 via `storage.remote` (remote-side pruning is not yet implemented).
+- Manual export/restore above works independently of the schedule.
+
 ## Export
 
 ### Web API

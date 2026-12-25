@@ -5,6 +5,8 @@ package muxer
 // mp4mux.go.
 
 import (
+	"encoding/binary"
+
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mediaprobe"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/mp4util"
 	"github.com/abema/go-mp4"
@@ -332,127 +334,143 @@ func writeStbl(w *mp4.Writer, tr *track) error {
 	}
 	_ = bi2
 
-	// stts — run-length encoded: consecutive equal deltas compress to one
-	// entry, exactly like the merge-side writer (internal/merge mp4merge.go).
-	// The expanded per-sample table is identical — every consumer either
-	// expands runs (mediaprobe parser) or is a standard player, for which RLE
-	// is the norm. Real-time camera tracks are near-uniform (one delta per
-	// cadence), so this collapses one-entry-per-sample to one-entry-per-run:
-	// ~96KB less moov for a 12k-frame segment.
-	bi6, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stts")})
-	if err != nil {
+	// Sample tables are written as raw big-endian binary boxes instead of
+	// abema/go-mp4 reflection marshalling (#80 P1-5): one reusable scratch
+	// buffer serves stts/stsc/stsz/stco/stss, replacing ~16 allocations per
+	// sample with a single buffer per track on Close. Byte compatibility with
+	// the marshalled form is asserted by TestWriteStblByteIdentical.
+	tw := stblTableWriter{}
+	if err := tw.writeSampleTables(w, tr); err != nil {
 		return err
-	}
-	var sttsEntries []mp4.SttsEntry
-	if len(tr.samples) > 0 {
-		sttsEntries = make([]mp4.SttsEntry, 0, len(tr.samples))
-		prevDelta := uint32(tr.samples[0].duration.Milliseconds())
-		runCount := uint32(1)
-		for i := 1; i < len(tr.samples); i++ {
-			delta := uint32(tr.samples[i].duration.Milliseconds())
-			if delta == prevDelta {
-				runCount++
-				continue
-			}
-			sttsEntries = append(sttsEntries, mp4.SttsEntry{
-				SampleCount: runCount,
-				SampleDelta: prevDelta,
-			})
-			prevDelta = delta
-			runCount = 1
-		}
-		// Flush final run.
-		sttsEntries = append(sttsEntries, mp4.SttsEntry{
-			SampleCount: runCount,
-			SampleDelta: prevDelta,
-		})
-	}
-	if _, err := mp4.Marshal(w, &mp4.Stts{EntryCount: uint32(len(sttsEntries)), Entries: sttsEntries}, mp4.Context{}); err != nil {
-		return err
-	}
-	if _, err := w.EndBox(); err != nil {
-		return err
-	}
-	_ = bi6
-
-	// stsc (streaming layout: every sample is its own chunk — tracks
-	// interleave in arrival order, so per-track contiguity is impossible)
-	bi7, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stsc")})
-	if err != nil {
-		return err
-	}
-	stscEntries := []mp4.StscEntry{
-		{FirstChunk: 1, SamplesPerChunk: 1, SampleDescriptionIndex: 1},
-	}
-	if len(tr.samples) == 0 {
-		stscEntries = nil
-	}
-	if _, err := mp4.Marshal(w, &mp4.Stsc{EntryCount: uint32(len(stscEntries)), Entries: stscEntries}, mp4.Context{}); err != nil {
-		return err
-	}
-	if _, err := w.EndBox(); err != nil {
-		return err
-	}
-	_ = bi7
-
-	// stsz
-	bi8, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stsz")})
-	if err != nil {
-		return err
-	}
-	sizes := make([]uint32, len(tr.samples))
-	for i, s := range tr.samples {
-		sizes[i] = s.size
-	}
-	if _, err := mp4.Marshal(w, &mp4.Stsz{SampleSize: 0, SampleCount: uint32(len(sizes)), EntrySize: sizes}, mp4.Context{}); err != nil {
-		return err
-	}
-	if _, err := w.EndBox(); err != nil {
-		return err
-	}
-	_ = bi8
-
-	// stco (one offset per sample — offsets are absolute, recorded at
-	// WriteSample time when the bytes hit the file)
-	bi9, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stco")})
-	if err != nil {
-		return err
-	}
-	stco := &mp4.Stco{EntryCount: 0, ChunkOffset: nil}
-	if len(tr.samples) > 0 {
-		stco.ChunkOffset = make([]uint32, len(tr.samples))
-		for i, s := range tr.samples {
-			stco.ChunkOffset[i] = uint32(s.offset)
-		}
-		stco.EntryCount = uint32(len(tr.samples))
-	}
-	if _, err := mp4.Marshal(w, stco, mp4.Context{}); err != nil {
-		return err
-	}
-	if _, err := w.EndBox(); err != nil {
-		return err
-	}
-	_ = bi9
-
-	// stss (sync samples): omitted when every sample is a sync sample, which
-	// the spec already means by an absent stss (an all-IDR track stays small),
-	// and omitted when none is (nothing to point at).
-	if !tr.isAudio && len(tr.syncSamples) > 0 && len(tr.syncSamples) < len(tr.samples) {
-		biSS, err := w.StartBox(&mp4.BoxInfo{Type: mp4.StrToBoxType("stss")})
-		if err != nil {
-			return err
-		}
-		if _, err := mp4.Marshal(w, &mp4.Stss{EntryCount: uint32(len(tr.syncSamples)), SampleNumber: tr.syncSamples}, mp4.Context{}); err != nil {
-			return err
-		}
-		if _, err := w.EndBox(); err != nil {
-			return err
-		}
-		_ = biSS
 	}
 	_, err = w.EndBox()
 	_ = bi
 	return err
+}
+
+// stblTableWriter reuses one scratch buffer across all sample-table boxes.
+type stblTableWriter struct {
+	buf []byte
+}
+
+// box returns a zeroed big-endian box with the given type and total size
+// (including the 8-byte header and 4-byte FullBox version/flags field).
+func (tw *stblTableWriter) box(boxType string, size int) []byte {
+	if cap(tw.buf) < size {
+		tw.buf = make([]byte, size)
+	}
+	b := tw.buf[:size]
+	clear(b)
+	binary.BigEndian.PutUint32(b[0:4], uint32(size))
+	copy(b[4:8], boxType)
+	return b
+}
+
+func (tw *stblTableWriter) writeSampleTables(w *mp4.Writer, tr *track) error {
+	n := len(tr.samples)
+	// stts worst case is one run per sample (8 bytes/entry); stsz is
+	// 20+4*n, stco/stss are 16+4*k, stsc is at most 28 bytes.
+	size := 16 + 8*n
+	if sz := 20 + 4*n; sz > size {
+		size = sz
+	}
+	if sz := 16 + 4*len(tr.syncSamples); sz > size {
+		size = sz
+	}
+	if size < 28 {
+		size = 28
+	}
+	tw.buf = make([]byte, size)
+
+	// stts — run-length encoded: consecutive equal deltas compress to one
+	// entry, exactly like the merge-side writer (internal/merge mp4merge.go).
+	runs := 0
+	if n > 0 {
+		runs = 1
+		prev := uint32(tr.samples[0].duration.Milliseconds())
+		for i := 1; i < n; i++ {
+			delta := uint32(tr.samples[i].duration.Milliseconds())
+			if delta != prev {
+				runs++
+				prev = delta
+			}
+		}
+	}
+	b := tw.box("stts", 16+8*runs)
+	binary.BigEndian.PutUint32(b[12:16], uint32(runs))
+	if n > 0 {
+		off := 16
+		prev := uint32(tr.samples[0].duration.Milliseconds())
+		runCount := uint32(1)
+		for i := 1; i < n; i++ {
+			delta := uint32(tr.samples[i].duration.Milliseconds())
+			if delta == prev {
+				runCount++
+				continue
+			}
+			binary.BigEndian.PutUint32(b[off:off+4], runCount)
+			binary.BigEndian.PutUint32(b[off+4:off+8], prev)
+			off += 8
+			prev, runCount = delta, 1
+		}
+		binary.BigEndian.PutUint32(b[off:off+4], runCount)
+		binary.BigEndian.PutUint32(b[off+4:off+8], prev)
+	}
+	if _, err := w.Write(b); err != nil {
+		return err
+	}
+
+	// stsc (streaming layout: every sample is its own chunk — tracks
+	// interleave in arrival order, so per-track contiguity is impossible).
+	if n == 0 {
+		if _, err := w.Write(tw.box("stsc", 16)); err != nil {
+			return err
+		}
+	} else {
+		b = tw.box("stsc", 28)
+		binary.BigEndian.PutUint32(b[12:16], 1) // EntryCount
+		binary.BigEndian.PutUint32(b[16:20], 1) // FirstChunk
+		binary.BigEndian.PutUint32(b[20:24], 1) // SamplesPerChunk
+		binary.BigEndian.PutUint32(b[24:28], 1) // SampleDescriptionIndex
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+	}
+
+	// stsz
+	b = tw.box("stsz", 20+4*n)
+	binary.BigEndian.PutUint32(b[16:20], uint32(n)) // SampleCount (SampleSize=0)
+	for i, s := range tr.samples {
+		binary.BigEndian.PutUint32(b[20+4*i:24+4*i], s.size)
+	}
+	if _, err := w.Write(b); err != nil {
+		return err
+	}
+
+	// stco (one offset per sample — offsets are absolute, recorded at
+	// WriteSample time when the bytes hit the file).
+	b = tw.box("stco", 16+4*n)
+	binary.BigEndian.PutUint32(b[12:16], uint32(n))
+	for i, s := range tr.samples {
+		binary.BigEndian.PutUint32(b[16+4*i:20+4*i], uint32(s.offset))
+	}
+	if _, err := w.Write(b); err != nil {
+		return err
+	}
+
+	// stss (sync samples): omitted when every sample is a sync sample, which
+	// the spec already means by an absent stss, and omitted when none is.
+	if k := len(tr.syncSamples); !tr.isAudio && k > 0 && k < n {
+		b = tw.box("stss", 16+4*k)
+		binary.BigEndian.PutUint32(b[12:16], uint32(k))
+		for i, num := range tr.syncSamples {
+			binary.BigEndian.PutUint32(b[16+4*i:20+4*i], num)
+		}
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeH264SampleEntry writes avc1 + avcC boxes for H.264 tracks.

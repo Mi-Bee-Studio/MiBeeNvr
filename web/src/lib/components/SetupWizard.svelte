@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import { Sparkles, HardDrive, ShieldCheck, ArrowRight, ArrowLeft, X } from 'lucide-svelte';
+  import OnboardingPanel from './OnboardingPanel.svelte';
+  import { getSettings } from '$lib/api';
   import {
     getSetupGuide,
     completeSetup,
@@ -14,11 +16,15 @@
   let step = $state(0);
   let busy = $state(false);
   let tlsGenerated = $state(false);
+  let onboardingAvailable = $state(false);
 
   onMount(async () => {
     try {
       const g = await getSetupGuide();
       guide = g.completed ? null : g;
+      if (guide) {
+        onboardingAvailable = await getSettings().then((s) => !!s.camera_onboarding?.enabled).catch(() => false);
+      }
     } catch {
       guide = null; // unauthenticated / old server: stay out of the way
     }
@@ -95,7 +101,7 @@
             {guide.recommendation.recording ? t('setup.wizard.recOn') : t('setup.wizard.recOff')}
           </div>
         </div>
-      {:else}
+      {:else if step === 2}
         <div class="space-y-2 text-sm">
           <div class="font-medium flex items-center gap-2"><ShieldCheck size={14} /> {t('setup.wizard.security')}</div>
           {#if guide.security.https_enabled || tlsGenerated}
@@ -107,6 +113,8 @@
           {/if}
           {#if tlsGenerated}<div class="text-xs th-text-muted">{t('setup.wizard.restartNote')}</div>{/if}
         </div>
+      {:else}
+        <OnboardingPanel />
       {/if}
 
       <div class="flex items-center justify-between pt-2">
@@ -115,7 +123,7 @@
         </button>
         <div class="flex gap-2">
           <button class="btn btn-ghost btn-sm" onclick={finish} disabled={busy}>{t('setup.wizard.skip')}</button>
-          {#if step < 2}
+          {#if step < 2 || (step === 2 && onboardingAvailable)}
             <button class="btn btn-primary btn-sm" onclick={() => (step += 1)} disabled={busy}>
               {t('setup.wizard.next')} <ArrowRight size={14} />
             </button>

@@ -5,7 +5,8 @@
 import { apiRequest, API_BASE, appendAuthToken, getAuthHeader } from './client';
 
 export interface AuditEntry {
-  id: number;
+  id?: number;
+  source?: 'http' | 'audio';
   ts: string;
   actor: string;
   role: string;
@@ -17,6 +18,7 @@ export interface AuditEntry {
 }
 
 export interface AuditQuery {
+  source?: 'all' | 'http' | 'audio';
   actor?: string;
   action?: string;
   result?: string;
@@ -27,6 +29,7 @@ export interface AuditQuery {
 
 function auditQueryString(q: AuditQuery): string {
   const params = new URLSearchParams();
+  if (q.source && q.source !== 'all') params.set('source', q.source);
   if (q.actor) params.set('actor', q.actor);
   if (q.action) params.set('action', q.action);
   if (q.result) params.set('result', q.result);

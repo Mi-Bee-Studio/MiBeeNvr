@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
   import { DatabaseBackup, Download, Upload } from 'lucide-svelte';
-  import { downloadBackup, healthCheck, restoreBackup, type BackupRestoreResult } from '$lib/api';
+  import { downloadBackup, getBackupSchedule, healthCheck, restoreBackup, type BackupRestoreResult, type BackupScheduleStatus } from '$lib/api';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 
   let includeSecrets = $state(false);
@@ -13,6 +14,11 @@
   let restoring = $state(false);
   let restoreResult = $state<BackupRestoreResult | null>(null);
   let fileInput = $state<HTMLInputElement | undefined>();
+  let schedule = $state<BackupScheduleStatus | null>(null);
+
+  onMount(() => {
+    void getBackupSchedule().then((s) => { schedule = s; }).catch(() => { /* disabled or unreachable */ });
+  });
 
   function backupFilename(): string {
     const d = new Date();
@@ -88,6 +94,23 @@
     {t('backup.title')}
   </h3>
   <p class="text-xs th-text-muted mt-1">{t('backup.hint')}</p>
+
+  <!-- Scheduled backups (#63): status view; configuration lives in mibee-nvr.yaml -->
+  <div class="mt-4 rounded border th-border p-3 text-xs space-y-1">
+    <h4 class="text-sm font-medium th-text-primary">{t('backup.scheduleTitle')}</h4>
+    {#if schedule?.enabled}
+      <p class="th-text-secondary">{t('backup.scheduleEnabled', { interval: schedule.interval, retention: String(schedule.retention), directory: schedule.directory })}</p>
+      {#if schedule.last_run_at}
+        <p class="th-text-muted">{t('backup.scheduleLastRun', { at: new Date(schedule.last_run_at).toLocaleString() })}</p>
+      {/if}
+      {#if schedule.last_error}
+        <p class="text-error">{t('backup.scheduleLastError', { error: schedule.last_error })}</p>
+      {/if}
+    {:else}
+      <p class="th-text-muted">{t('backup.scheduleDisabled')}</p>
+    {/if}
+    <p class="th-text-muted">{t('backup.scheduleConfigHint')}</p>
+  </div>
 
   <!-- Export -->
   <div class="mt-4 space-y-2">

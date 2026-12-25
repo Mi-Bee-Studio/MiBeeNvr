@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func newCredProbeTestDB(t *testing.T) *DB {
@@ -73,4 +75,25 @@ func TestCredentialProbeResultSettle(t *testing.T) {
 	if err != nil || exists {
 		t.Errorf("unknown camera = %v, %v; want false, nil", exists, err)
 	}
+}
+
+func TestListWeakCredentialCameras(t *testing.T) {
+	db := newCredProbeTestDB(t)
+	ctx := context.Background()
+	for _, id := range []string{"cam-weak", "cam-rotated", "cam-failed"} {
+		if _, err := db.ClaimCredentialProbe(ctx, id); err != nil {
+			t.Fatalf("claim %s: %v", id, err)
+		}
+	}
+	require.NoError(t, db.UpsertCamera(ctx, "cam-weak", "Front Door", "rtsp", "h264", "rtsp://1", "", "", "", "", "", ""))
+	require.NoError(t, db.SetCredentialProbeResult(ctx, "cam-weak", CredProbeStatusMatched, "admin", false))
+	require.NoError(t, db.SetCredentialProbeResult(ctx, "cam-rotated", CredProbeStatusMatched, "admin", true))
+	require.NoError(t, db.SetCredentialProbeResult(ctx, "cam-failed", CredProbeStatusFailed, "", false))
+
+	got, err := db.ListWeakCredentialCameras(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "cam-weak", got[0].CameraID)
+	require.Equal(t, "Front Door", got[0].CameraName)
+	require.Equal(t, "admin", got[0].MatchedUsername)
 }

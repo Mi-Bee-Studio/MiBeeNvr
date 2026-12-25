@@ -5,7 +5,8 @@
   import type { CameraHealth } from '$lib/api/health';
   import { showToast } from '$lib/toast.svelte';
   import { copyText } from '$lib/clipboard';
-  import { Pencil, RotateCw, Eye, MoreVertical, Archive, Loader2, AlertCircle, RefreshCw, ArrowUpRight, WifiOff, Copy, Link, X, AudioLines, Headphones } from 'lucide-svelte';
+  import { isWeakCamera } from '$lib/credprobe.svelte';
+  import { Pencil, RotateCw, Eye, MoreVertical, Archive, Loader2, AlertCircle, RefreshCw, ArrowUpRight, WifiOff, Copy, Link, X, AudioLines, Headphones, KeyRound } from 'lucide-svelte';
 
   interface Props {
     camera: Camera;
@@ -254,6 +255,15 @@ let healthShowWarningIcon = $derived(
           <span class="truncate">{camera.name}</span>
           <Pencil size={12} class="th-text-tertiary shrink-0" />
         </button>
+        {#if isWeakCamera(camera.id)}
+          <button
+            class="btn btn-xs text-amber-500 shrink-0"
+            title={t('credprobe.weakBadge')}
+            onclick={() => onedit(camera)}
+          >
+            <KeyRound size={12} /> {t('credprobe.weakBadge')}
+          </button>
+        {/if}
       {/if}
     </div>
     <div class="shrink-0 flex flex-wrap justify-end items-center gap-1.5 max-w-[55%]">

@@ -115,6 +115,12 @@ auth:
   #                          #   NVR already throttles brute-force attempts
   #   max_failures: 20       #   lock an IP after this many failures
   #   window_minutes: 1      #   within this many minutes
+  # users:                   # additional accounts (#1223, #63)
+  #   - username: family
+  #     password_hash: ""    # mibee-nvr hash-password <password>
+  #     role: viewer         # admin | operator | viewer
+  #     cameras: []          # optional camera-ID whitelist; empty = all cameras
+  #     groups: []           # optional camera-group whitelist (group_name in DB)
 
 # Camera configuration — add your cameras here
 # Each camera must have a unique ID and valid URL with scheme + host
@@ -806,3 +812,14 @@ observability:
 #   document: ""                  # base64(payload).base64(sig) from license-mint
 #   public_key: ""                # operator's Ed25519 public key (base64, 32B)
 #   required: false               # true = P2P refuses to dial without a valid doc
+
+# Scheduled automatic backups (#63): transaction-consistent metadata + config
+# bundles (VACUUM INTO), paced by the shared I/O budget. Disabled by default;
+# manual export/restore via Settings → Backup & Restore works independently.
+# backup_schedule:
+#   enabled: false
+#   interval: 24h                # Go duration, >= 1h (24h = daily, 168h = weekly)
+#   directory: ""                # local destination; default <data_dir>/backup/scheduled
+#   retention: 7                 # number of bundles to keep (oldest pruned first)
+#   include_secrets: false       # default redacts credentials in the YAML
+#   s3_prefix: ""                # optional S3 key prefix (requires storage.remote.enabled)

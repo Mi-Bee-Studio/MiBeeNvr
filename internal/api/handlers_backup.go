@@ -28,6 +28,22 @@ func (h *Handler) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	logger.Info("backup exported", "secrets", include)
 }
 
+// handleBackupScheduleStatus reports the configured automatic backup schedule
+// and the last run result (#63). Admin-only via the /api/backup RBAC prefix.
+//
+// GET /api/backup/schedule
+func (h *Handler) handleBackupScheduleStatus(w http.ResponseWriter, _ *http.Request) {
+	if h.backupSched != nil {
+		writeJSON(w, http.StatusOK, h.backupSched.Status())
+		return
+	}
+	var st backup.Status
+	if h.config != nil {
+		st = backup.StatusFromConfig(h.config.BackupSchedule)
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
 // handleBackupRestore validates an uploaded bundle and stages it for the next
 // start. Nothing live is replaced, so a failed restore cannot corrupt a running
 // installation.

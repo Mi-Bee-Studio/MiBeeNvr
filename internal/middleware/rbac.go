@@ -24,6 +24,7 @@ var adminReadPrefixes = []string{
 	"/api/settings",
 	"/api/backups",
 	"/api/backup",
+	"/api/credprobe", // weak-default credential ledger (#63)
 	"/api/p2p",
 	"/api/license",
 	"/api/diagnostics",
