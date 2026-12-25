@@ -59,8 +59,7 @@ func TestCloudFinishAuthMissingCredentials(t *testing.T) {
 func TestCloudFinishAuthFollowsSkipURLOnce(t *testing.T) {
 	t.Helper()
 	var hits int
-	var ts *httptest.Server
-	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
 		if r.URL.Path == "/skip" {
 			setAuthCookies(w)
