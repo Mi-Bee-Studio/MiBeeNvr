@@ -184,6 +184,46 @@ func (d *DB) ListCameras(ctx context.Context) ([]CameraRow, error) {
 	return res, nil
 }
 
+// UnusedCameraCandidate is a camera that was never activated and has no
+// recording files. These are auto-discovery residue (or stale virtual devices)
+// safe to delete permanently via the manual cleanup endpoint.
+type UnusedCameraCandidate struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Protocol        string `json:"protocol"`
+	URL             string `json:"url"`
+	ActivationState string `json:"activation_state"`
+	Archived        bool   `json:"archived"`
+}
+
+// ListUnusedCameraCandidates returns cameras that have never been activated
+// (pending_activation) AND have zero rows in recordings. Archived cameras are
+// included: archiving is a separate reversible flow and must not protect a
+// never-activated, recording-less camera from manual permanent cleanup.
+// Both conditions are required so an activated camera or any camera with
+// recordings (including archived recordings) is never selected.
+func (d *DB) ListUnusedCameraCandidates(ctx context.Context) ([]UnusedCameraCandidate, error) {
+	rows, err := d.readConn().QueryContext(ctx, `SELECT c.id, c.name, c.protocol, c.url,
+		COALESCE(c.activation_state, 'active'), c.archived
+		FROM cameras c
+		WHERE COALESCE(c.activation_state, 'active')='pending_activation'
+		  AND NOT EXISTS (SELECT 1 FROM recordings r WHERE r.camera_id=c.id)
+		ORDER BY c.id;`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var res []UnusedCameraCandidate
+	for rows.Next() {
+		var c UnusedCameraCandidate
+		if err := rows.Scan(&c.ID, &c.Name, &c.Protocol, &c.URL, &c.ActivationState, &c.Archived); err != nil {
+			return nil, err
+		}
+		res = append(res, c)
+	}
+	return res, rows.Err()
+}
+
 // ListArchivedCameras returns only cameras marked as archived.
 func (d *DB) ListArchivedCameras(ctx context.Context) ([]CameraRow, error) {
 	rows, err := d.readConn().QueryContext(ctx, `SELECT id, name, protocol, encoding, url, description, location, brand, model, serial_number, stable_id, retention_days, username, CASE WHEN password IS NOT NULL AND password != '' THEN 1 ELSE 0 END as has_password,

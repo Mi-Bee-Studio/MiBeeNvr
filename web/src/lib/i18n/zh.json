@@ -2760,5 +2760,14 @@
   "dashboard.classicLayout.stack": "竖排",
   "dashboard.strictSlots": "严格占位",
   "dashboard.strictSlotsHint": "所选路数不足时保留布局几何，空位显示占位框（而不是收缩网格）",
-  "dashboard.emptySlot": "空位"
+  "dashboard.emptySlot": "空位",
+  "cameras.cleanupUnused.button": "清理未激活 ({count})",
+  "cameras.cleanupUnused.hint": "仅手动永久删除从未激活且无录像文件的摄像头",
+  "cameras.cleanupUnused.title": "清理未激活摄像头",
+  "cameras.cleanupUnused.message": "将永久删除 {count} 个从未激活且无任何录像文件的摄像头（含已归档条目），不可撤销；已激活或有录像的摄像头会保留。",
+  "cameras.cleanupUnused.confirm": "永久删除 {count} 个",
+  "cameras.cleanupUnused.done": "已清理 {count} 个未激活摄像头",
+  "cameras.cleanupUnused.partial": "已清理 {deleted} 个，{failed} 个失败",
+  "cameras.cleanupUnused.none": "没有可清理的未激活摄像头",
+  "cameras.cleanupUnused.failed": "清理失败"
 }

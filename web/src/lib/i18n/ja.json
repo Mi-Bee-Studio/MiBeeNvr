@@ -2760,5 +2760,14 @@
   "dashboard.classicLayout.stack": "縦積み",
   "dashboard.strictSlots": "厳格スロット",
   "dashboard.strictSlotsHint": "カメラが不足してもレイアウトを維持し、空きスロットにプレースホルダーを表示",
-  "dashboard.emptySlot": "空きスロット"
+  "dashboard.emptySlot": "空きスロット",
+  "cameras.cleanupUnused.button": "未使用カメラを削除 ({count})",
+  "cameras.cleanupUnused.hint": "手動のみ：一度も有効化されず録画ファイルもないカメラを完全削除します",
+  "cameras.cleanupUnused.title": "未使用カメラの削除",
+  "cameras.cleanupUnused.message": "一度も有効化されず録画ファイルもないカメラ {count} 件を完全削除します（アーカイブ済みを含む）。元に戻せません。有効化済みまたは録画のあるカメラは保持されます。",
+  "cameras.cleanupUnused.confirm": "{count} 件を完全削除",
+  "cameras.cleanupUnused.done": "{count} 件の未使用カメラを削除しました",
+  "cameras.cleanupUnused.partial": "{deleted} 件削除、{failed} 件失敗",
+  "cameras.cleanupUnused.none": "削除対象の未使用カメラはありません",
+  "cameras.cleanupUnused.failed": "未使用カメラの削除に失敗しました"
 }
