@@ -25,7 +25,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/klauspost/compress v1.20.5
 	github.com/mickeyzzc/gb28181-go v0.16.2
-	github.com/mickeyzzc/onvif-go/v2 v2.7.7
+	github.com/mickeyzzc/onvif-go/v2 v2.7.8-0.20261225055601-75a969206194
 	github.com/pion/dtls/v3 v3.1.16
 	github.com/pion/ice/v4 v4.4.9
 	github.com/pion/interceptor v0.1.51
