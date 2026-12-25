@@ -111,6 +111,7 @@ func Cut(ctx context.Context, src, outPath string, start, end time.Duration) (Re
 		}
 		trimmed.AudioSamples = keptAudio
 		trimmed.AudioSampleCount = len(keptAudio)
+		trimmed.HasAudio = len(keptAudio) > 0
 	}
 
 	if err := os.MkdirAll(dirOf(outPath), 0o755); err != nil {
@@ -144,6 +145,9 @@ func sampleDur(units uint32, timescale uint32) time.Duration {
 func dirOf(p string) string {
 	for i := len(p) - 1; i >= 0; i-- {
 		if p[i] == '/' || p[i] == '\\' {
+			if i == 0 {
+				return p[:1]
+			}
 			return p[:i]
 		}
 	}
@@ -284,6 +288,7 @@ func trimSegment(info *merge.SegmentInfo, start, end time.Duration, alignStart b
 		}
 		trimmed.AudioSamples = keptAudio
 		trimmed.AudioSampleCount = len(keptAudio)
+		trimmed.HasAudio = len(keptAudio) > 0
 	}
 	return &trimmed, actualStart, keptDur, nil
 }
