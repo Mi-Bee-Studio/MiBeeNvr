@@ -70,5 +70,9 @@ while true; do
       about:blank >/dev/null 2>&1 &
   fi
   NVR_URL="$NVR_URL" NVR_USER="$NVR_USER" NVR_PASS="$NVR_PASS" CDP_PORT="$CDP_PORT" node "$BOOTSTRAP" || true
+  # The bootstrap exits on any CDP timeout / unresponsive renderer. Kill the
+  # (possibly wedged) browser so the next iteration starts a clean pair —
+  # leaving Chromium alive would reconnect the watchdog to the same stuck tab.
+  pkill -f "user-data-dir=$PROFILE_DIR" 2>/dev/null || true
   sleep 5
 done

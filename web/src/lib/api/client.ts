@@ -33,6 +33,18 @@ const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 // (sessionStorage), while a fresh window/app relaunch starts clean and resumes
 // SSO as before.
 const LOGOUT_FLAG = 'mibee_nvr_logged_out';
+// Event dispatched by an external session refresher (the wall kiosk watchdog)
+// right after writing a fresh token to localStorage. A browser tab's active
+// WebCodecs streams are opened with ?token=<oldToken> and stop retrying once
+// they hit their offline cap, so merely replacing localStorage is not enough:
+// reload the document to re-handshake every stream with the new token.
+export const TOKEN_REFRESH_EVENT = 'mibee-nvr-token-updated';
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(TOKEN_REFRESH_EVENT, () => {
+    window.location.reload();
+  });
+}
 
 export interface AuthCredentials {
   username: string;
