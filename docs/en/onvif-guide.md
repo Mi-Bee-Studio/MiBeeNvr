@@ -67,6 +67,8 @@ When enabled (**Settings → Features → Auto-Discover Cameras**, or YAML `auto
 - A toast notification appears on the Cameras page when a new device is discovered.
 
 > Off by default. See [Configuration — Auto-Discover Configuration](./configuration.md#auto-discover-configuration) for the full option reference.
+>
+> **Manual cleanup of stale discoveries**: Auto-discovered cameras wait in `pending_activation` until credentials are supplied. On the Cameras page, admins can click **Clean up unused** to permanently delete cameras that were never activated and have no recording files (including archived entries) in one manual, confirmed step. There is no automatic cleanup; activated cameras and cameras with recordings are never selected.
 
 ### Manual Discovery
 

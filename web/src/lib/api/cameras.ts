@@ -225,6 +225,42 @@ export async function getCameraRecordingStats(id: string, signal?: AbortSignal):
   return apiRequest<CameraRecordingStats>(`/cameras/${id}/stats`, { signal });
 }
 
+export interface UnusedCameraCandidate {
+  id: string;
+  name: string;
+  protocol: string;
+  url: string;
+  activation_state: string;
+  archived: boolean;
+}
+
+export interface UnusedCameraCleanupPreview {
+  count: number;
+  cameras: UnusedCameraCandidate[];
+}
+
+export interface UnusedCameraCleanupResult {
+  deleted: number;
+  failed: number;
+  ids: string[];
+  errors: Array<{ id: string; reason: string }>;
+}
+
+/** Preview cameras eligible for manual permanent cleanup (never activated + no recordings). */
+export async function getUnusedCameraCleanupCandidates(signal?: AbortSignal): Promise<UnusedCameraCleanupPreview> {
+  return apiRequest<UnusedCameraCleanupPreview>(`/cameras/cleanup-candidates`, { signal });
+}
+
+/** Permanently delete all never-activated cameras with zero recordings (manual, admin-only). */
+export async function cleanupUnusedCameras(signal?: AbortSignal): Promise<UnusedCameraCleanupResult> {
+  const res = await apiRequest<UnusedCameraCleanupResult>(`/cameras/cleanup-unused`, {
+    method: 'POST',
+    signal: signal ?? AbortSignal.timeout(120000),
+  });
+  invalidateCameraListCache();
+  return res;
+}
+
 export async function startCamera(id: string, signal?: AbortSignal): Promise<{ status: string }> {
   const res = await apiRequest<{ status: string }>(`/cameras/${id}/start`, {
     method: 'POST',

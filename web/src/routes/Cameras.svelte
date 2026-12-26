@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listCameras, deleteCamera, startCamera, stopCamera, updateCamera, xiaomiDevices, listProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, getHealthStatus, getTranscodingStatus, getTranscodingSettings, getTranscodingCheck, getCameraRecordingStats, rediscoverCamera, activateCamera, appendAuthToken, ApiRequestError, API_BASE, listCameraGroups, createCameraGroup, renameCameraGroup, deleteCameraGroup, setCameraGroupsOrder, batchCameras, getCameraBatchJob } from '$lib/api';
+  import { listCameras, deleteCamera, startCamera, stopCamera, updateCamera, xiaomiDevices, listProtocols, DEFAULT_PROTOCOLS, buildProtocolsMap, getHealthStatus, getTranscodingStatus, getTranscodingSettings, getTranscodingCheck, getCameraRecordingStats, rediscoverCamera, activateCamera, appendAuthToken, ApiRequestError, API_BASE, listCameraGroups, createCameraGroup, renameCameraGroup, deleteCameraGroup, setCameraGroupsOrder, batchCameras, getCameraBatchJob, getUnusedCameraCleanupCandidates, cleanupUnusedCameras, getMe } from '$lib/api';
   import type { Camera, XiaomiDevice, ProtocolInfo, CameraHealth, HealthStatusResponse, CameraBatchJob } from '$lib/api';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
@@ -122,6 +122,57 @@
   let batchRunning = $state(false);
   let batchProgress = $state('');
   const selectedCount = $derived(selectedIds.size);
+
+  // Manual one-click permanent cleanup of never-activated, recording-less
+  // cameras (admin-only). No automatic scheduling; the user confirms first.
+  let cleanupPreview = $state<{ count: number } | null>(null);
+  let cleanupConfirm = $state(false);
+  let cleanupRunning = $state(false);
+  let isAdmin = $state(false);
+
+  async function refreshCleanupCandidates(): Promise<void> {
+    if (!isAdmin) { cleanupPreview = null; return; }
+    try {
+      cleanupPreview = await getUnusedCameraCleanupCandidates();
+    } catch (e) {
+      console.warn('Failed to load unused-camera cleanup candidates:', e);
+    }
+  }
+
+  async function openCleanupConfirm(): Promise<void> {
+    try {
+      const preview = await getUnusedCameraCleanupCandidates();
+      cleanupPreview = preview;
+      if (preview.count === 0) {
+        showToast(t('cameras.cleanupUnused.none'), 'info');
+        return;
+      }
+      cleanupConfirm = true;
+    } catch (e) {
+      showToast(friendlyError(e, 'cameras.cleanupUnused.failed'), 'error');
+    }
+  }
+
+  async function confirmCleanupUnused(): Promise<void> {
+    cleanupRunning = true;
+    try {
+      const res = await cleanupUnusedCameras();
+      cleanupConfirm = false;
+      if (res.failed > 0) {
+        showToast(t('cameras.cleanupUnused.partial', {
+          deleted: String(res.deleted),
+          failed: String(res.failed),
+        }), 'warning');
+      } else {
+        showToast(t('cameras.cleanupUnused.done', { count: String(res.deleted) }), 'success');
+      }
+      await Promise.all([loadCameras(), archivesTab?.refresh(), refreshCleanupCandidates()]);
+    } catch (e) {
+      showToast(friendlyError(e, 'cameras.cleanupUnused.failed'), 'error');
+    } finally {
+      cleanupRunning = false;
+    }
+  }
 
   function setCollapsedGroups(next: Set<string>): void {
     collapsedGroups = next;
@@ -637,6 +688,13 @@
     loadHealth();
     loadGroups();
     try {
+      const me = await getMe();
+      isAdmin = me.role === 'admin';
+      void refreshCleanupCandidates();
+    } catch {
+      isAdmin = false;
+    }
+    try {
       const list = await listProtocols();
       if (list && list.length > 0) {
         protocols = list;
@@ -687,6 +745,7 @@
         try {
           const d = JSON.parse(e.data) as CameraAddedEvent;
           void loadCameras();
+          void refreshCleanupCandidates();
           const notice = cameraAddedNotice(d);
           if (notice.tone !== 'none') {
             showToast(t(notice.key, { name: d.name ?? '' }), notice.tone);
@@ -756,6 +815,20 @@
               {:else}
                 <ChevronsDown size={16} />
               {/if}
+            </button>
+          {/if}
+          {#if isAdmin}
+            <!-- Manual permanent cleanup of never-activated, recording-less cameras -->
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm th-color-danger"
+              disabled={!cleanupPreview?.count || cleanupRunning}
+              title={t('cameras.cleanupUnused.hint')}
+              aria-label={t('cameras.cleanupUnused.button', { count: String(cleanupPreview?.count ?? 0) })}
+              onclick={openCleanupConfirm}
+            >
+              {#if cleanupRunning}<Loader2 size={14} class="animate-spin" />{:else}<Trash2 size={14} />{/if}
+              {t('cameras.cleanupUnused.button', { count: String(cleanupPreview?.count ?? 0) })}
             </button>
           {/if}
           <!-- One primary action: discovery, manual add and group creation live here -->
@@ -1262,6 +1335,20 @@
         </div>
       </div>
     </div>
+  {/if}
+
+  <!-- Manual permanent cleanup confirmation (never activated + no recordings) -->
+  {#if cleanupConfirm}
+    <ConfirmDialog
+      title={t('cameras.cleanupUnused.title')}
+      message={t('cameras.cleanupUnused.message', { count: String(cleanupPreview?.count ?? 0) })}
+      confirmText={t('cameras.cleanupUnused.confirm', { count: String(cleanupPreview?.count ?? 0) })}
+      cancelText={t('common.cancel')}
+      onconfirm={confirmCleanupUnused}
+      oncancel={() => { if (!cleanupRunning) cleanupConfirm = false; }}
+      variant="danger"
+      loading={cleanupRunning}
+    />
   {/if}
 
   <!-- Delete-group confirmation (v37 restored) -->

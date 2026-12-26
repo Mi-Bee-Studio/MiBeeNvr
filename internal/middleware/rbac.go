@@ -44,6 +44,11 @@ func RequiredRole(method, path string) string {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return "viewer"
 	}
+	// Permanent bulk cleanup deletes camera rows and config entries: require
+	// admin even though ordinary /api/cameras writes are delegated to operator.
+	if method == http.MethodPost && path == "/api/cameras/cleanup-unused" {
+		return "admin"
+	}
 	for _, prefix := range []string{
 		"/api/cameras",     // CRUD, start/stop, PTZ, presets, rediscover, activate
 		"/api/onvif/probe", // discovery + probing
