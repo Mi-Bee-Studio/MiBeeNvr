@@ -89,13 +89,17 @@ type XiaomiCloudConfig struct {
 	UserID string
 	Token  string
 	Region string
+	// SubDID selects a battery camera behind a hub (mxiang.camera.mwc10).
+	SubDID string
 }
 
 // XiaomiRecorderConfig holds configuration for the Xiaomi recorder.
 type XiaomiRecorderConfig struct {
-	CameraID          string
-	DID               string            // Device ID extracted from xiaomi:// URL (e.g. "655448418")
-	Model             string            // Camera model (e.g. ModelC200, ModelC300)
+	CameraID string
+	DID      string // Device ID extracted from xiaomi:// URL (e.g. "655448418")
+	SubDID   string // Battery sub-camera DID behind a hub
+	Model    string // Camera model (e.g. ModelC200, ModelC300)
+
 	CloudCfg          XiaomiCloudConfig // Cloud API credentials for MISS URL resolution
 	SegmentDur        time.Duration
 	DB                RecordingDB
@@ -119,6 +123,8 @@ type XiaomiRecorderConfig struct {
 	// HLS) but no segments are written to disk. Matches baseRecorder.RecordEnabled
 	// semantics so recording_enabled=false takes effect on Xiaomi cameras.
 	RecordEnabled *bool
+	// ControlDial overrides the control-only MISS dial (tests).
+	ControlDial func() (*MISSClient, error)
 	// recordGate overrides RecordEnabled at runtime (#1225), set before Start.
 	recordGate *recorder.RecordGate
 	// Adaptive enables dynamic-timelapse write density (issue #435; wired for
@@ -206,6 +212,15 @@ type XiaomiRecorder struct {
 	// MISS client reference for external commands (MotorControl, GetDeviceInfo).
 	missClient *MISSClient
 	missMu     sync.Mutex
+
+	// Short-lived control-only P2P session used when no viewer/recorder is
+	// active. Cameras typically accept only one P2P session, so this session
+	// is released promptly after PTZ/control commands (controlLease).
+	controlMu      sync.Mutex
+	controlClient  *MISSClient
+	controlExpiry  time.Time
+	controlLease   time.Duration // default 8s when zero
+	controlRelease *time.Timer
 
 	// Adaptive write-density gate (issue #435/#468). Rebuilt per connection in
 	// connectAndRecord so a reconnect always starts in NORMAL mode; nil when

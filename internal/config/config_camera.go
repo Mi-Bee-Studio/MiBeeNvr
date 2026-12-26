@@ -74,7 +74,9 @@ type CameraConfig struct {
 	SubnetHints []string `yaml:"subnet_hints,omitempty" json:"subnet_hints,omitempty"`
 
 	// Xiaomi-specific camera fields (only used when protocol is "xiaomi")
-	DID     string `yaml:"did,omitempty"`     // Xiaomi Device ID
+	DID    string `yaml:"did,omitempty"`                            // Xiaomi Device ID
+	SubDID string `yaml:"subdid,omitempty" json:"subdid,omitempty"` // Xiaomi battery sub-camera DID behind a hub
+
 	Vendor  string `yaml:"vendor,omitempty"`  // Transport vendor: "cs2" (default)
 	Channel string `yaml:"channel,omitempty"` // Xiaomi dual-lens channel ("" or "0" = main, "1" = secondary)
 	Quality string `yaml:"quality,omitempty"` // Xiaomi stream quality: "" or "auto" (HD→SD fallback), "hd", "sd"

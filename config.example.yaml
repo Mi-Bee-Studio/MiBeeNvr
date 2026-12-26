@@ -227,6 +227,7 @@ cameras: []
 #     protocol: "xiaomi"
 #     encoding: "h264"
 #     did: "xiaomi_device_id"      # Xiaomi Device ID
+#     subdid: ""                   # Battery sub-camera DID behind a hub
 #     vendor: "cs2"                # Transport vendor: "cs2" (default)
 #     enabled: true
 #     audio_enabled: false          # Enable audio recording (default: false)

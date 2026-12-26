@@ -3037,20 +3037,22 @@ func (s stubCloudProxy) CheckVendor(_ context.Context, _ string) (string, error)
 }
 
 // TestXiaomiCheckVendorCompatibility is a regression test for issue #64:
-// the pre-add vendor gate must NOT mark TUTK cameras as incompatible now
-// that the TUTK transport (internal/tutk/) ships in v0.9.0. Both CS2 and
-// TUTK must return compatible=true; only genuinely unknown vendors could
-// be flagged (and even those default to compatible to avoid false blocks).
+// both CS2 and TUTK must report compatible=true; unsupported transports
+// (MTP, agora, unknown) must report compatible=false with a clear reason
+// instead of silently failing with a CS2 handshake timeout.
 func TestXiaomiCheckVendorCompatibility(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		vendor      string
 		wantVendor  string
+		wantCompat  bool
 		description string
 	}{
-		{"cs2", "cs2", "CS2 vendor reports compatible"},
-		{"tutk", "tutk", "TUTK vendor reports compatible (issue #64 regression)"},
-		{"unknown", "unknown", "unknown vendor still returns compatible (no false blocks)"},
+		{"cs2", "cs2", true, "CS2 vendor reports compatible"},
+		{"tutk", "tutk", true, "TUTK vendor reports compatible (issue #64 regression)"},
+		{"mtp", "mtp", false, "MTP is not implemented upstream or locally"},
+		{"agora", "agora", false, "agora transport unsupported"},
+		{"unknown", "unknown", false, "unknown vendor must be explicit"},
 	} {
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
@@ -3072,7 +3074,7 @@ func TestXiaomiCheckVendorCompatibility(t *testing.T) {
 			}
 			parseJSON(t, rr, &resp)
 			require.Equal(t, tc.wantVendor, resp.Vendor, "vendor echoed back")
-			require.True(t, resp.Compatible, "%s must be compatible (issue #64)", tc.vendor)
+			require.Equal(t, tc.wantCompat, resp.Compatible, "%s compatibility", tc.vendor)
 		})
 	}
 }

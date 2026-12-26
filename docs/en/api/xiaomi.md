@@ -215,7 +215,7 @@ curl -u username:password \
 
 **Endpoint:** `GET /api/xiaomi/check-vendor`
 
-Check the vendor protocol for a Xiaomi device by DID. As of v0.9.0 both CS2 and TUTK (legacy) protocols are supported, so this endpoint returns `compatible: true` for both. The `vendor` field tells you which protocol the device uses so the UI can pick the right transport. The endpoint also returns `compatible: true` with `vendor: "unknown"` when the Xiaomi integration is disabled, no token is configured, or the vendor lookup errors (the pre-add gate never blocks on uncertainty).
+Check the vendor protocol for a Xiaomi device by DID. CS2 and TUTK return `compatible: true`; vendor IDs map as `1=tutk`, `3=agora`, `4=cs2`, `6=mtp` (other IDs numerically), and unimplemented `mtp`/`agora`/unknown transports return `compatible: false` with a `message`. When the integration is disabled, no token is configured, or the lookup fails, the endpoint returns `vendor: "unknown"` with `compatible: true` (no false blocks on uncertainty).
 
 **Query Parameters:**
 
@@ -251,4 +251,42 @@ curl -u username:password \
   "vendor": "unknown",
   "compatible": true
 }
+```
+
+**Response (unimplemented transport, e.g. MTP):**
+```json
+{
+  "vendor": "mtp",
+  "compatible": false,
+  "message": "Xiaomi transport \"mtp\" is not supported yet"
+}
+```
+
+## Xiaomi PTZ and Device Control Extensions
+
+The following endpoints apply to cameras with `protocol: "xiaomi"`; the unified PTZ endpoints `/api/cameras/{id}/ptz/*` also work for Xiaomi cameras.
+
+| Method & Path | Description |
+|---|---|
+| `GET /api/cameras/{id}/ptz/status` | Reads `pan`, `tilt`, `moving` via `0x112 {"operation":6}` / `0x113` |
+| `GET /api/cameras/{id}/ptz/presets` | Reads Mi Home cloud MIoT saved positions (`token`, `name`) |
+| `POST /api/cameras/{id}/ptz/presets/{token}/goto` | Recalls a cloud preset (works with preset patrol) |
+| `POST /api/cameras/{id}/xiaomi/control` | Whitelisted controls: `spotlight` / `siren` (`enabled` bool), `spotlight_brightness` (0–100) |
+| `GET /api/cameras/{id}/xiaomi/events?minutes=60&limit=10` | Mi Home cloud event list (RC4 encrypted GET, ~20–30s delay) |
+| `GET /api/cameras/{id}/xiaomi/events/image?fileId=&stoId=` | Event thumbnail JPEG (AES-128-CBC decrypted) |
+| `POST /api/cameras/{id}/xiaomi/onvif/ptz` | Minimal ONVIF PTZ SOAP proxy (`ContinuousMove`/`Stop`/`GetStatus`/`GetPresets`/`GotoPreset`) |
+| `GET /api/cameras/{id}/xiaomi/sd/files` | Reads SD card file list via CS2 channel 1 RDT command 6 |
+| `GET /api/cameras/{id}/xiaomi/sd/events?day=YYYYMMDD` | Reads SD card event types via RDT command 11 |
+| `POST /api/cameras/{id}/xiaomi/playback` | MISS `0x10D` playback from an exact file start (`start`/`speed`/`channel`) |
+| `POST /api/cameras/{id}/xiaomi/playback/live` | Returns to live video |
+
+```bash
+# Read PTZ status and presets
+curl -u admin:password http://localhost:9090/api/cameras/cam-xxxx/ptz/status
+curl -u admin:password http://localhost:9090/api/cameras/cam-xxxx/ptz/presets
+
+# Toggle spotlight / siren
+curl -u admin:password -H "Content-Type: application/json" \
+  -d '{"action":"spotlight","enabled":true}' \
+  http://localhost:9090/api/cameras/cam-xxxx/xiaomi/control
 ```

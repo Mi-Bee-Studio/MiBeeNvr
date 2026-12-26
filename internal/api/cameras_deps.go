@@ -32,7 +32,15 @@ func camerasDeps(h *Handler) camerasapi.Deps {
 		RTPClockJumps:     recorder.RTPClockJumpCount,
 		TriggerDispatcher: h.triggerDispatcher,
 		XiaomiPTZMotor:    h.xiaomiPTZMotor,
-		ShutdownSignaled:  func() <-chan struct{} { return streamShutdown },
+		XiaomiHold:        h.xiaomiHold,
+		XiaomiZoom: func(cameraID string, zoom float64) error {
+			if h.xiaomiZoom != nil {
+				return h.xiaomiZoom(cameraID, zoom)
+			}
+			return camerasapi.XiaomiPTZZoom(camerasDeps(h), cameraID, zoom)
+		},
+
+		ShutdownSignaled: func() <-chan struct{} { return streamShutdown },
 		CameraHealth: func(cameraID string) any {
 			if h.healthMgr == nil {
 				return nil

@@ -25,6 +25,7 @@ const (
 	ModelLoockV1        = "loock.cateye.v01"
 	ModelXiaobai        = "chuangmi.camera.xiaobai"
 	ModelXiaofangLegacy = "isa.camera.isc5"
+	ModelMijiaIPCB      = "chuangmi.camera.ipc019b"
 	// ModelDafang and ModelMijia are imported from xiaomi package.
 	// Xiaomi's miss.go already defines:
 	//   ModelDafang = "isa.camera.df3"
@@ -200,18 +201,28 @@ func (c *Client) ReadPacket() (hdr, payload []byte, err error) {
 	}
 
 	if c.key != nil {
-		if c.model == ModelAqaraG2 && len(hdr) > 0 && hdr[0] == tutk.CodecH265 {
-			payload, err = DecodeVideo(payload, c.key)
-		} else {
-			// ModelAqaraG2 (audio AAC), ModelIMILABA1 (video HEVC, audio PCMA).
-			payload, err = xiaomi.Decode(payload, c.key)
+		var codec byte
+		if len(hdr) > 0 {
+			codec = hdr[0]
 		}
+		payload, err = decodePayload(c.model, codec, payload, c.key)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
 
 	return hdr, payload, nil
+}
+
+// decodePayload selects the model/codec-specific decryption path. Aqara G2
+// uses sparse ChaCha20 for both H.264 and H.265 video (go2rtc 0365d22, #2620).
+func decodePayload(model string, codec byte, payload, key []byte) ([]byte, error) {
+	if model == ModelAqaraG2 && (codec == tutk.CodecH265 || codec == tutk.CodecH264) {
+		return DecodeVideo(payload, key)
+	}
+	// ModelAqaraG2: audio AAC
+	// ModelIMILABA1: video HEVC, audio PCMA
+	return xiaomi.Decode(payload, key)
 }
 
 // StartMedia sends model-specific TUTK IO control sequences to begin
@@ -378,7 +389,7 @@ func DecodeVideo(data, key []byte) ([]byte, error) {
 	i2 := binary.LittleEndian.Uint32(data[13:])
 	videoData := data[17:]
 
-	if int(i1+i2) > len(videoData) {
+	if uint64(i1)+uint64(i2) > uint64(len(videoData)) {
 		return nil, fmt.Errorf("legacy: AqaraG2 decrypt bounds out of range")
 	}
 

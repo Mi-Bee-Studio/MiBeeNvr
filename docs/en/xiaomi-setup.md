@@ -30,10 +30,16 @@ MiBee NVR provides comprehensive support for Xiaomi cloud cameras through the CS
 | **IMILAB A1** | `chuangmi.camera.ipc019e` | TUTK | ✅ Full | Indoor camera (legacy) |
 | **Xiaobai** | `chuangmi.camera.xiaobai` | TUTK | ✅ Full | Pan/tilt camera (legacy) |
 | **Mijia** | `chuangmi.camera.v2` | TUTK | ✅ Full | Basic indoor camera (legacy) |
+| **Mi 360 2K / 3 PTZ** | `chuangmi.camera.029a02` / `069a01` | CS2 | ✅ Full | Indoor PTZ |
+| **C100 / C300 Dual / C400 / C500 Pro / C700** | `chuangmi.camera.077ac1` / `72ac1` / `039c04` / `061a03` / `81ac1` | CS2 | ✅ Full | Indoor models |
+| **Xiaomi Camera 4 Dual / 4 Zoom** | `xiaomi.camera.082ac1` / `083ac1` | CS2 | ✅ Full | Dual-lens / optical zoom |
+| **Outdoor CW400 / CW500 / CW700S / CW501D** | `isa.camera.hlc8` / `cw500` / `700sa` / `cw501d` | CS2 | ✅ Full | Outdoor; spotlight/siren on supported models |
+| **Battery camera + hub** | `mxiang.camera.mwc10` + `mwc11` | CS2 | ✅ Full | Requires `subdid` set to the sub-camera DID |
 
-**Important**: Both CS2 and TUTK protocol cameras are now supported. TUTK models use the legacy protocol via `internal/tutk/`. Two-way audio is available for TUTK models only (CS2 models are blocked because two-way audio requires the TUTK transport).
+**Important**: Both CS2 and TUTK cameras are supported (TUTK models use `internal/tutk/`). Two-way audio now works on CS2 as well as TUTK (the CS2 audio packet payload bug is fixed); browser input is 8kHz PCM → G.711 A-law in 40ms frames, and models expecting Opus are not supported via the browser.
 
-**Newer models (not yet supported)**: Xiaomi Smart Camera C500 / C500 Pro, Xiaomi Camera 4 series (incl. zoom editions) and other recent models use the next-generation MTP P2P protocol, which the current version does not support yet — after Mi Home sign-in these devices cannot be fetched or connected; that is expected, not a malfunction, and support is planned. As a stopgap, bridge them to RTSP with the community go2rtc solution, then add them as a manual RTSP camera in the NVR.
+**MTP / agora transports**: `/v2/device/miss_get_vendor` maps vendor IDs `1=tutk`, `3=agora`, `4=cs2`, `6=mtp` (others shown numerically); only CS2 and TUTK are implemented. Recent models such as C500 Pro (`chuangmi.camera.061a03`) and Camera 4 Zoom (`xiaomi.camera.083ac1`) are CS2 in upstream hardware tests. If a specific firmware/region returns `vendor=mtp` or `agora`, `/api/xiaomi/check-vendor` reports `compatible: false`; check `resolved xiaomi MISS URL ... vendor=` in the log for the negotiated transport.
+
 ## Configuration
 
 ### Basic Configuration
@@ -50,7 +56,9 @@ cameras:
     protocol: "xiaomi"
     encoding: "h264"
     did: "device_id_here"
+    subdid: ""                # Battery camera DID when connecting through a hub
     vendor: "cs2"
+
     enabled: true
     # Optional settings
     sub_stream_url: "rtsp://xiaomi-c200-cs2.stream"
@@ -250,7 +258,8 @@ curl -u admin:password -o snapshot.jpg \
 
 ## Two-Way Audio
 
-Two-way audio allows you to communicate through supported Xiaomi cameras. This feature is available for TUTK models only — it requires the TUTK transport, so CS2 cameras return `two-way audio requires TUTK transport` and are not supported.
+Two-way audio allows you to communicate through supported Xiaomi cameras on both TUTK and CS2 transports (CS2 defaults to G.711 A-law 8kHz, 40ms frames; legacy Dafang/Xiaofang use PCM; Opus-expecting models such as C300 are not supported by the browser PCM input).
+
 
 ### Prerequisites
 
@@ -299,18 +308,42 @@ Xiaomi cameras share the **unified PTZ endpoints** with ONVIF / GB28181 cameras,
 
 ### Supported Actions
 
-- `pan` / `tilt` — Directional pan/tilt (continuous velocity vectors; press to move, release to stop)
-- `stop` — Stop movement (a move must be followed by a stop)
-- `zoom` — **Not supported** on Xiaomi cameras (returns 400)
+- `pan` / `tilt` — Directional pan/tilt. The MISS motor command is `0x112 {"operation":1..4}` (1 left, 2 right, 3 up, 4 down); holding repeats a step every 200–600ms and release sends stop. Legacy Dafang uses ICAM raw motor commands and requires an explicit stop. A short-lived control session is opened when nobody is watching.
+- `stop` — Stop movement and cancel the hold loop (`{"operation":-1001}`)
+- `zoom` — Optical zoom on supported models via MISS `530 {"value":zoom×10}` (1–9×); unsupported models return 502/503
+- Position feedback: `0x112 {"operation":6}` / `0x113` returns `angle`/`elevation` or CW-series coordinates; `/api/cameras/{id}/ptz/status` works for Xiaomi cameras
+- Presets: Mi Home cloud MIoT saved positions (indoor `10.1/10.2`, CW outdoor `9.1/9.2` + `6.12`), wired into `/ptz/presets` and `/ptz/presets/{token}/goto` (usable with preset patrol)
 
 ### API Usage
 
 **POST** `/api/cameras/{camera_id}/ptz/move`
 - **Body**: `{"mode": "continuous", "pan": number, "tilt": number, "zoom": number}`
-- **Response**: `{"status": "ok"}`; 503 when the camera is offline; 400 for a non-zero zoom vector
+- **Response**: `{"status": "ok"}`; 503 when the camera is offline
 
 **POST** `/api/cameras/{camera_id}/ptz/stop`
 - **Response**: `{"status": "ok"}`
+
+**GET** `/api/cameras/{camera_id}/ptz/status` · **GET** `/api/cameras/{camera_id}/ptz/presets` · **POST** `/api/cameras/{camera_id}/ptz/presets/{token}/goto`
+
+**POST** `/api/cameras/{camera_id}/xiaomi/control`
+- **Body**: `{"action":"spotlight|siren|spotlight_brightness","enabled":true}` or `{"action":"spotlight_brightness","brightness":50}`
+- **Scope**: conservative per-model whitelist (CW700S/CW500/CW400 spotlight/siren); other models/actions return an error
+
+**GET** `/api/cameras/{camera_id}/xiaomi/events?minutes=60&limit=10` · **GET** `/api/cameras/{camera_id}/xiaomi/events/image?fileId=&stoId=`
+- **Description**: Mi Home cloud event list (~20–30s delay) and AES-128-CBC decrypted event thumbnail JPEG
+
+**POST** `/api/cameras/{camera_id}/xiaomi/onvif/ptz`
+- **Description**: Minimal ONVIF PTZ SOAP proxy for third-party NVRs (e.g. Frigate); supports `ContinuousMove`, `Stop`, `GetStatus`, `GetPresets`, `GotoPreset`
+
+### SD Card Files and Playback (CS2 channel 1 RDT / MISS 0x10D)
+
+- **GET** `/api/cameras/{camera_id}/xiaomi/sd/files`: reads the SD card file list via RDT command 6 (`start` unix seconds, `duration`, `motion`, `saved`)
+- **GET** `/api/cameras/{camera_id}/xiaomi/sd/events?day=YYYYMMDD`: reads SD card event types via RDT command 11 (by day or all days)
+- **POST** `/api/cameras/{camera_id}/xiaomi/playback`: `{"start":<unix>,"speed":4,"channel":"0"}` sends MISS `0x10D` to play back from the exact file start at 1/2/4/8/16× speed
+- **POST** `/api/cameras/{camera_id}/xiaomi/playback/live`: returns to live video
+
+**Note**: Xiaomi cameras usually accept only one P2P session, so live viewing briefly pauses during playback. `start` must be the exact Unix start second of an SD file (from `/sd/files`), otherwise playback does not begin.
+
 
 ```bash
 # Tilt up (0.5 = medium speed)

@@ -61,17 +61,55 @@ func HandleXiaomiVectorPTZMove(deps Deps, w http.ResponseWriter, cameraID string
 }
 
 func (s *server) handleXiaomiVectorPTZMove(w http.ResponseWriter, cameraID string, pan, tilt, zoom float64) {
+	az, ax, ay := math.Abs(zoom), math.Abs(pan), math.Abs(tilt)
+	if az > 0 && az >= ax && az >= ay {
+		if s.deps.XiaomiZoom == nil {
+			WriteError(w, http.StatusBadRequest, "PTZ zoom is not supported by this Xiaomi camera")
+			return
+		}
+		target := 1.0 + az*8.0
+		if zoom < 0 {
+			target = 9.0 - az*8.0
+		}
+		if err := s.deps.XiaomiZoom(cameraID, target); err != nil {
+			WriteError(w, s.xiaomiPTZStatusCode(err), fmt.Sprintf("PTZ zoom failed: %v", err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
 	direction, speed, err := xiaomiPTZFromVector(pan, tilt, zoom)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.xiaomiMotorCommand(cameraID, direction, speed); err != nil {
+	motor := func(dir string, spd int) error {
+		return s.xiaomiMotorCommand(cameraID, dir, spd)
+	}
+	if s.deps.XiaomiHold != nil {
+		err = s.deps.XiaomiHold.Start(cameraID, direction, speed, motor)
+	} else {
+		err = motor(direction, speed)
+	}
+	if err != nil {
 		logger.Error("Xiaomi PTZ move failed", "camera_id", cameraID, "error", err, "direction", direction, "speed", speed)
 		WriteError(w, s.xiaomiPTZStatusCode(err), fmt.Sprintf("PTZ command failed: %v", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleXiaomiVectorPTZStop cancels any active press-and-hold loop and sends
+// the final stop command to the camera.
+func (s *server) handleXiaomiVectorPTZStop(cameraID string) error {
+	motor := func(dir string, spd int) error {
+		return s.xiaomiMotorCommand(cameraID, dir, spd)
+	}
+	if s.deps.XiaomiHold != nil {
+		s.deps.XiaomiHold.Stop(cameraID, motor)
+		return nil
+	}
+	return motor("stop", 0)
 }
 
 // errXiaomiPTZNotConnected marks a missing Xiaomi recorder so callers can
@@ -182,8 +220,8 @@ func (s *server) handleXiaomiPTZStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Send stop command — speed=0 with direction "stop" stops the motor.
-	if err := xiaomiRec.MotorControl("stop", 0); err != nil {
+	// Cancel any active hold loop and send the final stop command.
+	if err := s.handleXiaomiVectorPTZStop(cameraID); err != nil {
 		logger.Error("Xiaomi PTZ stop failed", "camera_id", cameraID, "error", err)
 		WriteError(w, s.xiaomiPTZStatusCode(err), fmt.Sprintf("PTZ stop failed: %v", err))
 		return

@@ -402,11 +402,10 @@ func ResolveMISSURL(xiaomiCfg XiaomiCloudConfig, did, model string) (string, str
 		return "", model, fmt.Errorf("parse miss_get_vendor response: %w", err)
 	}
 
-	// Map vendor ID to name (CS2=4).
-	vendorName := "cs2"
-	if resp.Vendor.ID == 1 {
-		vendorName = "tutk"
-	}
+	// Map vendor ID to name (go2rtc v1.11.0 parity: 1=tutk, 3=agora,
+	// 4=cs2, 6=mtp, unknown = numeric string). Never mislabel an unsupported
+	// vendor as CS2 — that only produces an opaque CS2 handshake timeout.
+	vendorName := VendorName(resp.Vendor.ID)
 
 	// Build MISS URL with device LAN IP as host (CS2 P2P connects directly to this IP).
 	missURL := &url.URL{
@@ -424,6 +423,9 @@ func ResolveMISSURL(xiaomiCfg XiaomiCloudConfig, did, model string) (string, str
 	}
 	if vendorName == "tutk" && resp.Vendor.Params.UID != "" {
 		q.Set("uid", resp.Vendor.Params.UID)
+	}
+	if xiaomiCfg.SubDID != "" {
+		q.Set("subdid", xiaomiCfg.SubDID)
 	}
 	missURL.RawQuery = q.Encode()
 
@@ -502,6 +504,32 @@ func WakeUpCamera(xiaomiCfg XiaomiCloudConfig, did string) error {
 	_, err = c.Request(getAPIBaseURL(session.Region), "/home/rpc/"+did, params, nil)
 	return err
 }
+
+// VendorName maps the numeric transport ID returned by /v2/device/miss_get_vendor
+// to its protocol name, matching go2rtc internal/xiaomi/xiaomi.go:getVendorName.
+func VendorName(id byte) string {
+	switch id {
+	case 1:
+		return "tutk"
+	case 3:
+		return "agora"
+	case 4:
+		return "cs2"
+	case 6:
+		return "mtp"
+	}
+	return strconv.Itoa(int(id))
+}
+
+// VendorSupported reports whether MiBeeNvr implements the named P2P transport.
+// Upstream go2rtc v1.11.0 only implements cs2 and tutk (it names mtp/agora
+// but has no transport for them).
+func VendorSupported(vendor string) bool {
+	return vendor == "cs2" || vendor == "tutk"
+}
+
+func xiaomiVendorName(id byte) string     { return VendorName(id) }
+func xiaomiVendorSupported(v string) bool { return VendorSupported(v) }
 
 // --- Internal cloud client ---
 
@@ -606,7 +634,15 @@ func (c *Cloud) Login(username, password string) error {
 	c.ssecurity = v2.Ssecurity
 	c.passToken = v2.PassToken
 
-	return c.finishAuth(v2.Location)
+	if err := c.finishAuth(v2.Location, true); err != nil {
+		// Verification can return passToken without a serviceToken; retry the
+		// token exchange once (go2rtc 485b8cd).
+		if errors.Is(err, errMissingServiceToken) && c.userID != "" && c.passToken != "" {
+			return c.LoginWithToken(c.userID, c.passToken)
+		}
+		return err
+	}
+	return nil
 }
 
 func (c *Cloud) LoginWithToken(userID, passToken string) error {
@@ -631,10 +667,20 @@ func (c *Cloud) LoginWithToken(userID, passToken string) error {
 		return err
 	}
 
-	c.ssecurity = v1.Ssecurity
-	c.passToken = v1.PassToken
+	if v1.Location == "" {
+		body, _ := readLoginResponse(res.Body, &v1)
+		return fmt.Errorf("xiaomi: %s", body)
+	}
 
-	return c.finishAuth(v1.Location)
+	c.userID = userID
+	c.ssecurity = v1.Ssecurity
+	c.passToken = passToken
+	// Xiaomi may not return a new passToken; keep the existing one.
+	if v1.PassToken != "" {
+		c.passToken = v1.PassToken
+	}
+
+	return c.finishAuth(v1.Location, true)
 }
 
 func (c *Cloud) UserToken() (string, string) {
@@ -745,8 +791,13 @@ func (c *Cloud) getCaptcha(captchaURL string) error {
 	}
 }
 
+func validAuthFlag(flag string) bool {
+	return flag == "4" || flag == "8" // phone / email
+}
+
 func (c *Cloud) authStart(notificationURL string) error {
 	rawURL := strings.Replace(notificationURL, "/fe/service/identity/authStart", "/identity/list", 1)
+
 	res, err := c.client.Get(rawURL)
 	if err != nil {
 		return err
@@ -760,6 +811,9 @@ func (c *Cloud) authStart(notificationURL string) error {
 		return err
 	}
 
+	if !validAuthFlag(strconv.Itoa(v1.Flag)) {
+		return fmt.Errorf("xiaomi: unsupported verification flag %d", v1.Flag)
+	}
 	c.auth["flag"] = strconv.Itoa(v1.Flag)
 	c.auth["identity_session"] = findCookie(res, "identity_session")
 
@@ -846,13 +900,24 @@ func (c *Cloud) sendTicket() error {
 	}
 }
 
-func (c *Cloud) finishAuth(location string) error {
+var errMissingServiceToken = errors.New("xiaomi: missing serviceToken")
+
+// finishAuth walks the redirect chain collecting Xiaomi session cookies.
+// It follows a confirmation page's skipUrl at most once and refuses to
+// declare success unless userId/passToken/serviceToken/ssecurity are present
+// (go2rtc 485b8cd, #2450/#2582).
+func (c *Cloud) finishAuth(location string, followSkip bool) error {
 	res, err := c.client.Get(location)
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	res.Body.Close()
 
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("xiaomi: %s", res.Status)
+	}
+
+	final := res.Request.URL
 	var cUserID, serviceToken string
 
 	for res != nil {
@@ -864,7 +929,6 @@ func (c *Cloud) finishAuth(location string) error {
 				cUserID = cookie.Value
 			case "serviceToken":
 				serviceToken = cookie.Value
-				c.serviceTokenSeen = serviceToken != ""
 			case "passToken":
 				c.passToken = cookie.Value
 			}
@@ -883,8 +947,30 @@ func (c *Cloud) finishAuth(location string) error {
 		res = res.Request.Response
 	}
 
-	c.cookies = fmt.Sprintf("userId=%s; cUserId=%s; serviceToken=%s", c.userID, cUserID, serviceToken)
+	// Xiaomi may stop on a confirmation page with a skipUrl. Follow it once,
+	// after collecting credentials from the redirect chain.
+	if skipURL := final.Query().Get("skipUrl"); followSkip && skipURL != "" {
+		u, err := final.Parse(skipURL)
+		if err != nil {
+			return err
+		}
+		return c.finishAuth(u.String(), false)
+	}
 
+	if c.userID == "" || c.passToken == "" {
+		return errors.New("xiaomi: missing userId or passToken")
+	}
+	if serviceToken == "" {
+		c.serviceTokenSeen = false
+		return errMissingServiceToken
+	}
+	if len(c.ssecurity) == 0 {
+		return errors.New("xiaomi: missing ssecurity")
+	}
+
+	c.cookies = fmt.Sprintf("userId=%s; cUserId=%s; serviceToken=%s", c.userID, cUserID, serviceToken)
+	c.serviceTokenSeen = true
+	c.auth = nil
 	return nil
 }
 
@@ -909,9 +995,10 @@ func (c *Cloud) loginWithVerify(ticket string) error {
 	}
 
 	req := cloudRequest{
-		Method:     "POST",
-		URL:        "https://account.xiaomi.com/identity/auth/verify" + c.verifyName(),
-		RawParams:  "_flag=" + c.auth["flag"] + "&ticket=" + ticket + "&trust=false&_json=true",
+		Method:    "POST",
+		URL:       "https://account.xiaomi.com/identity/auth/verify" + c.verifyName(),
+		RawParams: "_flag=" + c.auth["flag"] + "&ticket=" + url.QueryEscape(ticket) + "&trust=false&_json=true",
+
 		RawCookies: "identity_session=" + c.auth["identity_session"],
 	}.Encode()
 
@@ -931,7 +1018,7 @@ func (c *Cloud) loginWithVerify(ticket string) error {
 		return fmt.Errorf("xiaomi: verification failed: %s", body)
 	}
 
-	return c.finishAuth(v1.Location)
+	return c.finishAuth(v1.Location, true)
 }
 
 // --- Internal helpers ---

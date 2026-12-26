@@ -206,7 +206,8 @@ curl -u username:password \
 
 **端点：** `GET /api/xiaomi/check-vendor`
 
-通过 DID 检查小米设备的供应商协议。自 v0.9.0 起，CS2 和 TUTK（旧版）协议都受支持，因此此端点对两者都返回 `compatible: true`。`vendor` 字段告诉你设备使用的协议，以便 UI 选择正确的传输。当小米集成被禁用、未配置 token 或供应商查询出错时，端点也会返回 `compatible: true` 且 `vendor: "unknown"`（预添加闸门从不在不确定时阻止）。
+通过 DID 检查小米设备的供应商协议。CS2 与 TUTK 均已实现，返回 `compatible: true`；`1=tutk`、`3=agora`、`4=cs2`、`6=mtp` 及其它数值按云响应映射，未实现的 `mtp`/`agora`/未知传输返回 `compatible: false` 并附 `message`。小米集成被禁用、未配置 token 或查询出错时返回 `vendor: "unknown"` 且 `compatible: true`（不对不确定状态误拦截）。
+
 
 **查询参数：**
 
@@ -242,4 +243,43 @@ curl -u username:password \
   "vendor": "unknown",
   "compatible": true
 }
+```
+
+**响应（未实现的传输，如 MTP）：**
+```json
+{
+  "vendor": "mtp",
+  "compatible": false,
+  "message": "Xiaomi transport \"mtp\" is not supported yet"
+}
+```
+
+## 小米云台与设备控制扩展
+
+以下端点作用于 `protocol: "xiaomi"` 的摄像头；统一 PTZ 端点 `/api/cameras/{id}/ptz/*` 对小米同样可用。
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/cameras/{id}/ptz/status` | 通过 `0x112 {"operation":6}` / `0x113` 读取 `pan`、`tilt`、`moving` |
+| `GET /api/cameras/{id}/ptz/presets` | 从米家云 MIoT 读取已保存位置，返回 `presets` 数组（`token`、`name`） |
+| `POST /api/cameras/{id}/ptz/presets/{token}/goto` | 调用云 MIoT 预置位；可与预设巡航共用 |
+| `POST /api/cameras/{id}/xiaomi/control` | 白名单设备控制：`spotlight` / `siren`（`enabled` 布尔）、`spotlight_brightness`（0–100） |
+| `GET /api/cameras/{id}/xiaomi/events?minutes=60&limit=10` | 米家云事件列表（RC4 加密 GET，约 20–30s 延迟） |
+| `GET /api/cameras/{id}/xiaomi/events/image?fileId=&stoId=` | 事件缩略图 JPEG（AES-128-CBC 解密） |
+| `POST /api/cameras/{id}/xiaomi/onvif/ptz` | 最小 ONVIF PTZ SOAP 代理（`ContinuousMove`/`Stop`/`GetStatus`/`GetPresets`/`GotoPreset`） |
+| `GET /api/cameras/{id}/xiaomi/sd/files` | CS2 channel 1 RDT 命令 6 读取 SD 卡文件列表 |
+| `GET /api/cameras/{id}/xiaomi/sd/events?day=YYYYMMDD` | RDT 命令 11 读取 SD 卡事件类型 |
+| `POST /api/cameras/{id}/xiaomi/playback` | MISS `0x10D` 从精确文件起始秒回放（`start`/`speed`/`channel`） |
+| `POST /api/cameras/{id}/xiaomi/playback/live` | 切回实时视频 |
+
+
+```bash
+# 读取云台位置与预置位
+curl -u admin:password http://localhost:9090/api/cameras/cam-xxxx/ptz/status
+curl -u admin:password http://localhost:9090/api/cameras/cam-xxxx/ptz/presets
+
+# 打开聚光灯 / 开启警笛
+curl -u admin:password -H "Content-Type: application/json" \
+  -d '{"action":"spotlight","enabled":true}' \
+  http://localhost:9090/api/cameras/cam-xxxx/xiaomi/control
 ```

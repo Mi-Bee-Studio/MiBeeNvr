@@ -324,18 +324,17 @@ func TestCloudFinishAuthCookieExtraction(t *testing.T) {
 	t.Helper()
 	// Simulate an HTTP server that sets cookies
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "userId", Value: "12345"})
-		http.SetCookie(w, &http.Cookie{Name: "serviceToken", Value: "svc-token-abc"})
+		setAuthCookies(w)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
 
-	c := &Cloud{client: ts.Client()}
-	err := c.finishAuth(ts.URL)
+	c := &Cloud{client: authTestClient(ts)}
+	err := c.finishAuth(ts.URL, true)
 	require.NoError(t, err)
-	require.Equal(t, "12345", c.userID)
-	require.Contains(t, c.cookies, "userId=12345")
-	require.Contains(t, c.cookies, "serviceToken=svc-token-abc")
+	require.Equal(t, "uid-1", c.userID)
+	require.Contains(t, c.cookies, "userId=uid-1")
+	require.Contains(t, c.cookies, "serviceToken=svc-token")
 }
 
 // --- errors.As for CaptchaSessionError ---

@@ -276,10 +276,15 @@ func (s *server) handleCheckVendor(w http.ResponseWriter, r *http.Request) {
 	// we genuinely cannot handle. Resolves issue #64: the pre-add gate was still
 	// blocking TUTK cameras with a "not supported" message even though recording
 	// worked once the user bypassed the warning dialog.
-	writeJSON(w, http.StatusOK, map[string]any{
+	compatible := xiaomi.VendorSupported(vendor)
+	resp := map[string]any{
 		"vendor":     vendor,
-		"compatible": true,
-	})
+		"compatible": compatible,
+	}
+	if !compatible {
+		resp["message"] = fmt.Sprintf("Xiaomi transport %q is not supported yet", vendor)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleXiaomiQRStart opens a Mi-Home-app QR login session. The

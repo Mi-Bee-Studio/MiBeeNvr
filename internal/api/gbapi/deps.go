@@ -19,6 +19,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/camera"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/gb28181"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/onvif"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/storage"
 	"github.com/mickeyzzc/gb28181-go/platform"
 )
@@ -53,9 +54,13 @@ type Deps struct {
 	// Xiaomi dispatch hooks — the unified PTZ surface routes Xiaomi cameras
 	// into the cameras domain (wired from the api root). Nil = no xiaomi
 	// support wired.
-	XiaomiVectorMove    func(w http.ResponseWriter, cameraID string, pan, tilt, zoom float64)
-	XiaomiMotorCommand  func(cameraID, direction string, speed int) error
-	XiaomiPTZStatusCode func(err error) int
+	XiaomiVectorMove     func(w http.ResponseWriter, cameraID string, pan, tilt, zoom float64)
+	XiaomiMotorCommand   func(cameraID, direction string, speed int) error
+	XiaomiPTZStatusCode  func(err error) int
+	XiaomiPTZStatus      func(cameraID string) (pan, tilt float64, moving bool, err error)
+	XiaomiPTZPresets     func(cameraID string) ([]onvif.PTZPreset, error)
+	XiaomiPTZGotoPreset  func(cameraID, token string) error
+	XiaomiPTZZoomCommand func(cameraID string, zoom float64) error
 
 	// Resolve, when set, is called per HTTP request to fetch a live Deps
 	// snapshot so hot-rebuilding the GB28181 SIP server updates every route
