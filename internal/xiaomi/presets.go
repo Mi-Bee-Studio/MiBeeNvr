@@ -124,24 +124,35 @@ func isPrintablePresetName(s string) bool {
 }
 
 // miotPropGet calls /miotspec/prop/get using the authenticated Cloud session.
+// The MIoT cloud answers with {"result":[{"value":…}]} on most models but a
+// bare [{…}] array on others (observed live on an indoor PT camera,
+// 2026-12-26 acceptance run) — both shapes are accepted.
 func (c *Cloud) miotPropGet(did string, siid, piid int) (any, error) {
 	res, err := c.Request(getAPIBaseURL(c.region), "/miotspec/prop/get",
 		buildMIoTPropGetParams(did, siid, piid), nil)
 	if err != nil {
 		return nil, err
 	}
-	var v struct {
-		Result []struct {
-			Value any `json:"value"`
-		} `json:"result"`
+	type propValue struct {
+		Value any `json:"value"`
 	}
-	if err := json.Unmarshal(res, &v); err != nil {
-		return nil, fmt.Errorf("xiaomi: parse miotspec prop/get: %w", err)
+	var obj struct {
+		Result []propValue `json:"result"`
 	}
-	if len(v.Result) == 0 {
+	if err := json.Unmarshal(res, &obj); err != nil {
+		var arr []propValue
+		if aerr := json.Unmarshal(res, &arr); aerr != nil {
+			return nil, fmt.Errorf("xiaomi: parse miotspec prop/get: %w", err)
+		}
+		if len(arr) == 0 {
+			return nil, fmt.Errorf("xiaomi: empty miotspec prop/get result")
+		}
+		return arr[0].Value, nil
+	}
+	if len(obj.Result) == 0 {
 		return nil, fmt.Errorf("xiaomi: empty miotspec prop/get result")
 	}
-	return v.Result[0].Value, nil
+	return obj.Result[0].Value, nil
 }
 
 // miotPropSet calls /miotspec/prop/set using the authenticated Cloud session.
@@ -151,16 +162,21 @@ func (c *Cloud) miotPropSet(did string, siid, piid int, value any) error {
 	if err != nil {
 		return err
 	}
-	var v struct {
-		Result []struct {
-			Code int `json:"code"`
-		} `json:"result"`
+	type propCode struct {
+		Code int `json:"code"`
 	}
-	if err := json.Unmarshal(res, &v); err != nil {
-		return fmt.Errorf("xiaomi: parse miotspec prop/set: %w", err)
+	var obj struct {
+		Result []propCode `json:"result"`
 	}
-	if len(v.Result) > 0 && v.Result[0].Code != 0 {
-		return fmt.Errorf("xiaomi: miotspec prop/set failed with code %d", v.Result[0].Code)
+	if err := json.Unmarshal(res, &obj); err != nil {
+		var arr []propCode
+		if aerr := json.Unmarshal(res, &arr); aerr != nil {
+			return fmt.Errorf("xiaomi: parse miotspec prop/set: %w", err)
+		}
+		obj.Result = arr
+	}
+	if len(obj.Result) > 0 && obj.Result[0].Code != 0 {
+		return fmt.Errorf("xiaomi: miotspec prop/set failed with code %d", obj.Result[0].Code)
 	}
 	return nil
 }
