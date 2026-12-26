@@ -37,7 +37,11 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Use httptest.ResponseRecorder to capture middleware output without writing to client w.
 	done := make(chan int, 1)
 
+	// Capture the identity the middleware authenticated so token minting is
+	// bound to that principal instead of a config fallback.
+	var authedIdentity middleware.Identity
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authedIdentity, _ = middleware.IdentityFrom(r.Context())
 		done <- http.StatusOK
 	})
 	rec := httptest.NewRecorder()
@@ -46,26 +50,47 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	select {
 	case status := <-done:
 		if status == http.StatusOK {
-			// Credentials validated by the middleware (BasicAuth path). Mint a
-			// stateless signed session token so the browser can stop carrying the
-			// reversible base64(user:pass). The username comes from the request's
-			// BasicAuth header (just validated); the bcrypt hash from config drives
-			// the HMAC key, so a later password change invalidates this token.
+			// Credentials validated by the middleware. Mint a stateless signed
+			// session token so the browser can stop carrying reversible
+			// base64(user:pass). The subject comes from the identity the middleware
+			// authenticated, and the bcrypt hash of that account drives the HMAC
+			// key so a later password change invalidates the token.
 			// Tests use a nil-config handler, so guard against that here.
 			if h.config == nil {
 				writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 				return
 			}
-			username := h.config.Auth.Username
-			if u, _, ok := r.BasicAuth(); ok && u != "" {
-				username = u
+			// A session token is not login credentials. The auth middleware tries
+			// mbs_ tokens (Bearer / ?token=) BEFORE BasicAuth, so a request that
+			// carries one is authenticated as the token's subject regardless of
+			// any Basic/body credentials also present. Reject it unconditionally:
+			// otherwise replaying a viewer/operator token here could mint a token
+			// (or, with the old config fallback, an admin token), and reset the
+			// login failure counter. Session lifetime is extended by the
+			// middleware's sliding renewal (X-Renewed-Token), not by re-login.
+			if middleware.SessionTokenFromRequest(r) != "" {
+				WriteError(w, http.StatusUnauthorized, "credentials required")
+				return
 			}
-			hash := h.config.Auth.PasswordHash
+			username := authedIdentity.Username
+			if username == "" {
+				if u, _, ok := r.BasicAuth(); ok {
+					username = u
+				}
+			}
+			// Resolve the signing hash strictly from the account list; a user
+			// with no mintable account gets 401 instead of a token signed with
+			// an empty key.
+			hash := ""
 			for _, u := range h.config.Auth.EffectiveUsers() {
 				if u.Username == username && u.PasswordHash != "" {
 					hash = u.PasswordHash
 					break
 				}
+			}
+			if hash == "" {
+				WriteError(w, http.StatusUnauthorized, "invalid login credentials")
+				return
 			}
 			token, expiresAt := middleware.SignSessionToken(username, hash, time.Now())
 			writeJSON(w, http.StatusOK, map[string]string{
