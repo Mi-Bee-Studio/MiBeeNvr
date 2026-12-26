@@ -23,6 +23,10 @@ func Register(r chi.Router, deps Deps) {
 		// Batch operations (#1225): static paths win over /{id} in chi.
 		r.Post("/batch", s.handleBatchCameras)
 		r.Get("/batch/{job_id}", s.handleBatchJob)
+		// Manual one-click permanent cleanup of never-activated, recording-less
+		// cameras (admin-only via RBAC). No automatic scheduling.
+		r.Get("/cleanup-candidates", s.handleCleanupCandidates)
+		r.Post("/cleanup-unused", s.handleCleanupUnused)
 		// Group registry (v37) — empty-group persistence + rename/delete that
 		// walk the member cameras. /groups/order (v38) is registered before
 		// the /{name} param route; chi prefers the literal.

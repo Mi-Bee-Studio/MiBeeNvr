@@ -125,6 +125,9 @@ export {
   // ONVIF media profiles (main-profile picker)
   getCameraProfiles,
   cloneChannel,
+  // Manual unused-camera cleanup
+  getUnusedCameraCleanupCandidates,
+  cleanupUnusedCameras,
 } from './cameras';
 export type {
   CameraTranscodingConfig,
@@ -180,6 +183,9 @@ export type {
   // Xiaomi PTZ
   XiaomiPtzMoveRequest,
   XiaomiDeviceInfo,
+  UnusedCameraCandidate,
+  UnusedCameraCleanupPreview,
+  UnusedCameraCleanupResult,
 } from './cameras';
 // Recordings — list, download, frames, stats, archives
 export {

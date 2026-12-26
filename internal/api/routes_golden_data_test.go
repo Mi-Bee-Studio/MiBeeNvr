@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (340 entries; +2 xiaomi QR login 2026-12-18, +2 transcoding reprobe/diagnostics 2026-12-19, +1 xiaomi QR image proxy 2026-12-20, +4 p2p QR binding 2026-12-21, +4 xiaomi control/events/SOAP proxy 2026-12-25, +4 xiaomi SD card / RDT playback 2026-12-26).
+// goldenRoutes returns the pinned route surface (342 entries; +2 xiaomi QR login 2026-12-18, +2 transcoding reprobe/diagnostics 2026-12-19, +1 xiaomi QR image proxy 2026-12-20, +4 p2p QR binding 2026-12-21, +2 manual unused-camera cleanup 2026-12-25, +4 xiaomi control/events/SOAP proxy 2026-12-25, +4 xiaomi SD card / RDT playback 2026-12-26).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -47,6 +47,7 @@ func goldenRoutes() []string {
 		"GET /api/backups",
 		"GET /api/cameras",
 		"GET /api/cameras/batch/{job_id}",
+		"GET /api/cameras/cleanup-candidates",
 		"GET /api/cameras/groups",
 		"GET /api/cameras/{cameraID}/audio/live",
 		"GET /api/cameras/{cameraID}/audio/live.wav",
@@ -222,6 +223,7 @@ func goldenRoutes() []string {
 		"POST /api/backup/restore",
 		"POST /api/cameras",
 		"POST /api/cameras/batch",
+		"POST /api/cameras/cleanup-unused",
 		"POST /api/cameras/groups",
 		"POST /api/cameras/test-connection",
 		"POST /api/cameras/{id}/activate",

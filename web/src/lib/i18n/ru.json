@@ -2760,5 +2760,14 @@
   "dashboard.classicLayout.stack": "Столбцом",
   "dashboard.strictSlots": "Строгие слоты",
   "dashboard.strictSlotsHint": "Сохранять геометрию при нехватке камер — пустые слоты показывают заполнители",
-  "dashboard.emptySlot": "Пустой слот"
+  "dashboard.emptySlot": "Пустой слот",
+  "cameras.cleanupUnused.button": "Очистить неактивные ({count})",
+  "cameras.cleanupUnused.hint": "Только вручную: безвозвратно удалить камеры, которые никогда не активировались и не имеют записей",
+  "cameras.cleanupUnused.title": "Очистка неактивных камер",
+  "cameras.cleanupUnused.message": "Безвозвратно удалить {count} камер, которые никогда не активировались и не имеют файлов записей (включая архивные). Отменить нельзя; активные камеры и камеры с записями сохранятся.",
+  "cameras.cleanupUnused.confirm": "Удалить {count} навсегда",
+  "cameras.cleanupUnused.done": "Удалено неактивных камер: {count}",
+  "cameras.cleanupUnused.partial": "Удалено: {deleted}, не удалось: {failed}",
+  "cameras.cleanupUnused.none": "Нет неактивных камер для очистки",
+  "cameras.cleanupUnused.failed": "Не удалось очистить неактивные камеры"
 }

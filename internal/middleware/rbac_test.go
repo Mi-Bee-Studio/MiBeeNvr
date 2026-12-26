@@ -27,6 +27,8 @@ func TestRequiredRoleMatrix(t *testing.T) {
 		{http.MethodPost, "/api/cameras/cam-1/start", "operator"},
 		{http.MethodPut, "/api/cameras/cam-1", "operator"},
 		{http.MethodDelete, "/api/cameras/cam-1", "operator"},
+		{http.MethodGet, "/api/cameras/cleanup-candidates", "viewer"},
+		{http.MethodPost, "/api/cameras/cleanup-unused", "admin"},
 		{http.MethodPost, "/api/cameras/cam-1/ptz/move", "operator"},
 		{http.MethodPost, "/api/doorbell/calls/1/answer", "operator"},
 		{http.MethodPost, "/api/notifications/test", "operator"},

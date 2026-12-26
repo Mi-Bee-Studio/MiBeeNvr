@@ -2760,5 +2760,14 @@
   "dashboard.classicLayout.stack": "Stacked",
   "dashboard.strictSlots": "Strict slots",
   "dashboard.strictSlotsHint": "Keep the selected tier's geometry when cameras are missing — empty slots render placeholders instead of collapsing the grid",
-  "dashboard.emptySlot": "Empty slot"
+  "dashboard.emptySlot": "Empty slot",
+  "cameras.cleanupUnused.button": "Clean up unused ({count})",
+  "cameras.cleanupUnused.hint": "Manually delete cameras that were never activated and have no recordings",
+  "cameras.cleanupUnused.title": "Clean up unused cameras",
+  "cameras.cleanupUnused.message": "Permanently delete {count} camera(s) that were never activated and have no recording files, including archived entries. This cannot be undone; activated cameras and cameras with recordings are kept.",
+  "cameras.cleanupUnused.confirm": "Delete {count} permanently",
+  "cameras.cleanupUnused.done": "Deleted {count} unused camera(s)",
+  "cameras.cleanupUnused.partial": "Deleted {deleted}, failed {failed}",
+  "cameras.cleanupUnused.none": "No unused cameras to clean up",
+  "cameras.cleanupUnused.failed": "Failed to clean up unused cameras"
 }
