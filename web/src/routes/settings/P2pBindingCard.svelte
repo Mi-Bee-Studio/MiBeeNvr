@@ -22,11 +22,14 @@
   let unbinding = $state('');
   let confirmUnbind = $state<P2pBindingEntry | null>(null);
   let nowMs = $state(Date.now());
+  let lastAutoRefreshMs = 0;
   let tickTimer: ReturnType<typeof setInterval> | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
 
   const secondsLeft = $derived(bindingQrSecondsLeft(binding?.qr_expires_at, nowMs));
   const expired = $derived(!!binding && binding.qr_payload !== '' && secondsLeft <= 0);
+  // 已绑定后不再展示二维码；解绑（bindings 清空）即恢复。
+  const showQr = $derived(!!binding && binding.bindings.length === 0);
 
   async function loadInitial() {
     loading = true;
@@ -94,6 +97,11 @@
     void loadInitial();
     tickTimer = setInterval(() => {
       nowMs = Date.now();
+      // 二维码过期自动轮换（3s 失败冷却，避免平台离线时高频刷接口）。
+      if (showQr && expired && !refreshing && Date.now() - lastAutoRefreshMs > 3000) {
+        lastAutoRefreshMs = Date.now();
+        void refreshQr();
+      }
     }, 1000);
     pollTimer = setInterval(() => {
       void pollStatus();
@@ -122,15 +130,13 @@
     </div>
   {:else}
     <div class="bind-layout">
+      {#if showQr}
       <div class="bind-qr-panel">
         <div class="bind-qr-frame">
           <QrCode value={binding.qr_payload} size={208} label={t('settings.p2p.bindQrLabel')} />
           {#if expired}
             <div class="bind-qr-expired">
-              <p>{t('settings.p2p.bindQrExpired')}</p>
-              <button type="button" onclick={() => void refreshQr()} disabled={refreshing}>
-                {t('settings.p2p.bindQrRefresh')}
-              </button>
+              <p>{t('settings.p2p.bindQrAutoRefreshing')}</p>
             </div>
           {/if}
         </div>
@@ -143,20 +149,13 @@
         </div>
         <div class="bind-expiry">
           {#if expired}
-            <span class="text-red-500">{t('settings.p2p.bindQrExpired')}</span>
+            <span class="text-red-500">{t('settings.p2p.bindQrAutoRefreshing')}</span>
           {:else}
             <span>{t('settings.p2p.bindQrExpiresIn', { time: formatBindingCountdown(secondsLeft) })}</span>
-            <button
-              type="button"
-              class="bind-link-btn"
-              onclick={() => void refreshQr()}
-              disabled={refreshing}
-            >
-              {t('settings.p2p.bindQrRefresh')}
-            </button>
           {/if}
         </div>
       </div>
+      {/if}
 
       <div class="bind-info-panel">
         <ol class="bind-steps">
@@ -270,14 +269,6 @@
     font-weight: 600;
     text-align: center;
   }
-  .bind-qr-expired button {
-    padding: 0.375rem 0.875rem;
-    border-radius: 0.5rem;
-    background: #2563eb;
-    color: #ffffff;
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
   .bind-account-chip {
     display: inline-flex;
     align-items: center;
@@ -304,11 +295,6 @@
     gap: 0.5rem;
     font-size: 0.8125rem;
     color: var(--text-secondary, #64748b);
-  }
-  .bind-link-btn {
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: #2563eb;
   }
   .bind-link-btn:disabled {
     opacity: 0.5;

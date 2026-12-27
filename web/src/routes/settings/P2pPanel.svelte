@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import {
     getP2pSettings,
-    updateP2pSettings,
     getP2pStatus,
     getLicense,
     installLicense,
@@ -18,7 +17,6 @@
   import P2pBindingCard from './P2pBindingCard.svelte';
   import { t } from '$lib/i18n';
   import { showToast } from '$lib/toast.svelte';
-  import { settingsForm } from '$lib/settings/settings-form.svelte';
 
   // --- Load state ---
   let loading = $state(true);
@@ -27,55 +25,17 @@
   let status: P2pStatus | null = $state(null);
   let license: LicenseStatus | null = $state(null);
 
-  // --- P2P form state ---
-  let enabled = $state(false);
-  let serverUrl = $state('');
-  let peerId = $state('');
-  let username = $state('');
-  let password = $state('');
-  let maxClients = $state(0);
-  let saved = $state({ enabled: false, serverUrl: '', peerId: '', username: '', maxClients: 0 });
-
   // --- License install form ---
   let licenseDoc = $state('');
   let licensePubKey = $state('');
   let licenseRequired = $state(false);
   let installing = $state(false);
 
-  let isDirty = $derived.by(() => {
-    if (loading || !settings) return false;
-    return (
-      enabled !== saved.enabled ||
-      serverUrl.trim() !== saved.serverUrl ||
-      peerId.trim() !== saved.peerId ||
-      username.trim() !== saved.username ||
-      maxClients !== saved.maxClients ||
-      password !== ''
-    );
-  });
-
-  function snapshot() {
-    saved = {
-      enabled,
-      serverUrl: serverUrl.trim(),
-      peerId: peerId.trim(),
-      username: username.trim(),
-      maxClients,
-    };
-  }
-
   async function load() {
     loading = true;
     error = '';
     try {
       settings = await getP2pSettings();
-      enabled = settings.enabled;
-      serverUrl = settings.server_url;
-      peerId = settings.peer_id;
-      username = settings.username;
-      password = '';
-      maxClients = settings.max_clients;
-      snapshot();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -151,38 +111,6 @@
     }
   }
 
-  async function save() {
-    const body: Record<string, unknown> = {
-      enabled,
-      server_url: serverUrl.trim(),
-      peer_id: peerId.trim(),
-      username: username.trim(),
-      max_clients: maxClients,
-    };
-    if (password !== '') body.password = password;
-    try {
-      status = await updateP2pSettings(body);
-      if (settings) settings.password_configured = settings.password_configured || password !== '';
-      password = '';
-      snapshot();
-      showToast(t('settings.saved'), 'success');
-      await refreshLicense();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : t('common.failedSaveSettings'), 'error');
-      throw e;
-    }
-  }
-
-  function reset() {
-    if (!settings) return;
-    enabled = saved.enabled;
-    serverUrl = saved.serverUrl;
-    peerId = saved.peerId;
-    username = saved.username;
-    maxClients = saved.maxClients;
-    password = '';
-  }
-
   async function saveLicense() {
     if (installing) return;
     installing = true;
@@ -206,16 +134,10 @@
 
   // Register with the unified save pipeline（onMount——register 内部会读写
   // coordinator 的 $state，放 $effect 里会形成无限重跑环）。
-  let unregister: (() => void) | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let assocPollTimer: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
     load();
-    unregister = settingsForm.register('p2p', {
-      isDirty: () => isDirty,
-      save,
-      reset,
-    });
     pollTimer = setInterval(() => {
       refreshStatus();
       refreshLicense();
@@ -228,7 +150,6 @@
     return () => {
       clearInterval(pollTimer);
       clearInterval(assocPollTimer);
-      unregister?.();
     };
   });
 
@@ -377,78 +298,6 @@
           ({status.last_rejection.code}/{status.last_rejection.source})
         </div>
       {/if}
-    </div>
-  </SettingsCard>
-
-  <!-- P2P 配置卡 -->
-  <SettingsCard title={t('settings.p2p.configTitle')} defaultOpen>
-    <div class="space-y-4">
-      <label class="flex items-center justify-between cursor-pointer">
-        <span class="text-sm font-medium th-text-primary">{t('settings.p2p.enableToggle')}</span>
-        <input type="checkbox" bind:checked={enabled} class="w-4 h-4 accent-blue-600" />
-      </label>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label class="block text-sm th-text-secondary mb-1" for="p2p-server-url"
-            >{t('settings.p2p.serverUrl')}</label
-          >
-          <input
-            id="p2p-server-url"
-            type="text"
-            bind:value={serverUrl}
-            placeholder="wss://…/signal"
-            class="w-full px-3 py-2 rounded-lg th-bg-secondary th-text-primary text-sm"
-          />
-        </div>
-        <div>
-          <label class="block text-sm th-text-secondary mb-1" for="p2p-peer-id"
-            >{t('settings.p2p.peerId')}</label
-          >
-          <input
-            id="p2p-peer-id"
-            type="text"
-            bind:value={peerId}
-            class="w-full px-3 py-2 rounded-lg th-bg-secondary th-text-primary text-sm"
-          />
-        </div>
-        <div>
-          <label class="block text-sm th-text-secondary mb-1" for="p2p-username"
-            >{t('settings.p2p.username')}</label
-          >
-          <input
-            id="p2p-username"
-            type="text"
-            bind:value={username}
-            class="w-full px-3 py-2 rounded-lg th-bg-secondary th-text-primary text-sm"
-          />
-        </div>
-        <div>
-          <label class="block text-sm th-text-secondary mb-1" for="p2p-password"
-            >{t('settings.p2p.password')}</label
-          >
-          <input
-            id="p2p-password"
-            type="password"
-            bind:value={password}
-            placeholder={settings.password_configured ? t('settings.p2p.passwordKeep') : ''}
-            class="w-full px-3 py-2 rounded-lg th-bg-secondary th-text-primary text-sm"
-          />
-        </div>
-        <div>
-          <label class="block text-sm th-text-secondary mb-1" for="p2p-max-clients"
-            >{t('settings.p2p.maxClients')}</label
-          >
-          <input
-            id="p2p-max-clients"
-            type="number"
-            min="0"
-            max="64"
-            bind:value={maxClients}
-            class="w-full px-3 py-2 rounded-lg th-bg-secondary th-text-primary text-sm"
-          />
-          <p class="text-xs th-text-secondary mt-1">{t('settings.p2p.maxClientsHint')}</p>
-        </div>
-      </div>
     </div>
   </SettingsCard>
 
