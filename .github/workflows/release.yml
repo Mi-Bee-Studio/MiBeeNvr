@@ -990,6 +990,41 @@ jobs:
             id=$(curl -sf -H "$AUTH" "${API}/releases/tags/${tag}" | jq -r '.id // empty')
             if [ -n "${id}" ]; then
               echo "prune Gitee release ${tag} (id ${id})"
-              curl -sf -X DELETE -H "$AUTH" "${API}/releases/${id}"
+              curl -sf -X DELETE "${API}/releases/${id}"
             fi
           done
+
+  winget-submit:
+    needs: release
+    # Auto-submit the Windows installer manifest to microsoft/winget-pkgs so
+    # `winget install/upgrade MiBee.NVR` tracks releases. This supersedes the
+    # old on:release winget.yml, which never fired: the release here is
+    # created with the default GITHUB_TOKEN, and GITHUB_TOKEN events do not
+    # cascade into other workflows. Inlining the submit into the same run
+    # keeps one pipeline. komac can only bump an existing package — the first
+    # version enters via the manual PR (microsoft/winget-pkgs#513718), so the
+    # submit step skips (with a notice, not a red X) until that lands.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the package exists in winget-pkgs
+        id: pkg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api repos/microsoft/winget-pkgs/contents/manifests/m/MiBee/NVR --jq '.type' 2>/dev/null)" = "dir" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::MiBee.NVR is not in winget-pkgs yet (first manual PR pending); skipping auto-submit"
+          fi
+      - name: Submit manifest to winget-pkgs
+        if: steps.pkg.outputs.exists == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: MiBee.NVR
+          installers-regex: '^MiBeeNVR-Setup-.*\.exe$'
+          # The winget-pkgs fork lives under the PAT owner's personal account
+          # (repo owner is an org and cannot hold the fork).
+          fork-user: mickeyzzc
+          token: ${{ secrets.WINGET_PAT }}

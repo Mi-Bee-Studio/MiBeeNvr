@@ -8,7 +8,7 @@ winget validate --manifest manifests/m/MiBee/NVR/0.16.3
 
 ## Why the first submission is manual
 
-`.github/workflows/winget.yml` only **bumps an existing package** (`microsoft/winget-pkgs`). The first version must be merged manually:
+The `winget-submit` job in `.github/workflows/release.yml` only **bumps an existing package** (`microsoft/winget-pkgs`) — it checks the package tree and skips with a notice until the package exists. The first version must be merged manually:
 
 1. Copy `manifests/m/MiBee/NVR/0.16.3/` into a fork of `microsoft/winget-pkgs` at the same path.
 2. Open a PR titled `New package: MiBee.NVR version 0.16.3`.
