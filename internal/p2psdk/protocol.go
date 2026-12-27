@@ -249,14 +249,31 @@ type SessionClose struct {
 	Reason    string `json:"reason"`
 }
 
+// HeartbeatExt carries optional binding/quota state and the two-phase update
+// handshake flags. All fields are omitempty so older peers ignore it safely.
+type HeartbeatExt struct {
+	Rev                 int    `json:"rev,omitempty"`
+	UpdatePending       bool   `json:"update_pending,omitempty"`
+	UpdateKind          string `json:"update_kind,omitempty"`
+	UpdateAck           int    `json:"update_ack,omitempty"`
+	ServerRev           int    `json:"server_rev,omitempty"`
+	ServerUpdatePending bool   `json:"server_update_pending,omitempty"`
+	BoundCount          int    `json:"bound_count,omitempty"`
+	Quota               int    `json:"quota,omitempty"`
+	QuotaRevision       int    `json:"quota_revision,omitempty"`
+	BindingsDigest      string `json:"bindings_digest,omitempty"`
+}
+
 // Ping is an app-level keepalive message sent by the server.
 type Ping struct {
-	Timestamp int64 `json:"timestamp"`
+	Timestamp int64         `json:"timestamp"`
+	Ext       *HeartbeatExt `json:"ext,omitempty"`
 }
 
 // Pong is the app-level keepalive response sent by the client.
 type Pong struct {
-	Timestamp int64 `json:"timestamp"`
+	Timestamp int64         `json:"timestamp"`
+	Ext       *HeartbeatExt `json:"ext,omitempty"`
 }
 
 // SyncState carries resumption state for reconnection.

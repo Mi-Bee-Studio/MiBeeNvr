@@ -18,6 +18,8 @@ const mockGetP2pBinding = vi.hoisted(() => vi.fn());
 const mockGetP2pBindingStatus = vi.hoisted(() => vi.fn());
 const mockRefreshP2pBindingQr = vi.hoisted(() => vi.fn());
 const mockUnbindP2pBinding = vi.hoisted(() => vi.fn());
+const mockGetP2pBindings = vi.hoisted(() => vi.fn());
+const mockFetch = vi.hoisted(() => vi.fn());
 
 vi.mock('$lib/api', async () => {
   const actual = await vi.importActual('$lib/api');
@@ -32,6 +34,7 @@ vi.mock('$lib/api', async () => {
     getP2pBindingStatus: mockGetP2pBindingStatus,
     refreshP2pBindingQr: mockRefreshP2pBindingQr,
     unbindP2pBinding: mockUnbindP2pBinding,
+  getP2pBindings: mockGetP2pBindings,
   };
 });
 
@@ -81,6 +84,16 @@ async function renderPanel() {
 describe('P2pPanel (只显示绑定/连接状态，不暴露服务器与凭据)', () => {
   beforeEach(() => {
     settingsForm.clear();
+    vi.stubGlobal('fetch', mockFetch);
+    mockFetch.mockResolvedValue({ ok: true, headers: new Headers(), blob: async () => new Blob(['zip']) });
+    mockGetP2pBindings.mockResolvedValue({
+      bindings: [
+        { nvr_local_account: 'admin', app_account_id: 'alpha', authorized_by: 'qr', created_at: '' },
+        { nvr_local_account: 'operator', app_account_id: 'beta', authorized_by: 'qr', created_at: '' },
+      ],
+      bound_count: 2, quota: 4, remaining: 2, quota_source: 'entitlement',
+      quota_revision: 3, bindings_digest: 'abc', platform_ok: true,
+    });
     vi.clearAllMocks();
     mockGetP2pBinding.mockResolvedValue({
       product_id: 'mibeenvr', device_id: 'nvr-fixture-0001', nvr_account: 'admin',
@@ -104,6 +117,20 @@ describe('P2pPanel (只显示绑定/连接状态，不暴露服务器与凭据)'
     expect(container.textContent).not.toContain('nvr-svc');
     expect(container.textContent).toContain('settings.p2p.online');
     expect(settingsForm.isDirty('p2p')).toBe(false);
+  });
+
+  it('按本地账号展示权威绑定状态与名额，并提供一键诊断包导出', async () => {
+    const { container } = await renderPanel();
+    await waitFor(() => expect(container.textContent).toContain('settings.p2p.bindingSummary'));
+    expect(container.querySelectorAll('[data-p2p-binding-row]').length).toBe(2);
+    expect(container.textContent).toContain('settings.p2p.bound');
+    const btn = container.querySelector('[data-p2p-diag-export]') as HTMLButtonElement | null;
+    expect(btn).not.toBeNull();
+    await fireEvent.click(btn!);
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/diagnostics/bundle'),
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
   });
 
   it('不显示客户端配额/上限来源/授权状态/License 文档与关联确认', async () => {

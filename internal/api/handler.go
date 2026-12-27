@@ -192,6 +192,8 @@ type Handler struct {
 	viewerStore      *viewer.Store
 	viewerLogin      ViewerLoginFn
 	p2pBindingTokens p2pBindingTokenCache
+	p2pMirrorMu      sync.RWMutex
+	p2pMirror        p2pBindingMirror
 	configPath       string
 	clipSvc          *ClipService
 	backupSched      interface{ Status() backup.Status }
@@ -442,6 +444,7 @@ func (h *Handler) Routes() http.Handler {
 		r.Get("/api/p2p/status", h.handleGetP2PStatus)
 		r.Post("/api/p2p/viewer-report", h.handleP2pViewerReport)
 		r.Get("/api/p2p/viewer", h.handleGetP2pViewer)
+		r.Get("/api/p2p/metrics", h.handleGetP2pMetrics)
 		r.Get("/api/settings/p2p", h.handleGetP2PSettings)
 		r.Put("/api/settings/p2p", h.handleUpdateP2PSettings)
 		r.Get("/api/p2p/association", h.handleGetP2PAssociation)
@@ -453,6 +456,7 @@ func (h *Handler) Routes() http.Handler {
 		// #178 QR binding management (admin role via RBAC on /api/p2p*).
 		r.Get("/api/p2p/binding", h.handleGetP2PBinding)
 		r.Get("/api/p2p/binding/status", h.handleGetP2PBindingStatus)
+		r.Get("/api/p2p/bindings", h.handleGetP2PBindings)
 		r.Post("/api/p2p/binding/qr", h.handleRefreshP2PBindingQR)
 		r.Post("/api/p2p/binding/unbind", h.handleUnbindP2PBinding)
 		r.Get("/api/update/check", h.handleUpdateCheck)

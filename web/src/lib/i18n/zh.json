@@ -2770,5 +2770,12 @@
   "cameras.cleanupUnused.done": "已清理 {count} 个未激活摄像头",
   "cameras.cleanupUnused.partial": "已清理 {deleted} 个，{failed} 个失败",
   "cameras.cleanupUnused.none": "没有可清理的未激活摄像头",
-  "cameras.cleanupUnused.failed": "清理失败"
+  "cameras.cleanupUnused.failed": "清理失败",
+  "settings.p2p.bindingSummary": "已绑定 {bound} / {quota} 个本地账号",
+  "settings.p2p.bound": "已绑定",
+  "settings.p2p.diagExport": "导出诊断包",
+  "settings.p2p.noBinding": "暂无账号绑定，远程长连未启用",
+  "dashboard.p2pHeartbeatTitle": "远程心跳",
+  "dashboard.p2pAccountTitle": "各本地账号连接情况",
+  "dashboard.p2pConnectStats": "申请 {requests} · 成功 {success} · 拒绝 {rejected}"
 }

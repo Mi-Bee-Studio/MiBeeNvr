@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -50,6 +51,7 @@ func (h *Handler) handleDiagnosticsBundle(w http.ResponseWriter, r *http.Request
 		ConfigSummary: h.diagnosticsConfigSummary(),
 	}
 
+	in.ExtraFiles = h.p2pDiagnosticFiles()
 	files, err := diagnostics.Collect(time.Now(), in)
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "build diagnostics bundle: "+err.Error())
@@ -158,4 +160,32 @@ func (h *Handler) diagnosticsConfigSummary() map[string]any {
 		"memory_soft_limit_bytes":   cfg.Memory.SoftLimitBytes,
 		"memory_disable_auto_limit": cfg.Memory.DisableAutoLimit,
 	}
+}
+
+// p2pDiagnosticFiles returns the remote-access troubleshooting section:
+// heartbeat/per-account quality series, authoritative binding mirror and link
+// events. No credentials, server URLs, peer addresses or commercial data.
+func (h *Handler) p2pDiagnosticFiles() []diagnostics.File {
+	m := h.bindingMirrorSnapshot()
+	p2pMetrics.mu.Lock()
+	hb := append([]p2pHeartbeatSample{}, p2pMetrics.heartbeat...)
+	accounts := make([]p2pAccountMetrics, 0, len(p2pMetrics.accounts))
+	for _, a := range p2pMetrics.accounts {
+		accounts = append(accounts, *a)
+	}
+	p2pMetrics.mu.Unlock()
+	doc := map[string]any{
+		"enabled":   h.config != nil && h.config.P2P.Enabled,
+		"bound":     m.BoundCount,
+		"quota":     m.Quota,
+		"bindings":  m.Bindings,
+		"heartbeat": hb,
+		"accounts":  accounts,
+		"events":    h.p2pLinkEvents(),
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil
+	}
+	return []diagnostics.File{{Name: "p2p-remote-metrics.json", Data: append(raw, '\n')}}
 }

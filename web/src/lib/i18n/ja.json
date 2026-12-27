@@ -2770,5 +2770,12 @@
   "cameras.cleanupUnused.done": "{count} 件の未使用カメラを削除しました",
   "cameras.cleanupUnused.partial": "{deleted} 件削除、{failed} 件失敗",
   "cameras.cleanupUnused.none": "削除対象の未使用カメラはありません",
-  "cameras.cleanupUnused.failed": "未使用カメラの削除に失敗しました"
+  "cameras.cleanupUnused.failed": "未使用カメラの削除に失敗しました",
+  "settings.p2p.bindingSummary": "ローカルアカウント {bound} / {quota} 件をバインド済み",
+  "settings.p2p.bound": "バインド済み",
+  "settings.p2p.diagExport": "診断パックをエクスポート",
+  "settings.p2p.noBinding": "バインドなし、リモート長接続は無効",
+  "dashboard.p2pHeartbeatTitle": "リモート心拍",
+  "dashboard.p2pAccountTitle": "ローカルアカウント別の接続状況",
+  "dashboard.p2pConnectStats": "要求 {requests} · 成功 {success} · 拒否 {rejected}"
 }

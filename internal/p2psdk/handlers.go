@@ -399,6 +399,9 @@ func (s *Session) handlePing(msg *Message) {
 		s.logger.Warn("bad ping", errorKey, err)
 		return
 	}
+	if ping.Ext != nil && s.cfg.OnHeartbeatExt != nil {
+		s.cfg.OnHeartbeatExt(ping.Ext)
+	}
 	pong := Pong(ping)
 	pongData, err := Marshal(MessageTypePong, pong)
 	if err != nil {

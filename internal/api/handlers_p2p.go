@@ -18,6 +18,10 @@ import (
 type P2PController interface {
 	Status() p2p.StatusSnapshot
 	Apply(cfg config.P2PConfig)
+	// SetBindingState drives the long-connection lifecycle from the
+	// authoritative binding count: >0 keeps the WSS link + heartbeat alive,
+	// 0 closes it and clears resumption state.
+	SetBindingState(bound, quota int, digest string)
 }
 
 // SetP2PAgent wires the hot-reconfigurable P2P agent.

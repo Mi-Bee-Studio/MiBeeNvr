@@ -13,6 +13,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2p"
+	peer "github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2psdk"
 )
 
 // p2pAgent 持有当前 p2p.Manager 并支持运行中换配置（Apply）。
@@ -29,9 +30,14 @@ type p2pAgent struct {
 	onEvent        func(p2p.Event)    // 链路事件外流（仪表盘连接记录；可空）
 	recorder       *metrics.Metrics   // ICE 遥测进 /metrics（可空）
 
-	parentCtx context.Context
-	started   bool
-	mgr       *p2p.Manager
+	parentCtx      context.Context
+	started        bool
+	mgr            *p2p.Manager
+	bindingMu      sync.Mutex
+	bindingState   [3]int // bound, quota, digest-rev marker (digest stored below)
+	bindingDigest  string
+	onServerUpdate func()
+	heartbeatSink  func(*peer.HeartbeatExt, int, bool, string)
 }
 
 // Name 实现 app.Service。
@@ -74,6 +80,19 @@ func (a *p2pAgent) Apply(cfg config.P2PConfig) {
 	}
 }
 
+// SetBindingState forwards the authoritative binding count/quota to the live
+// Manager (or remembers it until the next Manager spawn).
+func (a *p2pAgent) SetBindingState(bound, quota int, digest string) {
+	a.bindingMu.Lock()
+	a.bindingState = [3]int{bound, quota, 0}
+	a.bindingDigest = digest
+	mgr := a.mgr
+	a.bindingMu.Unlock()
+	if mgr != nil {
+		mgr.SetBindingState(bound, quota, digest)
+	}
+}
+
 // Status 返回诊断快照；停用/未拉起时返回仅含配置要点的最小快照。
 func (a *p2pAgent) Status() p2p.StatusSnapshot {
 	a.mu.Lock()
@@ -100,6 +119,20 @@ func (a *p2pAgent) spawnLocked() {
 		a.tokenStatePath, a.logger, a.gate)
 	// 连接记录外流（Start 前设置，Manager 内无锁竞争）。
 	a.mgr.OnEvent = a.onEvent
+	a.mgr.SetHeartbeatObserver(func(ext *peer.HeartbeatExt, ok bool, reason string) {
+		if a.heartbeatSink != nil {
+			a.heartbeatSink(ext, 0, ok, reason)
+		}
+	})
+	a.mgr.SetServerUpdateHandler(func(_ *peer.HeartbeatExt) {
+		if a.onServerUpdate != nil {
+			a.onServerUpdate()
+		}
+	})
+	a.bindingMu.Lock()
+	bound, quota, digest := a.bindingState[0], a.bindingState[1], a.bindingDigest
+	a.bindingMu.Unlock()
+	a.mgr.SetBindingState(bound, quota, digest)
 	// ICE 遥测 → Prometheus（#12；nil 安全——未接线只进状态快照）。
 	a.mgr.SetMetrics(a.recorder)
 	a.mgr.Start(a.parentCtx)
@@ -123,5 +156,16 @@ func registerP2PService(a *App, deps *appDeps) error {
 		recorder:       deps.metrics,
 	}
 	deps.handler.SetP2PAgent(agent)
-	return a.Register(agent)
+	agent.heartbeatSink = deps.handler.RecordP2pHeartbeat
+	agent.onServerUpdate = func() {
+		go func() {
+			if err := deps.handler.RefreshBindingState(context.Background()); err != nil {
+				slog.Warn("p2p binding refresh after server update failed", "error", err)
+			}
+		}()
+	}
+	if err := a.Register(agent); err != nil {
+		return err
+	}
+	return a.Register(&p2pBindingSyncService{handler: deps.handler})
 }

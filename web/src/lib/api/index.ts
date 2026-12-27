@@ -491,6 +491,8 @@ export {
   getP2pBindingStatus,
   refreshP2pBindingQr,
   unbindP2pBinding,
+  getP2pBindings,
+  getP2pMetrics,
 } from './p2p';
 
 export type {
@@ -507,6 +509,10 @@ export type {
   P2pBindingEntry,
   P2pBindingState,
   P2pBindingUnbindResult,
+  P2pBindingMirror,
+  P2pHeartbeatSample,
+  P2pAccountMetrics,
+  P2pMetricsResponse,
 } from './p2p';
 
 export * from './diagnostics'
