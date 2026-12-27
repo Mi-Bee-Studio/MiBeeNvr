@@ -2702,6 +2702,7 @@
   "settings.p2p.bindHint": "Отсканируйте в приложении MiBee Scout, чтобы привязать аккаунт приложения к этой учётной записи администратора NVR; лимит выдаёт сервер.",
   "settings.p2p.bindQrLabel": "QR-код привязки NVR",
   "settings.p2p.bindQrExpired": "Срок действия QR-кода истёк",
+  "settings.p2p.bindQrAutoRefreshing": "Срок действия QR-кода истёк, автообновление…",
   "settings.p2p.bindQrExpiresIn": "Действует ещё {time}",
   "settings.p2p.bindQrRefresh": "Обновить QR-код",
   "settings.p2p.bindLocalAccount": "Учётная запись NVR",

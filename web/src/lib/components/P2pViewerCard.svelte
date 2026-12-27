@@ -66,9 +66,6 @@
       <h3 class="text-sm font-semibold th-text-primary flex items-center gap-2">
         <Smartphone size={16} class="text-accent" />
         {t('dashboard.p2p.title')}
-        {#if status.associ_name}
-          <span class="text-xs th-text-muted font-normal">· {status.associ_name}</span>
-        {/if}
       </h3>
       {#if viewers.length > 1}
         <span class="text-[11px] px-2 py-0.5 rounded-full font-medium th-bg-tertiary th-text-muted">

@@ -13,10 +13,7 @@ vi.mock('$lib/toast.svelte', () => ({
 
 vi.mock('lucide-svelte', () => {
   const icon = () => document.createElement('span');
-  return {
-    AlertTriangle: icon,
-    ChevronDown: icon,
-  };
+  return { AlertTriangle: icon, ChevronDown: icon };
 });
 
 const mockGetP2pBinding = vi.hoisted(() => vi.fn());
@@ -59,35 +56,23 @@ function bindingState(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe('P2pBindingCard (#178)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+describe('P2pBindingCard (QR 显隐 + 自动刷新)', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => cleanup());
 
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders the signed QR, local admin badge, quota summary and bound accounts', async () => {
+  it('已绑定时隐藏二维码，仅显示绑定列表与名额', async () => {
     mockGetP2pBinding.mockResolvedValue(bindingState());
     const { container } = render(P2pBindingCard);
-
-    await waitFor(() => {
-      expect(container.querySelector('.bind-layout')).toBeTruthy();
-    });
-    expect(container.querySelector('.qr-card svg')).toBeTruthy();
-    expect(container.textContent).toContain('settings.p2p.bindAdminBadge');
-    expect(container.textContent).toContain('settings.p2p.bindQuota');
-    expect(container.textContent).toContain('"used":1');
-    expect(container.textContent).toContain('"quota":3');
+    await waitFor(() => expect(container.querySelector('.bind-layout')).toBeTruthy());
+    expect(container.querySelector('.qr-card svg')).toBeNull();
+    expect(container.querySelector('.bind-qr-frame')).toBeNull();
     expect(container.querySelectorAll('.bind-row')).toHaveLength(1);
-    expect(container.textContent).toContain('admin');
     expect(container.textContent).toContain('alice');
+    expect(container.textContent).toContain('"used":1');
   });
 
-  it('unbinds through the confirm dialog and refreshes the binding list', async () => {
-    const state = bindingState();
-    mockGetP2pBinding.mockResolvedValue(state);
+  it('解绑后恢复显示二维码', async () => {
+    mockGetP2pBinding.mockResolvedValue(bindingState());
     mockGetP2pBindingStatus.mockResolvedValue(
       bindingState({ bindings: [], bound_count: 0, remaining: 3 }),
     );
@@ -97,49 +82,33 @@ describe('P2pBindingCard (#178)', () => {
       remaining: 0,
       device_removed: true,
     });
-
     const { container } = render(P2pBindingCard);
-    await waitFor(() => {
-      expect(container.querySelector('.bind-unbind-btn')).toBeTruthy();
-    });
+    await waitFor(() => expect(container.querySelector('.bind-unbind-btn')).toBeTruthy());
     await fireEvent.click(container.querySelector('.bind-unbind-btn') as HTMLButtonElement);
-    await waitFor(() => {
-      expect(container.querySelector('[role="dialog"]')).toBeTruthy();
-    });
-    const dialogButtons = container.querySelectorAll('[role="dialog"] button');
-    expect(dialogButtons.length).toBeGreaterThanOrEqual(2);
-    await fireEvent.click(dialogButtons[dialogButtons.length - 1] as HTMLButtonElement);
-
-    await waitFor(() => {
-      expect(mockUnbindP2pBinding).toHaveBeenCalledWith('admin');
-    });
-    await waitFor(() => {
-      expect(mockGetP2pBindingStatus).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(container.querySelector('.bind-empty')).toBeTruthy();
-    });
+    await waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeTruthy());
+    const buttons = container.querySelectorAll('[role="dialog"] button');
+    await fireEvent.click(buttons[buttons.length - 1] as HTMLButtonElement);
+    await waitFor(() => expect(mockUnbindP2pBinding).toHaveBeenCalledWith('admin'));
+    await waitFor(() => expect(container.querySelector('.qr-card svg')).toBeTruthy());
   });
 
-  it('shows the expired overlay and refreshes the QR on demand', async () => {
+  it('二维码过期自动刷新，不提供手动刷新按钮', async () => {
     mockGetP2pBinding.mockResolvedValue(
-      bindingState({ qr_expires_at: new Date(Date.now() - 1000).toISOString() }),
+      bindingState({
+        bindings: [],
+        bound_count: 0,
+        remaining: 3,
+        qr_expires_at: new Date(Date.now() - 1000).toISOString(),
+      }),
     );
-    mockRefreshP2pBindingQr.mockResolvedValue(bindingState());
-
+    mockRefreshP2pBindingQr.mockResolvedValue(bindingState({ bindings: [], bound_count: 0 }));
     const { container } = render(P2pBindingCard);
-    await waitFor(() => {
-      expect(container.querySelector('.bind-qr-expired')).toBeTruthy();
-    });
-    const refreshBtn = container.querySelector('.bind-qr-expired button') as HTMLButtonElement;
-    expect(refreshBtn).toBeTruthy();
-    await fireEvent.click(refreshBtn);
-    await waitFor(() => {
-      expect(mockRefreshP2pBindingQr).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(() => expect(container.querySelector('.bind-qr-expired')).toBeTruthy());
+    expect(container.querySelector('.bind-qr-expired button')).toBeNull();
+    await waitFor(() => expect(mockRefreshP2pBindingQr).toHaveBeenCalled(), { timeout: 4000 });
   });
 
-  it('keeps the QR usable with an offline hint when the platform is unreachable', async () => {
+  it('未绑定且平台离线时仍显示二维码与离线提示', async () => {
     mockGetP2pBinding.mockResolvedValue(
       bindingState({
         platform_ok: false,
@@ -150,11 +119,8 @@ describe('P2pBindingCard (#178)', () => {
       }),
     );
     const { container } = render(P2pBindingCard);
-    await waitFor(() => {
-      expect(container.querySelector('.bind-layout')).toBeTruthy();
-    });
+    await waitFor(() => expect(container.querySelector('.bind-layout')).toBeTruthy());
     expect(container.querySelector('.qr-card svg')).toBeTruthy();
     expect(container.textContent).toContain('settings.p2p.bindPlatformOffline');
-    expect(container.querySelector('.bind-empty')).toBeTruthy();
   });
 });

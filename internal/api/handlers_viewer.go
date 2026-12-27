@@ -160,10 +160,11 @@ func (h *Handler) handleViewerCameras(w http.ResponseWriter, r *http.Request) {
 		status = h.camMgr.Status()
 	}
 	type viewerCamera struct {
-		ID     string               `json:"id"`
-		Name   string               `json:"name"`
-		Status model.RecorderStatus `json:"status"`
-		Group  string               `json:"group,omitempty"`
+		ID       string               `json:"id"`
+		Name     string               `json:"name"`
+		Status   model.RecorderStatus `json:"status"`
+		Group    string               `json:"group,omitempty"`
+		Protocol string               `json:"protocol,omitempty"` // App PTZ 能力分流（xiaomi/gb28181/onvif）
 	}
 	out := make([]viewerCamera, 0, len(cameras))
 	for _, c := range cameras {
@@ -174,7 +175,10 @@ func (h *Handler) handleViewerCameras(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			st = model.StatusStopped
 		}
-		out = append(out, viewerCamera{ID: c.ID, Name: c.Name, Status: st, Group: c.GroupName})
+		out = append(out, viewerCamera{
+			ID: c.ID, Name: c.Name, Status: st,
+			Group: c.GroupName, Protocol: c.Protocol,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cameras": out, "count": len(out)})
 }

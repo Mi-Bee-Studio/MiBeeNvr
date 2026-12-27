@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2p"
 )
@@ -190,10 +191,47 @@ func (h *Handler) serveP2PBindingView(w http.ResponseWriter, r *http.Request, wi
 					view.Quota = quota
 				}
 				view.Remaining = max(0, view.Quota-view.BoundCount)
+				h.syncLegacyAssociation(bindings)
 			}
 		}
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+// syncLegacyAssociation keeps the legacy M1 association.display_name slot in
+// sync with live platform bindings (#178 QR binding). Without this, switching
+// the bound App account leaves the old p2p-test name in /api/p2p/viewer.
+func (h *Handler) syncLegacyAssociation(bindings []p2pBindingEntryView) {
+	if h.config == nil {
+		return
+	}
+	want := ""
+	if len(bindings) > 0 {
+		want = bindings[0].AppAccountID
+	}
+	cur := ""
+	if h.config.P2P.Association != nil && h.config.P2P.Association.Confirmed != nil {
+		cur = h.config.P2P.Association.Confirmed.DisplayName
+	}
+	if want == cur {
+		return
+	}
+	if want == "" {
+		h.config.P2P.Association = nil
+	} else {
+		h.config.P2P.Association = &config.P2PAssociationState{
+			Confirmed: &config.P2PAssociationEntry{
+				PlatformUserID:   want,
+				PlatformUsername: want,
+				DisplayName:      want,
+				RequestID:        h.config.P2P.PeerID,
+				At:               time.Now().UTC(),
+			},
+		}
+	}
+	if err := h.saveAssociation(); err != nil {
+		logger.Warn("sync legacy p2p association failed", "error", err)
+	}
 }
 
 func fetchPlatformBindings(ctx context.Context, base, access string) ([]p2pBindingEntryView, int, error) {

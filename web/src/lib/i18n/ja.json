@@ -2702,6 +2702,7 @@
   "settings.p2p.bindHint": "蜂探アプリでスキャンし、この NVR 管理者アカウントにアプリのアカウントを紐付けます。連携上限はサーバーが発行します。",
   "settings.p2p.bindQrLabel": "NVR 連携 QR コード",
   "settings.p2p.bindQrExpired": "QR コードの有効期限が切れました",
+  "settings.p2p.bindQrAutoRefreshing": "QR コードの有効期限が切れました。自動更新中…",
   "settings.p2p.bindQrExpiresIn": "残り有効時間 {time}",
   "settings.p2p.bindQrRefresh": "QR コードを更新",
   "settings.p2p.bindLocalAccount": "この NVR の承認アカウント",

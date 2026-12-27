@@ -2702,6 +2702,7 @@
   "settings.p2p.bindHint": "Scan with the MiBee Scout app to bind your app account to this NVR admin account; the quota is issued by the server.",
   "settings.p2p.bindQrLabel": "NVR binding QR code",
   "settings.p2p.bindQrExpired": "QR code expired",
+  "settings.p2p.bindQrAutoRefreshing": "QR code expired, refreshing automatically…",
   "settings.p2p.bindQrExpiresIn": "Expires in {time}",
   "settings.p2p.bindQrRefresh": "Refresh QR code",
   "settings.p2p.bindLocalAccount": "Authorized NVR account",

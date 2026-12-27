@@ -63,11 +63,12 @@ describe('P2pViewerCard', () => {
       viewer: mkViewer(),
       viewers: [mkViewer()],
     }));
-    const { getByText } = render(P2pViewerCard);
+    const { getByText, container } = render(P2pViewerCard);
     await vi.advanceTimersByTimeAsync(50);
     await waitFor(() => expect(getByText('198.51.100.21:40001')).toBeTruthy());
     expect(getByText('Relay')).toBeTruthy();
     expect(getByText('87 ms')).toBeTruthy();
+    expect(container.textContent).not.toContain('小米手机 · 阿明');
   });
 
   it('多观众：每台 App 各自渲染 + 台数徽标（2026-10-09 需求）', async () => {

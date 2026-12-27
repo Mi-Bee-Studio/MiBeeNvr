@@ -2702,6 +2702,7 @@
   "settings.p2p.bindHint": "用蜂探 App 扫码，把 App 账号绑定到当前 NVR 管理员账号；名额由服务器授权下发。",
   "settings.p2p.bindQrLabel": "NVR 绑定二维码",
   "settings.p2p.bindQrExpired": "二维码已过期",
+  "settings.p2p.bindQrAutoRefreshing": "二维码已过期，正在自动刷新…",
   "settings.p2p.bindQrExpiresIn": "有效期剩余 {time}",
   "settings.p2p.bindQrRefresh": "刷新二维码",
   "settings.p2p.bindLocalAccount": "本机授权账号",

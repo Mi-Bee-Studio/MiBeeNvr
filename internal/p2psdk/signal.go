@@ -30,7 +30,7 @@ const writeTimeout = 10 * time.Second
 // test's keepalive goroutine may still read it while the next test writes it.
 var (
 	keepaliveMu       sync.Mutex
-	keepaliveInterval = 15 * time.Second
+	keepaliveInterval = 10 * time.Second
 )
 
 func currentKeepaliveInterval() time.Duration {
