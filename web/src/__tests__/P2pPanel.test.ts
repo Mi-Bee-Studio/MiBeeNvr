@@ -102,18 +102,17 @@ describe('P2pPanel (只显示绑定/连接状态，不暴露服务器与凭据)'
     }
     expect(container.textContent).not.toContain('wss://signal.example.com/signal');
     expect(container.textContent).not.toContain('nvr-svc');
-    expect(container.textContent).toContain('2 / 5');
     expect(container.textContent).toContain('settings.p2p.online');
     expect(settingsForm.isDirty('p2p')).toBe(false);
   });
 
-  it('安装 license 文档仍可用', async () => {
+  it('不显示客户端配额/上限来源/授权状态/License 文档与关联确认', async () => {
     const { container } = await renderPanel();
-    mockInstallLicense.mockResolvedValue({ ...sampleLicense, state: 'expiring' });
-    const doc = container.querySelector('#license-document') as HTMLTextAreaElement;
-    await fireEvent.input(doc, { target: { value: 'doc.sig' } });
-    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('licenseInstall')) as HTMLButtonElement;
-    await fireEvent.click(btn);
-    await waitFor(() => expect(mockInstallLicense).toHaveBeenCalledWith(expect.objectContaining({ document: 'doc.sig' })));
+    expect(container.textContent).not.toContain('2 / 5');
+    expect(container.textContent).not.toContain('settings.p2p.capSource.license');
+    expect(container.textContent).not.toContain('settings.p2p.licenseStateValue.valid');
+    expect(container.querySelector('#license-document')).toBeNull();
+    expect(container.textContent).not.toContain('settings.p2p.assocTitle');
+    expect(container.textContent).toContain('settings.p2p.online');
   });
 });
