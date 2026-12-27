@@ -162,7 +162,7 @@ type SignalingConfig struct {
 // client never instant-fails an operation.
 const (
 	DefaultHandshakeTimeout   = 15 * time.Second
-	DefaultReadTimeout        = 30 * time.Second
+	DefaultReadTimeout        = 45 * time.Second
 	DefaultTransportTimeout   = 15 * time.Second
 	DefaultSessionIdleTimeout = 15 * time.Minute
 )
