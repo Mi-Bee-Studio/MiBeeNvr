@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
@@ -30,14 +31,16 @@ type p2pAgent struct {
 	onEvent        func(p2p.Event)    // 链路事件外流（仪表盘连接记录；可空）
 	recorder       *metrics.Metrics   // ICE 遥测进 /metrics（可空）
 
-	parentCtx      context.Context
-	started        bool
-	mgr            *p2p.Manager
-	bindingMu      sync.Mutex
-	bindingState   [3]int // bound, quota, digest-rev marker (digest stored below)
-	bindingDigest  string
-	onServerUpdate func()
-	heartbeatSink  func(*peer.HeartbeatExt, int, bool, string)
+	parentCtx        context.Context
+	bindingCancel    context.CancelFunc
+	bindingRefresher func(context.Context) error
+	started          bool
+	mgr              *p2p.Manager
+	bindingMu        sync.Mutex
+	bindingState     [3]int // bound, quota, digest-rev marker (digest stored below)
+	bindingDigest    string
+	onServerUpdate   func()
+	heartbeatSink    func(*peer.HeartbeatExt, int, bool, string)
 }
 
 // Name 实现 app.Service。
@@ -50,6 +53,11 @@ func (a *p2pAgent) Start(ctx context.Context) error {
 	a.parentCtx = ctx
 	a.started = true
 	a.spawnLocked()
+	if a.bindingRefresher != nil {
+		syncCtx, cancel := context.WithCancel(ctx)
+		a.bindingCancel = cancel
+		go a.runBindingSync(syncCtx)
+	}
 	return nil
 }
 
@@ -57,6 +65,10 @@ func (a *p2pAgent) Start(ctx context.Context) error {
 func (a *p2pAgent) Stop() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.bindingCancel != nil {
+		a.bindingCancel()
+		a.bindingCancel = nil
+	}
 	if a.mgr != nil {
 		a.mgr.Stop()
 		a.mgr = nil
@@ -164,8 +176,23 @@ func registerP2PService(a *App, deps *appDeps) error {
 			}
 		}()
 	}
-	if err := a.Register(agent); err != nil {
-		return err
+	agent.bindingRefresher = deps.handler.RefreshBindingState
+	return a.Register(agent)
+}
+
+// runBindingSync keeps the authoritative binding mirror fresh even with no
+// browser open; the cached short-lived device token prevents re-enroll storms.
+func (a *p2pAgent) runBindingSync(ctx context.Context) {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		if err := a.bindingRefresher(ctx); err != nil {
+			slog.Debug("p2p binding sync deferred", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
-	return a.Register(&p2pBindingSyncService{handler: deps.handler})
 }
