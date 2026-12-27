@@ -2770,5 +2770,12 @@
   "cameras.cleanupUnused.done": "Удалено неактивных камер: {count}",
   "cameras.cleanupUnused.partial": "Удалено: {deleted}, не удалось: {failed}",
   "cameras.cleanupUnused.none": "Нет неактивных камер для очистки",
-  "cameras.cleanupUnused.failed": "Не удалось очистить неактивные камеры"
+  "cameras.cleanupUnused.failed": "Не удалось очистить неактивные камеры",
+  "settings.p2p.bindingSummary": "Привязано локальных учётных записей: {bound} / {quota}",
+  "settings.p2p.bound": "Привязано",
+  "settings.p2p.diagExport": "Экспорт диагностики",
+  "settings.p2p.noBinding": "Нет привязок; постоянное соединение отключено",
+  "dashboard.p2pHeartbeatTitle": "Пульс удалённого соединения",
+  "dashboard.p2pAccountTitle": "Качество соединения по локальным учётным записям",
+  "dashboard.p2pConnectStats": "Запросы {requests} · Успех {success} · Отказы {rejected}"
 }

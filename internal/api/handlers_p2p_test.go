@@ -16,11 +16,18 @@ import (
 
 // fakeP2PAgent 记录 Apply 收到的配置，回放可脚本快照。
 type fakeP2PAgent struct {
-	applied []config.P2PConfig
-	snap    p2p.StatusSnapshot
+	bound, quota int
+	digest       string
+	active       bool
+	applied      []config.P2PConfig
+	snap         p2p.StatusSnapshot
 }
 
 func (f *fakeP2PAgent) Status() p2p.StatusSnapshot { return f.snap }
+
+func (f *fakeP2PAgent) SetBindingState(bound, quota int, digest string) {
+	f.bound, f.quota, f.digest, f.active = bound, quota, digest, bound > 0
+}
 
 func (f *fakeP2PAgent) Apply(cfg config.P2PConfig) {
 	f.applied = append(f.applied, cfg)

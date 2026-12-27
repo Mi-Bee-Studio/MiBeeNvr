@@ -10,6 +10,13 @@ import (
 //
 //nolint:govet // fieldalignment: 剩 8B 填充差，整struct重排会毁掉按语义分组的字段注释
 type SignalingConfig struct {
+	// HeartbeatProvider optionally supplies the dynamic ext payload carried
+	// on every app-level ping (binding count, quota, update_pending, rev).
+	HeartbeatProvider func() *HeartbeatExt
+	// OnHeartbeatExt observes ext fields from incoming ping/pong messages so
+	// the host can act on update_ack / server_update_pending.
+	OnHeartbeatExt func(*HeartbeatExt)
+
 	// OnReconnect is called after the signaling link is successfully
 	// re-established following a drop. Optional.
 	OnReconnect func()

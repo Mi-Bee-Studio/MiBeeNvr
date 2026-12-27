@@ -9,10 +9,12 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2p"
+	peer "github.com/Mi-Bee-Studio/MiBeeNvr/internal/p2psdk"
 )
 
 // p2pAgent 持有当前 p2p.Manager 并支持运行中换配置（Apply）。
@@ -29,9 +31,16 @@ type p2pAgent struct {
 	onEvent        func(p2p.Event)    // 链路事件外流（仪表盘连接记录；可空）
 	recorder       *metrics.Metrics   // ICE 遥测进 /metrics（可空）
 
-	parentCtx context.Context
-	started   bool
-	mgr       *p2p.Manager
+	parentCtx        context.Context
+	bindingCancel    context.CancelFunc
+	bindingRefresher func(context.Context) error
+	started          bool
+	mgr              *p2p.Manager
+	bindingMu        sync.Mutex
+	bindingState     [3]int // bound, quota, digest-rev marker (digest stored below)
+	bindingDigest    string
+	onServerUpdate   func()
+	heartbeatSink    func(*peer.HeartbeatExt, int, bool, string)
 }
 
 // Name 实现 app.Service。
@@ -44,6 +53,11 @@ func (a *p2pAgent) Start(ctx context.Context) error {
 	a.parentCtx = ctx
 	a.started = true
 	a.spawnLocked()
+	if a.bindingRefresher != nil {
+		syncCtx, cancel := context.WithCancel(ctx)
+		a.bindingCancel = cancel
+		go a.runBindingSync(syncCtx)
+	}
 	return nil
 }
 
@@ -51,6 +65,10 @@ func (a *p2pAgent) Start(ctx context.Context) error {
 func (a *p2pAgent) Stop() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.bindingCancel != nil {
+		a.bindingCancel()
+		a.bindingCancel = nil
+	}
 	if a.mgr != nil {
 		a.mgr.Stop()
 		a.mgr = nil
@@ -71,6 +89,19 @@ func (a *p2pAgent) Apply(cfg config.P2PConfig) {
 	}
 	if a.started {
 		a.spawnLocked()
+	}
+}
+
+// SetBindingState forwards the authoritative binding count/quota to the live
+// Manager (or remembers it until the next Manager spawn).
+func (a *p2pAgent) SetBindingState(bound, quota int, digest string) {
+	a.bindingMu.Lock()
+	a.bindingState = [3]int{bound, quota, 0}
+	a.bindingDigest = digest
+	mgr := a.mgr
+	a.bindingMu.Unlock()
+	if mgr != nil {
+		mgr.SetBindingState(bound, quota, digest)
 	}
 }
 
@@ -100,6 +131,20 @@ func (a *p2pAgent) spawnLocked() {
 		a.tokenStatePath, a.logger, a.gate)
 	// 连接记录外流（Start 前设置，Manager 内无锁竞争）。
 	a.mgr.OnEvent = a.onEvent
+	a.mgr.SetHeartbeatObserver(func(ext *peer.HeartbeatExt, ok bool, reason string) {
+		if a.heartbeatSink != nil {
+			a.heartbeatSink(ext, 0, ok, reason)
+		}
+	})
+	a.mgr.SetServerUpdateHandler(func(_ *peer.HeartbeatExt) {
+		if a.onServerUpdate != nil {
+			a.onServerUpdate()
+		}
+	})
+	a.bindingMu.Lock()
+	bound, quota, digest := a.bindingState[0], a.bindingState[1], a.bindingDigest
+	a.bindingMu.Unlock()
+	a.mgr.SetBindingState(bound, quota, digest)
 	// ICE 遥测 → Prometheus（#12；nil 安全——未接线只进状态快照）。
 	a.mgr.SetMetrics(a.recorder)
 	a.mgr.Start(a.parentCtx)
@@ -123,5 +168,31 @@ func registerP2PService(a *App, deps *appDeps) error {
 		recorder:       deps.metrics,
 	}
 	deps.handler.SetP2PAgent(agent)
+	agent.heartbeatSink = deps.handler.RecordP2pHeartbeat
+	agent.onServerUpdate = func() {
+		go func() {
+			if err := deps.handler.RefreshBindingState(context.Background()); err != nil {
+				slog.Warn("p2p binding refresh after server update failed", "error", err)
+			}
+		}()
+	}
+	agent.bindingRefresher = deps.handler.RefreshBindingState
 	return a.Register(agent)
+}
+
+// runBindingSync keeps the authoritative binding mirror fresh even with no
+// browser open; the cached short-lived device token prevents re-enroll storms.
+func (a *p2pAgent) runBindingSync(ctx context.Context) {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		if err := a.bindingRefresher(ctx); err != nil {
+			slog.Debug("p2p binding sync deferred", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

@@ -269,3 +269,57 @@ export async function unbindP2pBinding(nvrAccount: string): Promise<P2pBindingUn
     body: JSON.stringify({ nvr_account: nvrAccount }),
   });
 }
+
+// --- Authoritative binding mirror + dashboard metrics ---
+
+export interface P2pBindingMirror {
+  bindings: P2pBindingEntry[];
+  bound_count: number;
+  quota: number;
+  remaining: number;
+  quota_source?: string;
+  quota_revision?: number;
+  bindings_digest?: string;
+  synced_at?: string;
+  platform_ok: boolean;
+  platform_error?: string;
+}
+
+export interface P2pHeartbeatSample {
+  at: number;
+  heartbeat_ok: boolean;
+  rtt_ms?: number;
+  online: boolean;
+  bound_count: number;
+  quota: number;
+  reason?: string;
+}
+
+export interface P2pAccountMetrics {
+  nvr_account: string;
+  app_account: string;
+  connect_requests: number;
+  connect_success: number;
+  connect_rejected: number;
+  last_rtt_ms?: number;
+  last_mode?: string;
+  last_kbps_down?: number;
+  last_kbps_up?: number;
+  last_event?: string;
+  last_at?: number;
+}
+
+export interface P2pMetricsResponse {
+  heartbeat: P2pHeartbeatSample[];
+  accounts: P2pAccountMetrics[];
+  bound: number;
+  quota: number;
+}
+
+export function getP2pBindings(signal?: AbortSignal): Promise<P2pBindingMirror> {
+  return apiRequest<P2pBindingMirror>('/p2p/bindings', { signal });
+}
+
+export function getP2pMetrics(hours = 24, signal?: AbortSignal): Promise<P2pMetricsResponse> {
+  return apiRequest<P2pMetricsResponse>(`/p2p/metrics?hours=${hours}`, { signal });
+}

@@ -467,7 +467,11 @@ func (sc *signalingClient) keepaliveLoop(done <-chan struct{}) {
 			if sc.recentWrite() {
 				continue
 			}
-			ping, err := Marshal(MessageTypePing, Ping{Timestamp: time.Now().UnixMilli()})
+			out := Ping{Timestamp: time.Now().UnixMilli()}
+			if sc.cfg.HeartbeatProvider != nil {
+				out.Ext = sc.cfg.HeartbeatProvider()
+			}
+			ping, err := Marshal(MessageTypePing, out)
 			if err != nil {
 				return
 			}

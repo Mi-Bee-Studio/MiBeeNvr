@@ -14,6 +14,7 @@
   import { getMiBeeVisionConnected } from '$lib/mibeevision-status';
   import AiStatusCard from '$lib/components/AiStatusCard.svelte';
   import P2pViewerCard from '$lib/components/P2pViewerCard.svelte';
+  import P2pHealthCharts from '$lib/components/P2pHealthCharts.svelte';
   import ResourceTierCard from '$lib/components/ResourceTierCard.svelte';
   import HealthPanel from '$lib/components/HealthPanel.svelte';
   import { isRouteSuspended } from '$lib/page-lifecycle.svelte';
@@ -841,6 +842,7 @@
     {/if}
     <!-- Secondary status cards -->
     <div class="mt-6 space-y-4">
+      <P2pHealthCharts />
       <P2pViewerCard />
       <AiStatusCard />
       <ResourceTierCard />

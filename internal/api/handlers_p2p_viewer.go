@@ -134,6 +134,7 @@ const p2pLinkEventCap = 200
 // RecordP2pLinkEvent 收一条链路事件（internal/app 经 Manager.OnEvent 接线）：
 // 落内存环 + 追加 events.jsonl（连接处理记录，重启后仍可查）。
 func (h *Handler) RecordP2pLinkEvent(ev p2p.Event) {
+	h.recordP2pLinkMetric(ev.Type, ev.Detail)
 	e := p2pLinkEvent{At: ev.At, Type: ev.Type, SessionID: ev.SessionID, Detail: ev.Detail}
 	h.p2pEventsMu.Lock()
 	h.p2pEvents = append(h.p2pEvents, e)

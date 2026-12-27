@@ -1,6 +1,6 @@
 package api
 
-// goldenRoutes returns the pinned route surface (342 entries; +2 xiaomi QR login 2026-12-18, +2 transcoding reprobe/diagnostics 2026-12-19, +1 xiaomi QR image proxy 2026-12-20, +4 p2p QR binding 2026-12-21, +2 manual unused-camera cleanup 2026-12-25, +4 xiaomi control/events/SOAP proxy 2026-12-25, +4 xiaomi SD card / RDT playback 2026-12-26).
+// goldenRoutes returns the pinned route surface (344 entries; +2 xiaomi QR login 2026-12-18, +2 transcoding reprobe/diagnostics 2026-12-19, +1 xiaomi QR image proxy 2026-12-20, +4 p2p QR binding 2026-12-21, +2 manual unused-camera cleanup 2026-12-25, +4 xiaomi control/events/SOAP proxy 2026-12-25, +4 xiaomi SD card / RDT playback 2026-12-26).
 // Regenerate after an intentional route change: empty this list, run
 // TestRoutesGolden, and copy the reported "added" lines back verbatim.
 func goldenRoutes() []string {
@@ -131,6 +131,8 @@ func goldenRoutes() []string {
 		"GET /api/p2p/association",
 		"GET /api/p2p/binding",
 		"GET /api/p2p/binding/status",
+		"GET /api/p2p/bindings",
+		"GET /api/p2p/metrics",
 		"GET /api/p2p/status",
 		"GET /api/p2p/viewer",
 		"GET /api/protocols",

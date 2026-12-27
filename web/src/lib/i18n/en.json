@@ -2770,5 +2770,12 @@
   "cameras.cleanupUnused.done": "Deleted {count} unused camera(s)",
   "cameras.cleanupUnused.partial": "Deleted {deleted}, failed {failed}",
   "cameras.cleanupUnused.none": "No unused cameras to clean up",
-  "cameras.cleanupUnused.failed": "Failed to clean up unused cameras"
+  "cameras.cleanupUnused.failed": "Failed to clean up unused cameras",
+  "settings.p2p.bindingSummary": "{bound} / {quota} local accounts bound",
+  "settings.p2p.bound": "Bound",
+  "settings.p2p.diagExport": "Export diagnostics",
+  "settings.p2p.noBinding": "No account bound; remote long connection is inactive",
+  "dashboard.p2pHeartbeatTitle": "Remote heartbeat",
+  "dashboard.p2pAccountTitle": "Connection quality by local account",
+  "dashboard.p2pConnectStats": "Requests {requests} · Success {success} · Rejected {rejected}"
 }

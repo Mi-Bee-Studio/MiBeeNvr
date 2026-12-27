@@ -43,6 +43,9 @@ type Input struct {
 	// ConfigSummary must contain only counts, enums and booleans. It is still
 	// passed through Redact as defence in depth.
 	ConfigSummary map[string]any
+	// ExtraFiles carries optional read-only diagnostic sections (already
+	// redacted by the caller); Collect passes them through unchanged.
+	ExtraFiles []File
 }
 
 // Collect assembles the bundle in memory. Total size is bounded by the inputs
@@ -94,6 +97,7 @@ func Collect(now time.Time, in Input) ([]File, error) {
 		files = append(files, File{Name: doc.name, Data: append(raw, '\n')})
 	}
 
+	files = append(files, in.ExtraFiles...)
 	files = append(files, File{Name: "README.txt", Data: []byte(readme)})
 	return files, nil
 }

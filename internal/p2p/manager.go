@@ -196,6 +196,13 @@ type Manager struct {
 	disconnectedAt atomic.Int64 // unix nano; 0 = 从未断线或已恢复
 	redial         chan struct{}
 	online         atomic.Bool
+	// 绑定驱动长连生命周期（#95）：无绑定时不拨号、不保活；
+	// 默认 true 保持既有未接入绑定同步的老部署行为。
+	bindingActive  atomic.Bool
+	hbMu           sync.Mutex
+	hbExt          peer.HeartbeatExt
+	serverUpdateFn func(*peer.HeartbeatExt)
+	heartbeatObs   func(*peer.HeartbeatExt, bool, string)
 
 	// configErr 持有最近一次**配置级**失败（当前唯一来源
 	// ErrIdentityPlaneMoved）。nil = 无配置错误；成功铸造即清空。
@@ -261,7 +268,7 @@ func New(cfg config.P2PConfig, localAddr, tokenStatePath string, logger *slog.Lo
 		tokens.SetReenroll(EnrollHTTPBase(cfg.ServerURL), cfg.ProductID, cfg.PeerID,
 			cfg.DeviceKeyPath, logger)
 	}
-	return &Manager{
+	m := &Manager{
 		cfg:       cfg,
 		localAddr: localAddr,
 		tokens:    tokens,
@@ -272,6 +279,8 @@ func New(cfg config.P2PConfig, localAddr, tokenStatePath string, logger *slog.Lo
 		clients:   make(map[*tunnel.Tunnel]struct{}),
 		ice:       make(map[string]ICEStats),
 	}
+	m.bindingActive.Store(true)
+	return m
 }
 
 // SetMetrics 接 Prometheus 记录器（可选；nil 安全——未接线时 ICE 遥测
@@ -346,6 +355,15 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		lastStart = time.Now()
 
+		// 绑定门控：全部解绑后关闭长连、停止心跳，首绑立即恢复。
+		if !m.bindingActive.Load() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(watchInterval):
+			}
+			continue
+		}
 		// 授权门控：未获放行则不铸 token 不拨号，周期复查待
 		// 授权热生效（API 安装新文档后自动恢复）。
 		if !m.gateAllowed() {
@@ -405,13 +423,15 @@ func (m *Manager) runSession(ctx context.Context, jwt string) error {
 		ServerURL: m.cfg.ServerURL,
 		// 联邦就近选点（#21）：拉 /api/nodes 并发 RTT 探测定节点，任何
 		// 失败硬回退 ServerURL；缺省空 = 单节点行为不变（SDK 侧语义）。
-		NodesURL:      m.cfg.NodesURL,
-		JWT:           jwt,
-		ProductID:     m.cfg.ProductID,
-		PeerID:        m.cfg.PeerID,
-		Role:          peer.RoleDevice,
-		DeviceKeyPath: m.cfg.DeviceKeyPath,
-		Logger:        m.logger,
+		NodesURL:          m.cfg.NodesURL,
+		JWT:               jwt,
+		ProductID:         m.cfg.ProductID,
+		PeerID:            m.cfg.PeerID,
+		Role:              peer.RoleDevice,
+		DeviceKeyPath:     m.cfg.DeviceKeyPath,
+		Logger:            m.logger,
+		HeartbeatProvider: m.heartbeatExt,
+		OnHeartbeatExt:    m.OnHeartbeatExt,
 		// 信令重连梯子的逐次重铸：连接活着时 token 过期无害（服务器只
 		// 在 hello 验），但任何掉线后重连都会被旧 token 卡死（2026-10-14
 		// 生产：服务器重启 → 梯子拿过期 token 死循环 23 分钟直到人工重启）。
@@ -590,6 +610,11 @@ func (m *Manager) runSession(ctx context.Context, jwt string) error {
 		case <-time.After(watchInterval):
 			// 会话中途授权失效（过期/吊销换钥）：优雅退出本会话，外层
 			// Run 循环的门控检查会停拨等待；续期后自动重拨。
+			if !m.bindingActive.Load() {
+				m.logger.Info("no active bindings; closing signaling long connection")
+				m.online.Store(false)
+				return nil
+			}
 			if !m.gateAllowed() {
 				m.logger.Warn("license no longer allows p2p; tearing down session",
 					"license_state", m.gate.State())
