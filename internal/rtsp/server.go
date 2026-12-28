@@ -29,6 +29,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/format/rtpmjpeg"
 	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
 
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/config"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 )
@@ -411,6 +412,13 @@ func NewServer(cfg Config, provider StreamProvider) *Server {
 	}
 	if cfg.ListenFn != nil {
 		s.gs.Listen = cfg.ListenFn
+	} else {
+		// Pin the socket family to the address: a literal IPv4 host (fnOS
+		// defaults to 0.0.0.0) must stay AF_INET instead of Go's implicit
+		// dual-stack [::] wildcard.
+		s.gs.Listen = func(_, address string) (net.Listener, error) {
+			return net.Listen(config.ListenNetwork(address), address)
+		}
 	}
 	return s
 }

@@ -70,6 +70,20 @@ func newTestServer(t *testing.T) (*Server, *storage.DB) {
 	return srv, db
 }
 
+// The FTP control listener must be AF_INET for a literal IPv4 wildcard:
+// net.Listen("tcp", "0.0.0.0:2121") upgrades to the dual-stack [::] wildcard,
+// which fnOS store review flagged as public IPv6 exposure.
+func TestListenIPv4Wildcard(t *testing.T) {
+	srv, _ := newTestServer(t)
+	srv.addr = "0.0.0.0:0"
+	ln, err := srv.listen()
+	require.NoError(t, err)
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	require.NotNil(t, addr.IP.To4(), "expected IPv4 wildcard, got %s", addr)
+}
+
 func TestNewServer(t *testing.T) {
 	srv, _ := newTestServer(t)
 
