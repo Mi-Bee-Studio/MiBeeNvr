@@ -22,6 +22,7 @@ interface MockDecoderInstance {
   close: ReturnType<typeof vi.fn>;
   state: string;
   decodeQueueSize: number;
+  ondequeue?: () => void;
   // Saved constructor output/error callbacks so tests can simulate decoded
   // frame delivery (used by the decode-stall watchdog tests).
   _output?: (frame: any) => void;
@@ -39,6 +40,8 @@ function createMockDecoderClass(): any {
     close: ReturnType<typeof vi.fn>;
     state = 'unconfigured';
     decodeQueueSize = 0;
+    _output: (frame: any) => void;
+    _error: (e: Error) => void;
 
     constructor(init: { output: (frame: any) => void; error: (e: Error) => void }) {
       this._output = init.output;
@@ -84,10 +87,15 @@ const H265_SPS = new Uint8Array([
 ]);
 const H265_PPS = new Uint8Array([0x44, 0x01, 0xc1, 0x72, 0xb4, 0x62, 0x40]);
 
+const H264_IDR = new Uint8Array([0x65, 0x88]);
+const H264_DELTA = new Uint8Array([0x41, 0x01]);
+const H265_IDR = new Uint8Array([0x26, 0x01, 0xa0]);
+const H265_DELTA = new Uint8Array([0x02, 0x01, 0xc0]);
+
 function makeH264CodecInfo(): CodecInfo {
   return {
     codec: 'h264',
-    profile: 0x42, // 66 = High
+    profile: 0x42, // Baseline
     level: 0x1e, // 30 = Level 3.0
     sps: H264_SPS,
     pps: H264_PPS,
@@ -276,44 +284,21 @@ describe('Decoder', () => {
       decoder.close();
     });
 
-    it('should include codedWidth and codedHeight in config', async () => {
-      const decoder = new Decoder();
-      const ci = makeH264CodecInfo();
-      await decoder.configure(ci);
-
-      const instance = mockDecoderInstances[0];
-      expect(instance.configure).toHaveBeenCalledWith(
-        expect.objectContaining({
-          codedWidth: 1920,
-          codedHeight: 1080,
-        }),
-      );
-      decoder.close();
-    });
-
-    it('should include description (SPS+PPS) for H.264 in config', async () => {
-      const decoder = new Decoder();
-      const ci = makeH264CodecInfo();
-      await decoder.configure(ci);
-
-      const instance = mockDecoderInstances[0];
-      const callArgs = instance.configure.mock.calls[0][0] as VideoDecoderConfig;
-      expect(callArgs.description).toBeDefined();
-      expect(callArgs.description).toBeInstanceOf(Uint8Array);
-      decoder.close();
-    });
-
-    it('should include description (VPS+SPS+PPS) for H.265 in config', async () => {
-      const decoder = new Decoder();
-      const ci = makeH265CodecInfo();
-      await decoder.configure(ci);
-
-      const instance = mockDecoderInstances[0];
-      const callArgs = instance.configure.mock.calls[0][0] as VideoDecoderConfig;
-      expect(callArgs.description).toBeDefined();
-      expect(callArgs.description).toBeInstanceOf(Uint8Array);
-      decoder.close();
-    });
+    it.each([makeH264CodecInfo(), makeH265CodecInfo()])(
+      'probes and configures $codec in low-latency Annex B mode without fixed dimensions',
+      async (ci) => {
+        const decoder = new Decoder();
+        await decoder.configure(ci);
+        const config = mockDecoderInstances[0].configure.mock.calls[0][0];
+        expect(mockIsConfigSupported).toHaveBeenCalledWith(config);
+        expect(config.optimizeForLatency).toBe(true);
+        // description would select length-prefixed data instead of Annex B.
+        expect(config).not.toHaveProperty('description');
+        expect(config).not.toHaveProperty('codedWidth');
+        expect(config).not.toHaveProperty('codedHeight');
+        decoder.close();
+      },
+    );
 
     it('should reject with error for unsupported codec', async () => {
       mockIsConfigSupported = vi.fn().mockResolvedValue({ supported: false });
@@ -334,13 +319,14 @@ describe('Decoder', () => {
       const ci = makeH264CodecInfo();
       await decoder.configure(ci);
 
-      const nalu1 = new Uint8Array([0x65, 0xaa, 0xbb]);
+      decoder.decode([H264_IDR], 0, true);
+      const nalu1 = new Uint8Array([0x41, 0xaa, 0xbb]);
       const nalu2 = new Uint8Array([0x01, 0xcc, 0xdd]);
       decoder.decode([nalu1, nalu2], 3000, false);
 
       const instance = mockDecoderInstances[0];
-      expect(instance.decode).toHaveBeenCalledTimes(1);
-      const chunk = instance.decode.mock.calls[0][0];
+      expect(instance.decode).toHaveBeenCalledTimes(2);
+      const chunk = instance.decode.mock.calls[1][0];
       expect(chunk).toBeDefined();
       expect(chunk.type).toBe('delta');
       expect(chunk.timestamp).toBe(3000);
@@ -411,23 +397,23 @@ describe('Decoder', () => {
       const ci = makeH264CodecInfo();
       await decoder.configure(ci);
 
-      const nalu = new Uint8Array([0x65, 0x01]);
-      decoder.decode([nalu], 1000, false);
+      decoder.decode([H264_IDR], 0, true);
+      decoder.decode([H264_DELTA], 1000, false);
 
       const instance = mockDecoderInstances[0];
-      const chunk = instance.decode.mock.calls[0][0];
+      const chunk = instance.decode.mock.calls[1][0];
       // 4 start code bytes + 2 payload bytes
       expect(chunk.data.length).toBe(6);
       expect(chunk.data[0]).toBe(0x00);
       expect(chunk.data[3]).toBe(0x01);
-      expect(chunk.data[4]).toBe(0x65);
+      expect(chunk.data[4]).toBe(0x41);
       decoder.close();
     });
 
     it('should not decode when decoder is not configured', () => {
       const decoder = new Decoder();
       // Not calling configure
-      decoder.decode([new Uint8Array([0x65])], 0, false);
+      decoder.decode([H264_IDR], 0, true);
       // Should not crash, silently skip
       expect(mockDecoderInstances.length).toBe(0);
     });
@@ -467,7 +453,7 @@ describe('Decoder', () => {
       const frameCallback = vi.fn();
       decoder.onFrame(frameCallback);
 
-      decoder.decode([new Uint8Array([0x65])], 1000, false);
+      decoder.decode([H264_IDR], 1000, true);
 
       expect(frameCallback).toHaveBeenCalledTimes(1);
       decoder.close();
@@ -499,7 +485,7 @@ describe('Decoder', () => {
       decoder.onFrame((frame: any) => {
         frame.close();
       });
-      decoder.decode([new Uint8Array([0x65])], 0, false);
+      decoder.decode([H264_IDR], 0, true);
 
       // Frame should be closed after callback
       expect(mockFrame.close).toHaveBeenCalledTimes(1);
@@ -538,7 +524,7 @@ describe('Decoder', () => {
       const errorCallback = vi.fn();
       decoder.onError(errorCallback);
 
-      decoder.decode([new Uint8Array([0x65])], 0, false);
+      decoder.decode([H264_IDR], 0, true);
 
       // Error fires synchronously during decode
       expect(errorCallback).toHaveBeenCalledTimes(1);
@@ -654,7 +640,7 @@ describe('Decoder', () => {
       await decoder.configure(ci);
       decoder.close();
 
-      decoder.decode([new Uint8Array([0x65])], 0, false);
+      decoder.decode([H264_IDR], 0, true);
 
       // Should not have called decode on the closed decoder
       const instance = mockDecoderInstances[0];
@@ -663,39 +649,97 @@ describe('Decoder', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // H.265 description building
+  // Annex B random access and recovery
   // ---------------------------------------------------------------------------
-  describe('H.265 description (VPS+SPS+PPS)', () => {
-    it('should build description with VPS+SPS+PPS for H.265', async () => {
+  describe.each([
+    { ci: makeH264CodecInfo(), params: [H264_SPS, H264_PPS], key: H264_IDR, delta: H264_DELTA },
+    { ci: makeH265CodecInfo(), params: [H265_VPS, H265_SPS, H265_PPS], key: H265_IDR, delta: H265_DELTA },
+  ])('$ci.codec Annex B', ({ ci, params, key, delta }) => {
+    it('skips initial deltas without starving the next keyframe', async () => {
       const decoder = new Decoder();
-      const ci = makeH265CodecInfo();
+      const pressure = vi.fn();
+      decoder.onBackpressure(pressure);
       await decoder.configure(ci);
-
       const instance = mockDecoderInstances[0];
-      const callArgs = instance.configure.mock.calls[0][0] as VideoDecoderConfig;
-      const desc = callArgs.description as Uint8Array;
+      // A cached IDR may have arrived while the worker was still configuring.
+      for (let i = 0; i < 20; i++) decoder.decode([delta], i * 1000, false);
+      expect(instance.decode).not.toHaveBeenCalled();
+      expect(pressure).not.toHaveBeenCalled();
+      expect(decoder.pendingDecodeCount).toBe(0);
 
-      // VPS (4 start code + 8 VPS) + SPS (4 start code + 21 SPS) + PPS (4 start code + 7 PPS) = 48
-      expect(desc.length).toBe(48);
+      decoder.decode([key], 20000, true);
+      decoder.decode([delta], 21000, false);
+      expect(instance.decode).toHaveBeenCalledTimes(2);
+      expect(instance.decode.mock.calls[0][0]).toMatchObject({
+        type: 'key',
+        timestamp: 20000,
+        data: prependAnnexB([...params, key]),
+      });
+      expect(instance.decode.mock.calls[1][0].data).toEqual(prependAnnexB([delta]));
       decoder.close();
     });
-  });
 
-  // ---------------------------------------------------------------------------
-  // H.264 description building
-  // ---------------------------------------------------------------------------
-  describe('H.264 description (SPS+PPS)', () => {
-    it('should build description with SPS+PPS for H.264', async () => {
+    it('preserves a keyframe that already includes all parameter sets', async () => {
       const decoder = new Decoder();
-      const ci = makeH264CodecInfo();
       await decoder.configure(ci);
+      const complete = [...params, key];
+      decoder.decode(complete, 0, true);
+      expect(mockDecoderInstances[0].decode.mock.calls[0][0].data).toEqual(prependAnnexB(complete));
+      decoder.close();
+    });
 
+    it('fills missing parameter sets in order while preserving a new in-band SPS', async () => {
+      const decoder = new Decoder();
+      await decoder.configure(ci);
+      const liveSps = ci.sps.slice();
+      liveSps[liveSps.length - 1] ^= 1;
+      decoder.decode([liveSps, key], 0, true);
+      const expected = params.map(p => p === ci.sps ? liveSps : p);
+      expect(mockDecoderInstances[0].decode.mock.calls[0][0].data).toEqual(prependAnnexB([...expected, key]));
+      decoder.close();
+    });
+
+    it('waits for another keyframe after synchronous rejection without leaking pending work', async () => {
+      const decoder = new Decoder();
+      await decoder.configure(ci);
       const instance = mockDecoderInstances[0];
-      const callArgs = instance.configure.mock.calls[0][0] as VideoDecoderConfig;
-      const desc = callArgs.description as Uint8Array;
+      decoder.decode([key], 0, true);
+      instance.decodeQueueSize = 0;
+      instance._output!({ close: vi.fn() });
+      instance.decode.mockImplementationOnce(() => {
+        throw new DOMException('Invalid keyframe', 'DataError');
+      });
+      expect(() => decoder.decode([key], 1000, true)).toThrow('Invalid keyframe');
+      expect(decoder.pendingDecodeCount).toBe(0);
+      decoder.decode([delta], 2000, false);
+      expect(instance.decode).toHaveBeenCalledTimes(2);
+      decoder.decode([key], 3000, true);
+      expect(instance.decode).toHaveBeenCalledTimes(3);
+      expect(instance.decode.mock.calls[2][0].data).toEqual(prependAnnexB([...params, key]));
+      expect(decoder.pendingDecodeCount).toBe(1);
+      decoder.close();
+    });
 
-      // SPS (4 start code + 10 SPS) + PPS (4 start code + 4 PPS) = 22
-      expect(desc.length).toBe(22);
+    it('releases backpressure and waits for a fresh keyframe after async recovery', async () => {
+      const decoder = new Decoder();
+      const pressure = vi.fn();
+      decoder.onBackpressure(pressure);
+      await decoder.configure(ci);
+      const first = mockDecoderInstances[0];
+      decoder.decode([key], 0, true);
+      for (let i = 1; i <= 5; i++) decoder.decode([delta], i * 1000, false);
+      expect(pressure).toHaveBeenCalledWith(true);
+      first._error!(new Error('hardware decoder reset'));
+      await vi.waitFor(() => expect(mockDecoderInstances[1]?.configure).toHaveBeenCalled());
+      const replacement = mockDecoderInstances[1];
+      expect(replacement.configure).toHaveBeenCalledWith(first.configure.mock.calls[0][0]);
+      expect(pressure).toHaveBeenLastCalledWith(false);
+      expect(decoder.pendingDecodeCount).toBe(0);
+      decoder.decode([delta], 6000, false);
+      expect(replacement.decode).not.toHaveBeenCalled();
+      decoder.decode([key], 7000, true);
+      expect(replacement.decode.mock.calls[0][0].data).toEqual(prependAnnexB([...params, key]));
+      expect(decoder.pendingDecodeCount).toBe(1);
       decoder.close();
     });
   });
@@ -730,7 +774,7 @@ describe('Decoder', () => {
       decoder.onFrame((_frame: any) => {
         throw new Error('transfer failed');
       });
-      decoder.decode([new Uint8Array([0x65])], 0, false);
+      decoder.decode([H264_IDR], 0, true);
 
       expect(mockFrame.close).toHaveBeenCalledTimes(1);
       decoder.close();
@@ -869,7 +913,7 @@ describe('Decoder', () => {
 
       // Decode 4 frames (under threshold of 5)
       for (let i = 0; i < 4; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 1000, false);
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 1000, i === 0);
       }
 
       expect(decoder.frameDropCount).toBe(0);
@@ -877,11 +921,28 @@ describe('Decoder', () => {
       decoder.close();
     });
 
+    it('continues sending when the decoder consumes nine inputs before producing its first picture', async () => {
+      const decoder = new Decoder();
+      await decoder.configure(makeH264CodecInfo());
+      const native = mockDecoderInstances[0];
+      const pressure = vi.fn();
+      decoder.onBackpressure(pressure);
+      for (let i = 0; i < 9; i++) {
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 4500, i === 0);
+        await Promise.resolve(); // The native request queue drains, no output yet.
+        native.ondequeue?.();
+      }
+      expect(native.decode).toHaveBeenCalledTimes(9);
+      expect(decoder.pendingDecodeCount).toBe(0);
+      expect(pressure).not.toHaveBeenCalled();
+      decoder.close();
+    });
+
     it('should skip frames when decode queue exceeds threshold', async () => {
       let outputCallback: ((frame: any) => void) | null = null;
       const mockClass = class MockVideoDecoder {
         configure = vi.fn().mockImplementation(async () => {});
-        decode = vi.fn(); // Don't invoke output — simulates slow decoder
+        decode = vi.fn(() => { this.decodeQueueSize++; }); // Don't invoke output — simulates slow decoder
         reset = vi.fn();
         close = vi.fn();
         state = 'configured';
@@ -900,18 +961,18 @@ describe('Decoder', () => {
 
       // Send 5 frames (fills queue to threshold)
       for (let i = 0; i < 5; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 1000, false);
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 1000, i === 0);
       }
       expect(decoder.pendingDecodeCount).toBe(5);
       expect(decoder.frameDropCount).toBe(0);
 
       // 6th frame should be dropped
-      decoder.decode([new Uint8Array([0x65])], 5000, false);
+      decoder.decode([H264_DELTA], 5000, false);
       expect(decoder.pendingDecodeCount).toBe(5);
       expect(decoder.frameDropCount).toBe(1);
 
       // 7th frame should also be dropped
-      decoder.decode([new Uint8Array([0x65])], 6000, false);
+      decoder.decode([H264_DELTA], 6000, false);
       expect(decoder.frameDropCount).toBe(2);
 
       decoder.close();
@@ -920,7 +981,7 @@ describe('Decoder', () => {
     it('should emit backpressure signal when threshold exceeded', async () => {
       const mockClass = class MockVideoDecoder {
         configure = vi.fn().mockImplementation(async () => {});
-        decode = vi.fn(); // Slow decoder — never invokes output
+        decode = vi.fn(() => { this.decodeQueueSize++; }); // Slow decoder — never invokes output
         reset = vi.fn();
         close = vi.fn();
         state = 'configured';
@@ -941,17 +1002,17 @@ describe('Decoder', () => {
 
       // Fill queue to threshold
       for (let i = 0; i < 5; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 1000, false);
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 1000, i === 0);
       }
       expect(bpCallback).not.toHaveBeenCalled();
 
       // Exceed threshold — should emit backpressure signal
-      decoder.decode([new Uint8Array([0x65])], 5000, false);
+      decoder.decode([H264_DELTA], 5000, false);
       expect(bpCallback).toHaveBeenCalledWith(true);
       expect(bpCallback).toHaveBeenCalledTimes(1);
 
       // Subsequent drops should NOT re-emit
-      decoder.decode([new Uint8Array([0x65])], 6000, false);
+      decoder.decode([H264_DELTA], 6000, false);
       expect(bpCallback).toHaveBeenCalledTimes(1);
 
       decoder.close();
@@ -961,7 +1022,7 @@ describe('Decoder', () => {
       let outputCallback: ((frame: any) => void) | null = null;
       const mockClass = class MockVideoDecoder {
         configure = vi.fn().mockImplementation(async () => {});
-        decode = vi.fn();
+        decode = vi.fn(() => { this.decodeQueueSize++; });
         reset = vi.fn();
         close = vi.fn();
         state = 'configured';
@@ -983,12 +1044,14 @@ describe('Decoder', () => {
 
       // Fill queue to threshold + exceed
       for (let i = 0; i < 6; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 1000, false);
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 1000, i === 0);
       }
       expect(bpCallback).toHaveBeenCalledWith(true);
 
-      // Process one frame (output fires)
-      if (outputCallback) outputCallback({ close: vi.fn() });
+      // A request leaves the queue even when the decoder buffers the picture.
+      const native = mockDecoderInstances[0];
+      native.decodeQueueSize--;
+      native.ondequeue!();
       expect(decoder.pendingDecodeCount).toBe(4);
       expect(bpCallback).toHaveBeenCalledWith(false);
       expect(bpCallback).toHaveBeenCalledTimes(2);
@@ -999,7 +1062,7 @@ describe('Decoder', () => {
     it('should reset pending count and backpressure on reset()', async () => {
       const mockClass = class MockVideoDecoder {
         configure = vi.fn().mockImplementation(async () => {});
-        decode = vi.fn();
+        decode = vi.fn(() => { this.decodeQueueSize++; });
         reset = vi.fn().mockImplementation(() => {
           this.state = 'unconfigured';
         });
@@ -1022,7 +1085,7 @@ describe('Decoder', () => {
 
       // Fill and exceed threshold
       for (let i = 0; i < 6; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 1000, false);
+        decoder.decode([i === 0 ? H264_IDR : H264_DELTA], i * 1000, i === 0);
       }
       expect(decoder.pendingDecodeCount).toBe(5);
 
@@ -1037,7 +1100,7 @@ describe('Decoder', () => {
     it('should not crash when decoder is slow and many frames arrive', async () => {
       const mockClass = class MockVideoDecoder {
         configure = vi.fn().mockImplementation(async () => {});
-        decode = vi.fn(); // Never processes
+        decode = vi.fn(() => { this.decodeQueueSize++; }); // Never processes
         reset = vi.fn();
         close = vi.fn();
         state = 'configured';
@@ -1055,7 +1118,7 @@ describe('Decoder', () => {
 
       // Send 100 frames rapidly
       for (let i = 0; i < 100; i++) {
-        decoder.decode([new Uint8Array([0x65])], i * 33, i % 30 === 0);
+        decoder.decode([i % 30 === 0 ? H264_IDR : H264_DELTA], i * 33, i % 30 === 0);
       }
 
       expect(decoder.frameDropCount).toBe(95);
