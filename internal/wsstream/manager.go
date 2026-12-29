@@ -15,6 +15,7 @@ import (
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/metrics"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/middleware"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model"
+	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/model/nalutil"
 	"github.com/Mi-Bee-Studio/MiBeeNvr/internal/streamhub"
 	"github.com/gorilla/websocket"
 )
@@ -412,29 +413,12 @@ func (m *Manager) writeFrameMsg(camID string, msg model.FrameMsg) {
 		// MJPEG: every frame is independently decodable (like an IDR).
 		isKeyframe = true
 	} else {
-		// Scan EVERY NALU of the AU: the GB28181 recorder prepends SPS/PPS
-		// to IDR access units (prepareBroadcastAU), so the IDR NAL is NOT
-		// au[0] — checking only the first NALU marked those AUs non-keyframe
-		// and downstream consumers (frontend keyframe waits, WebCodecs
-		// configure) never saw a keyframe arrive on the WS path.
-		for _, nalu := range au {
-			if len(nalu) == 0 {
-				continue
-			}
-			var naluType int
-			if entry.codec == model.FormatH265 {
-				// H.265: forbidden(1) | nal_unit_type(6) | ...
-				naluType = int((nalu[0] >> 1) & 0x3F)
-			} else {
-				// H.264: forbidden(1) | nal_ref_idc(2) | nal_unit_type(5)
-				naluType = int(nalu[0] & 0x1F)
-			}
-			// H.264 IDR = 5, H.265 IDR_W_RADL = 19, IDR_N_LP = 20
-			if naluType == 5 || naluType == 19 || naluType == 20 {
-				isKeyframe = true
-				break
-			}
-		}
+		// Share the codebase's single keyframe definition (nalutil): scans
+		// every NALU so AUs with prepended SPS/PPS still match, and treats
+		// all HEVC random access points 16-23 (BLA/IDR/CRA) as keyframes —
+		// x265 emits CRA after the first IDR, which the frontend WebCodecs
+		// startup gate now waits on.
+		isKeyframe = nalutil.IsIDR(au, entry.codec == model.FormatH265)
 	}
 
 	// Non-blocking send
