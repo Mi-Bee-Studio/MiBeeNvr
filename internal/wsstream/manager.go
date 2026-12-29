@@ -408,7 +408,7 @@ func (m *Manager) writeFrameMsg(camID string, msg model.FrameMsg) {
 		return
 	}
 
-	isKeyframe := false
+	var isKeyframe bool
 	if entry.codec == model.FormatMJPEG {
 		// MJPEG: every frame is independently decodable (like an IDR).
 		isKeyframe = true
