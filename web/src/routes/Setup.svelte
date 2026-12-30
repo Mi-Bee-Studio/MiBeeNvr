@@ -5,7 +5,8 @@
   import { t } from '$lib/i18n';
   import { withBase } from '$lib/base-path';
   import { showToast } from '$lib/toast.svelte';
-  import { Eye, EyeOff, Check, X } from 'lucide-svelte';
+  import { Eye, EyeOff, Check, X, CheckCircle2 } from 'lucide-svelte';
+  import QrCode from '$lib/components/QrCode.svelte';
 
   let username = $state('admin');
   let password = $state('');
@@ -22,6 +23,13 @@
   let storagePath = $state('');
   let error = $state('');
   let loading = $state(false);
+  // Completion state: setup succeeded — show the phone QR instead of bouncing
+  // straight to the console (#86 phase 1). The desktop is exactly where the
+  // user is when they first want the console on their phone.
+  let done = $state(false);
+  // Console URL as reachable from this browser — origin + gateway base path,
+  // so reverse-proxy setups scan right (same rule as Settings → About).
+  const consoleUrl = $derived(window.location.origin + withBase('/'));
 
   // fnOS desktop sessions arrive gateway-verified as NAS admin — the server
   // exempts those from the first-boot code (#1032), so don't ask for one.
@@ -132,8 +140,8 @@
         : bestProtocol === 'flv' ? 'HTTP-FLV' : 'HLS';
       showToast(t('setup.complete', { protocol: protocolLabel }), 'success');
 
-      // Redirect to recordings
-      window.location.hash = '#/recordings';
+      // Completion view: phone QR + manual entry into the console (#86).
+      done = true;
     } catch (e) {
       error = e instanceof Error ? e.message : t('setup.errors.failed');
     } finally {
@@ -159,6 +167,30 @@
       <p class="th-text-tertiary text-sm">{t('setup.subtitle')}</p>
     </div>
 
+    {#if done}
+      <!-- Completion: phone QR + manual entry (#86 phase 1) -->
+      <div class="space-y-5 text-center">
+        <div class="inline-flex items-center gap-2 text-green-600 dark:text-green-400 font-medium text-sm">
+          <CheckCircle2 size={18} />
+          {t('setup.done.title')}
+        </div>
+        <p class="th-text-tertiary text-sm">{t('setup.done.subtitle')}</p>
+        <div class="p-4 rounded-lg th-bg-secondary border th-border flex items-center gap-4 text-left">
+          <QrCode value={consoleUrl} size={120} label={t('about.scanToOpen')} />
+          <div class="space-y-1 min-w-0">
+            <div class="text-sm font-medium th-text-primary">{t('about.scanToOpen')}</div>
+            <div class="text-xs th-text-tertiary font-mono break-all">{consoleUrl}</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+          onclick={() => (window.location.hash = '#/recordings')}
+        >
+          {t('setup.done.enter')}
+        </button>
+      </div>
+    {:else}
     {#if error}
       <div class="mb-6 p-3 bg-[rgba(239,68,68,0.3)] border th-border-danger rounded-lg th-color-danger text-sm">
         {error}
@@ -362,6 +394,7 @@
         {/if}
       </button>
     </form>
+    {/if}
 
     <div class="mt-6 text-center text-sm th-text-tertiary">
       <p class="border-t th-border pt-4">{t('setup.secureNote')}</p>
