@@ -25,7 +25,7 @@ a normal Go module; `NOTICE` records the license/attribution.
 
 ```text
 hub.Subscribe(pts, au)
-  → WriteInput(pts, au)      copied, bounded non-blocking queue (overflow = fatal)
+  → WriteInput(pts, au)      copied, bounded non-blocking queue (stall → GOP resync)
   → hevc.Decoder.DecodeNAL    streaming HEVC; NALUnit.Tag = input sequence
   → normalizePicture         conformance crop/stride, 8-bit 4:2:0 conversion
   → yuv420Scaler             bilinear stretch to preset resolution (if needed)
@@ -62,8 +62,13 @@ Capability checks (before starting an engine):
 
 Source-side runtime checks: 10-bit 4:2:0, 4:2:2, 4:4:4 and monochrome are
 normalized to 8-bit 4:2:0; mid-stream resolution/colour-range changes,
-malformed NALs, decoder errors and input queue overflow are fatal so `auto`
-falls back to FFmpeg rather than emitting a corrupted stream.
+malformed NALs and decoder errors are fatal so `auto` falls back to FFmpeg
+rather than emitting a corrupted stream. Input queue overflow is not fatal:
+the producer enters a GOP resync window — access units are dropped until the
+next IRAP restarts the reference chain — and the gap is counted as a
+degradation (`resyncs` / `input_dropped` engine counters), because the 24h
+soak showed host scheduling pauses longer than the 1s queue horizon do
+happen in the wild.
 
 ## Rate control
 
@@ -186,6 +191,15 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
   intentionally deferred (the CPU gate is also unmet). No further 24 h rerun
   is scheduled; revisit on an isolated host or after adding stall diagnostics
   or queue headroom.
+- Stall resilience fix (2026-12-30): both failures were the fatal
+  bounded-queue path reacting to consumer stalls longer than the 1 s queue
+  horizon. Overflow no longer fails the engine — the producer enters a GOP
+  resync window (drop AUs until the next IRAP, which restarts the reference
+  chain), the default queue grew to 90 AUs (≈3 s), and each gap is counted
+  (`resyncs` / `input_dropped`). The engine survives the exact stall pattern
+  that killed runs #1/#2; `TestNativeTranscoder_InputOverflowResyncsUntilIDR`
+  pins the behavior. A fresh 24 h soak with the fix is the remaining M3
+  evidence; the CPU-gate default switch stays deferred as decided above.
 - Harness commands:
   `NATIVE_BENCH_HEVC=clip.h265 go test ./internal/livetranscode -run
   TestNativeBenchmarkReport -v` (set `NATIVE_BENCH_PACE=1` for the latency
@@ -208,7 +222,7 @@ FFmpeg decodes both 10 s outputs with zero error-level stderr.
 - `internal/livetranscode/native_*_test.go`: capability rules, 8/10-bit
   4:2:0, 4:2:2, 4:4:4 and monochrome normalization, crop/stride, bilinear
   scaling, h264enc 1080p/portrait/720p SPS cropping, engine lifecycle,
-  PTS mapping, cadence duplicate/drop, fatal input overflow, malformed input,
+  PTS mapping, cadence duplicate/drop, input-overflow GOP resync, malformed input,
   Flush and rate-control bounds.
 - FFmpeg round-trip integration tests (skipped when ffmpeg is absent):
   generated HEVC (with B-frames) → native → H.264 → FFmpeg decodes with zero

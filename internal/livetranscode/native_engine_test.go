@@ -2,7 +2,6 @@ package livetranscode
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -189,7 +188,7 @@ func TestNativeTranscoder_LowFramerateDuplicatesAndHighFramerateDrops(t *testing
 	})
 }
 
-func TestNativeTranscoder_InputOverflowIsFatal(t *testing.T) {
+func TestNativeTranscoder_InputOverflowResyncsUntilIDR(t *testing.T) {
 	const w, h = 160, 96
 	lt, err := NewNativeTranscoder(TranscoderConfig{
 		InputCodec: CodecH265, Preset: testNativePreset("160x96"),
@@ -197,28 +196,45 @@ func TestNativeTranscoder_InputOverflowIsFatal(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, lt.Start(context.Background()))
+	getOut, waitCollector := collectTimed(t, lt.Output())
+
 	enc := newTestHEVCEncoder(t, w, h)
-	frames := make([]AccessUnit, 6)
-	for i := range frames {
-		frames[i] = encodeTestHEVCAU(t, enc, w, h, i)
+	// Frame 0 is the sync IDR; the rest are non-IRAP P slices.
+	require.NoError(t, lt.WriteInput(0, encodeTestHEVCAU(t, enc, w, h, 0)))
+	pFrames := make([]AccessUnit, 16)
+	for i := range pFrames {
+		pFrames[i] = encodeTestHEVCAU(t, enc, w, h, i+1)
 	}
-	var gotErr error
-	for i, au := range frames {
-		gotErr = lt.WriteInput(int64(i)*3000, au)
-		if gotErr != nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	// A tight burst overflows the 1-slot queue while the worker is still on
+	// the first AU. Every write must succeed (nil error) with drops counted —
+	// the old fatal path killed the engine and forced a mid-stream FFmpeg
+	// fallback on every host scheduling pause longer than the queue horizon.
+	for i, au := range pFrames {
+		require.NoError(t, lt.WriteInput(int64(i+1)*3000, au), "frame %d", i+1)
 	}
-	require.Error(t, gotErr)
-	require.True(t, errors.Is(gotErr, ErrInputQueueFull), "got %v", gotErr)
-	select {
-	case <-lt.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("engine must stop after fatal input overflow")
-	}
-	require.True(t, errors.Is(lt.Err(), ErrInputQueueFull))
+	require.True(t, lt.resync.Load(), "overflow must enter the resync window")
+	require.NoError(t, lt.Err(), "overflow must not fail the engine")
+
+	// A fresh encoder's first frame is a new IDR: it restarts the reference
+	// chain and closes the resync window.
+	idrEnc := newTestHEVCEncoder(t, w, h)
+	idr := encodeTestHEVCAU(t, idrEnc, w, h, 100)
+	require.NoError(t, lt.WriteInput(30*90000, idr))
+	require.False(t, lt.resync.Load(), "IRAP must close the resync window")
+
+	st := lt.Stats()
+	require.GreaterOrEqual(t, st.Resyncs, int64(1), "expected one resync gap")
+	require.GreaterOrEqual(t, st.InputDropped, int64(1), "expected dropped AUs")
+
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer flushCancel()
+	require.NoError(t, lt.Flush(flushCtx))
 	require.NoError(t, lt.Stop())
+	waitCollector()
+
+	// The engine survived the stall: no fatal error, and it produced output.
+	require.NoError(t, lt.Err())
+	require.NotEmpty(t, getOut(), "engine must keep producing after resync")
 }
 
 func TestNativeTranscoder_ValidationAndLifecycleErrors(t *testing.T) {
