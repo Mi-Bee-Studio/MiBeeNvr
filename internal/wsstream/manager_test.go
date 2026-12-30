@@ -837,6 +837,66 @@ func TestWriteFrame_H265KeyframeDetection(t *testing.T) {
 	assert.Equal(t, int64(90000), vf.PTS)
 }
 
+// TestWriteFrame_HEVCKeyframeVariants verifies that every HEVC random access
+// point NAL type (16-23: BLA/IDR/CRA) is flagged as a keyframe on the wire.
+// x265 emits CRA (type 21) for every keyframe after the first IDR; missing it
+// leaves the frontend WebCodecs path waiting for a keyframe forever on the WS
+// live stream. Parameter sets precede the slice NALU as on real recorders.
+func TestWriteFrame_HEVCKeyframeVariants(t *testing.T) {
+	cases := []struct {
+		name    string
+		nalType byte
+		wantKey bool
+	}{
+		{"BLA_W_LP", 16, true},
+		{"BLA_W_RADL", 17, true},
+		{"BLA_N_LP", 18, true},
+		{"IDR_W_RADL", 19, true},
+		{"IDR_N_LP", 20, true},
+		{"CRA_NUT", 21, true},
+		{"RSV_IRAP_22", 22, true},
+		{"RSV_IRAP_23", 23, true},
+		{"TRAIL_R", 1, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewManager(WithWriteBufSize(100))
+			hub := newTestHub(t)
+
+			err := m.RegisterStream("cam1", model.FormatH265, sampleSPS, samplePPS, sampleVPS, hub)
+			require.NoError(t, err)
+			defer m.StopAll()
+
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = m.ServeWS("cam1", "", w, r)
+			})
+			server := httptest.NewServer(handler)
+			defer server.Close()
+
+			wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/"
+			conn := dialWS(t, wsURL)
+			defer conn.Close()
+
+			// Read CodecInfo first
+			_, err = readMessage(t, conn)
+			require.NoError(t, err)
+			waitForViewer(t, m, "cam1")
+
+			nalu := []byte{tc.nalType << 1, 0x01, 0x02, 0x03}
+			broadcastFrame(t, hub, 90000, [][]byte{sampleVPS, sampleSPS, samplePPS, nalu})
+
+			msg, err := readMessage(t, conn)
+			require.NoError(t, err)
+
+			vf, err := decodeVideoFrame(msg)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantKey, vf.IsKeyframe, "NAL type %d keyframe flag", tc.nalType)
+			assert.Equal(t, int64(90000), vf.PTS)
+		})
+	}
+}
+
 // TestManagerInterface verifies the Manager satisfies expected interface.
 func TestManagerInterface(t *testing.T) {
 	var _ interface {
