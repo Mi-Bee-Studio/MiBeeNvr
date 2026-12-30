@@ -13,10 +13,6 @@ const (
 )
 
 var (
-	// ErrInputQueueFull is returned when a native transcode engine's bounded
-	// input queue overflows. Dropping an HEVC access unit would corrupt the
-	// reference chain, so overflow is fatal and lets the relay fall back.
-	ErrInputQueueFull = errors.New("livetranscode: input queue full")
 	// ErrNotStarted is returned by a native engine used before Start.
 	ErrNotStarted = errors.New("livetranscode: engine not started")
 	// ErrEngineStopped is returned after Stop or a fatal engine error.

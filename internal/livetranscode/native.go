@@ -44,6 +44,8 @@ type NativeStats struct {
 	DroppedFrames    int64
 	CorruptSkipped   int64
 	PreSyncDropped   int64
+	InputDropped     int64
+	Resyncs          int64
 	OutputBytes      int64
 	InputQueueDepth  int64
 	OutputQueueDepth int64
@@ -82,8 +84,13 @@ type NativeTranscoder struct {
 	started   atomic.Bool
 	stopped   atomic.Bool
 	failed    atomic.Bool
-	done      chan struct{}
-	wg        sync.WaitGroup
+	// resync marks a stall recovery window: after an input-queue overflow the
+	// producer drops everything until the next IRAP (which restarts the HEVC
+	// reference chain) instead of failing the engine. Written by WriteInput,
+	// never by the worker.
+	resync atomic.Bool
+	done   chan struct{}
+	wg     sync.WaitGroup
 
 	errMu sync.Mutex
 	err   error
@@ -124,6 +131,8 @@ type nativeStatsAtomic struct {
 	droppedFrames    atomic.Int64
 	corruptSkipped   atomic.Int64
 	preSyncDropped   atomic.Int64
+	inputDropped     atomic.Int64
+	resyncs          atomic.Int64
 	outputBytes      atomic.Int64
 }
 
@@ -136,6 +145,8 @@ func (s *nativeStatsAtomic) snapshot(t *NativeTranscoder) NativeStats {
 		DroppedFrames:    s.droppedFrames.Load(),
 		CorruptSkipped:   s.corruptSkipped.Load(),
 		PreSyncDropped:   s.preSyncDropped.Load(),
+		InputDropped:     s.inputDropped.Load(),
+		Resyncs:          s.resyncs.Load(),
 		OutputBytes:      s.outputBytes.Load(),
 		InputQueueDepth:  int64(len(t.inputQ)),
 		OutputQueueDepth: int64(len(t.outQ)),
@@ -166,7 +177,10 @@ func NewNativeTranscoder(cfg TranscoderConfig) (*NativeTranscoder, error) {
 
 	opts := cfg.Native
 	if opts.QueueSize <= 0 {
-		opts.QueueSize = 30
+		// 90 AUs ≈ 3s at 30fps: rides over short consumer stalls (GC, host
+		// scheduling) without dropping; longer stalls recover through the
+		// GOP resync path in WriteInput instead of failing the engine.
+		opts.QueueSize = 90
 	}
 	if opts.OutputQueueSize <= 0 {
 		opts.OutputQueueSize = 30
@@ -257,8 +271,11 @@ func (t *NativeTranscoder) Stop() error {
 
 // WriteInput copies one Annex-B/raw-NAL access unit into the bounded ingest
 // queue. It is safe to call from the StreamHub callback goroutine: it never
-// blocks. A full queue is fatal (dropping an HEVC AU would corrupt the
-// reference chain) and returns ErrInputQueueFull.
+// blocks. A full queue no longer fails the engine: the producer enters a GOP
+// resync window (drop AUs until the next IRAP restarts the reference chain)
+// and each gap is counted as a degradation. The 24h soak showed host
+// scheduling pauses longer than the queue horizon happen in the wild; the
+// previous fatal behavior turned each one into a mid-stream FFmpeg fallback.
 func (t *NativeTranscoder) WriteInput(pts int64, au AccessUnit) error {
 	if !t.started.Load() {
 		return ErrNotStarted
@@ -287,16 +304,77 @@ func (t *NativeTranscoder) WriteInput(pts int64, au AccessUnit) error {
 	if len(nals) == 0 {
 		return fmt.Errorf("%w: empty access unit", ErrMalformedNAL)
 	}
+	// Stall recovery gate: while resyncing, only non-VCL AUs (parameter sets,
+	// SEI) and the next IRAP are admitted. Everything else would reference
+	// dropped pictures and corrupt the decode chain.
+	if t.resync.Load() {
+		hasVCL, hasIRAP := auVCLProfile(nals)
+		if hasVCL && !hasIRAP {
+			t.stats.inputDropped.Add(1)
+			return nil
+		}
+		if hasIRAP {
+			select {
+			case t.inputQ <- nativeInput{pts: pts, nals: nals}:
+				t.stats.inputAUs.Add(1)
+				t.resync.Store(false)
+				nativeLogger.Info("native transcoder resynced at IRAP",
+					"resyncs", t.stats.resyncs.Load())
+				return nil
+			default:
+				// Worker still stalled: keep resyncing, retry at the next IRAP.
+				t.stats.inputDropped.Add(1)
+				return nil
+			}
+		}
+		// Non-VCL AU (parameter sets / SEI): keep it so a resolution change
+		// riding a stall still lands together with its IRAP. Best effort —
+		// a full queue drops it and the next IRAP AU carries fresh sets.
+		select {
+		case t.inputQ <- nativeInput{pts: pts, nals: nals}:
+			t.stats.inputAUs.Add(1)
+			return nil
+		default:
+			t.stats.inputDropped.Add(1)
+			return nil
+		}
+	}
 	in := nativeInput{pts: pts, nals: nals}
 	select {
 	case t.inputQ <- in:
 		t.stats.inputAUs.Add(1)
 		return nil
 	default:
-		err := fmt.Errorf("%w", ErrInputQueueFull)
-		t.fail(err)
-		return err
+		// Consumer stalled longer than the queue horizon. Instead of killing
+		// the engine, enter GOP resync (see struct comment on resync).
+		if t.resync.CompareAndSwap(false, true) {
+			t.stats.resyncs.Add(1)
+			nativeLogger.Warn("native transcoder input queue overflow — resyncing until next IRAP",
+				"queue_size", cap(t.inputQ))
+		}
+		t.stats.inputDropped.Add(1)
+		return nil
 	}
+}
+
+// auVCLProfile reports whether the access unit carries VCL NAL units and
+// whether any of them is an IRAP (random access) NAL. Parsing mirrors
+// processInput: raw NAL units, forbidden zero bit + nal_unit_type in the
+// first byte's low 6 bits after the single forbidden bit.
+func auVCLProfile(nals [][]byte) (hasVCL, hasIRAP bool) {
+	for _, n := range nals {
+		if len(n) < 2 {
+			continue
+		}
+		typ := int((n[0] >> 1) & 0x3f)
+		if typ <= 31 {
+			hasVCL = true
+		}
+		if typ >= 16 && typ <= 23 {
+			hasIRAP = true
+		}
+	}
+	return hasVCL, hasIRAP
 }
 
 // Flush drains queued inputs and the decoder's reorder buffer, encoding any
@@ -452,6 +530,8 @@ func (t *NativeTranscoder) worker() {
 			"dropped_frames", st.DroppedFrames,
 			"corrupt_skipped", st.CorruptSkipped,
 			"pre_sync_dropped", st.PreSyncDropped,
+			"input_dropped", st.InputDropped,
+			"resyncs", st.Resyncs,
 			"output_bytes", st.OutputBytes,
 			"avg_kbps", int(avgKbps),
 			"input_queue_depth", st.InputQueueDepth,

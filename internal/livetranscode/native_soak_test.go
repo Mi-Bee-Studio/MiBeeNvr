@@ -29,6 +29,8 @@ type soakStreamResult struct {
 	Dropped      int64  `json:"dropped"`
 	Corrupt      int64  `json:"corrupt"`
 	PreSync      int64  `json:"pre_sync"`
+	InputDropped int64  `json:"input_dropped"`
+	Resyncs      int64  `json:"resyncs"`
 	PaceRealigns int64  `json:"pace_realigns"`
 	OutputBytes  int64  `json:"output_bytes"`
 	EngineError  string `json:"engine_error,omitempty"`
@@ -186,6 +188,8 @@ func TestNativeSoak(t *testing.T) {
 			res.Dropped = st.DroppedFrames
 			res.Corrupt = st.CorruptSkipped
 			res.PreSync = st.PreSyncDropped
+			res.InputDropped = st.InputDropped
+			res.Resyncs = st.Resyncs
 			res.OutputBytes = st.OutputBytes
 			if e := eng.Err(); e != nil {
 				res.EngineError = e.Error()
