@@ -31,4 +31,24 @@ describe('QrCode', () => {
     const { getByRole } = render(QrCode, { props: { value: 'http://nvr.local' } });
     expect(getByRole('img').getAttribute('aria-label')).toBe('http://nvr.local');
   });
+
+  // The phone-QR entries (Settings → About, setup completion) encode
+  // origin + gateway base path — custom port and base path must both
+  // survive encoding as a distinct, scannable payload (#86).
+  it('encodes custom port and base path URLs as distinct payloads', () => {
+    const plain = render(QrCode, { props: { value: 'http://192.168.1.30/' } });
+    const plainPath = plain.container.querySelector('path')!.getAttribute('d');
+    plain.unmount();
+
+    const withPortAndBase = render(QrCode, {
+      props: { value: 'http://192.168.1.30:9091/mibee/' },
+    });
+    const encodedPath = withPortAndBase.container.querySelector('path')!.getAttribute('d');
+    expect(withPortAndBase.getByRole('img').getAttribute('aria-label')).toBe('http://192.168.1.30:9091/mibee/');
+    withPortAndBase.unmount();
+
+    expect(plainPath).toBeTruthy();
+    expect(encodedPath).toBeTruthy();
+    expect(plainPath).not.toEqual(encodedPath);
+  });
 });
