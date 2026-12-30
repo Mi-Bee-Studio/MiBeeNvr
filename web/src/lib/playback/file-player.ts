@@ -202,6 +202,7 @@ export async function startFilePlayback(o: FilePlayerOptions): Promise<FilePlaye
   });
 
   let cursor = 0;
+  let drained = false;
   let wallStart = 0;
   let audioClockDead = false;
   let lastAudioMs = 0;
@@ -228,11 +229,7 @@ export async function startFilePlayback(o: FilePlayerOptions): Promise<FilePlaye
       if (t > lastAudioMs + 1) {
         lastAudioMs = t;
         lastAudioProgressAt = wall;
-      } else if (
-        lastAudioProgressAt > 0 &&
-        wall - lastAudioProgressAt > AUDIO_CLOCK_STALL_MS &&
-        !audio.paused
-      ) {
+      } else if (lastAudioProgressAt > 0 && wall - lastAudioProgressAt > AUDIO_CLOCK_STALL_MS && !audio.paused) {
         // Audio element stopped advancing (decode failure / blocked autoplay):
         // continue on the wall clock from the current position.
         audioClockDead = true;
@@ -246,18 +243,31 @@ export async function startFilePlayback(o: FilePlayerOptions): Promise<FilePlaye
   // Pump loop: feed samples in DECODE order with a small lookahead (the
   // decoder needs references before dependents; B-frames reorder display),
   // then present queued frames whose presentation time has arrived.
-  const pump = () => {
+  const pump = async () => {
     if (stopped) return;
     const posMs = nowMs();
 
-    while (
-      cursor < demuxed.samples.length &&
-      demuxed.samples[cursor].ptsMs - originMs <= posMs + DECODE_LOOKAHEAD_MS
-    ) {
-      const s = demuxed.samples[cursor++];
-      // 90 kHz only affects the WASM frame-budget EMA; WebCodecs treats it as
-      // an opaque timestamp.
-      decoder.decode(s.nalus, s.ptsMs * PTS_UNITS_PER_MS, s.isKeyframe);
+    try {
+      // Keep the next sample for a later tick if the native decoder is full.
+      while (
+        cursor < demuxed.samples.length &&
+        !decoder.decodeQueueFull &&
+        demuxed.samples[cursor].ptsMs - originMs <= posMs + DECODE_LOOKAHEAD_MS
+      ) {
+        const s = demuxed.samples[cursor++];
+        // 90 kHz only affects the WASM frame-budget EMA; WebCodecs treats it as
+        // an opaque timestamp.
+        decoder.decode(s.nalus, s.ptsMs * PTS_UNITS_PER_MS, s.isKeyframe);
+      }
+      if (cursor === demuxed.samples.length && !drained) {
+        // Reordered pictures can remain in the decoder after the last sample.
+        await decoder.flush();
+        if (stopped) return;
+        drained = true;
+      }
+    } catch (err) {
+      finishWithError(`decode error: ${err instanceof Error ? err.message : err}`);
+      return;
     }
 
     while (pending.length > 0 && pending[0].ptsMs - originMs <= posMs) {
@@ -279,12 +289,7 @@ export async function startFilePlayback(o: FilePlayerOptions): Promise<FilePlaye
     }
 
     const audioDone = useAudioClock && audio ? audio.ended : false;
-    const allFed = cursor >= demuxed.samples.length;
-    if (allFed && decodedFrames > 0 && (audioDone || posMs > demuxed.durationMs + 300)) {
-      cleanupAndFinish();
-      return;
-    }
-    if (allFed && audioDone) {
+    if (drained && (audioDone || (decodedFrames > 0 && posMs > demuxed.durationMs + 300))) {
       cleanupAndFinish();
       return;
     }
