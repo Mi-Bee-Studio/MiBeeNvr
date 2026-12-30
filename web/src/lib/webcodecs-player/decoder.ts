@@ -100,21 +100,33 @@ export function prependAnnexB(nalus: Uint8Array[]): Uint8Array {
   return result;
 }
 
+function nalType(nalu: Uint8Array, hevc: boolean): number {
+  return hevc ? (nalu[0] >> 1) & 0x3f : nalu[0] & 0x1f;
+}
+
+// Match nalutil.IsKeyframeNALU. Older WS servers omitted HEVC CRA/BLA flags.
+function hasRandomAccessPoint(nalus: Uint8Array[], hevc: boolean): boolean {
+  return nalus.some((nalu) => {
+    const type = nalType(nalu, hevc);
+    return hevc ? type >= 16 && type <= 23 : type === 5;
+  });
+}
+
 // Annex B carries parameter sets in the access unit. Preserve the latest
 // in-band sets, supplying only missing ones from the connection header.
 function keyAccessUnit(ci: CodecInfo, nalus: Uint8Array[]): Uint8Array[] {
   const hevc = ci.codec === 'h265';
-  const type = (n: Uint8Array) => hevc ? (n[0] >> 1) & 63 : n[0] & 31;
+  const type = (n: Uint8Array) => nalType(n, hevc);
   const params = hevc ? [ci.vps, ci.sps, ci.pps] : [ci.sps, ci.pps];
   const sets = params.filter((n): n is Uint8Array => !!n?.length);
-  const missing = sets.filter(p => !nalus.some(n => type(n) === type(p)));
+  const missing = sets.filter((p) => !nalus.some((n) => type(n) === type(p)));
   if (!missing.length) return nalus;
   // Keep the sequence VPS, SPS, PPS even if the camera supplied only part.
-  const ordered = sets.flatMap(p => {
-    const live = nalus.filter(n => type(n) === type(p));
+  const ordered = sets.flatMap((p) => {
+    const live = nalus.filter((n) => type(n) === type(p));
     return live.length ? live : [p];
   });
-  return [...ordered, ...nalus.filter(n => !sets.some(p => type(p) === type(n)))];
+  return [...ordered, ...nalus.filter((n) => !sets.some((p) => type(p) === type(n)))];
 }
 
 // ─── Decoder class ──────────────────────────────────────────────────────────
@@ -197,11 +209,6 @@ export class Decoder {
     }
   }
 
-  /**
-   * Decode NALUs into a video frame.
-   *
-   * Routes to WebCodecs or WASM decoder based on active mode.
-   */
   /** Enable/disable keyframe-only decoding (wall low-power tiles). */
   setKeyframeOnly(on: boolean): void {
     this._keyframeOnly = on;
@@ -213,8 +220,10 @@ export class Decoder {
     this._thumbnailIntervalMs = Math.max(0, ms);
   }
 
-  decode(nalus: Uint8Array[], pts: number, isKeyframe: boolean): void {
-    if (this._closed || !this._configured) return;
+  decode(nalus: Uint8Array[], pts: number, flaggedKeyframe: boolean): void {
+    if (this._closed || !this._configured || !this._lastCodecInfo) return;
+    // Resolve this before the thumbnail filter as well as the startup gate.
+    const isKeyframe = flaggedKeyframe || hasRandomAccessPoint(nalus, this._lastCodecInfo.codec === 'h265');
     if (this._keyframeOnly) {
       if (!isKeyframe) return;
       if (this._thumbnailIntervalMs > 0) {
@@ -356,7 +365,19 @@ export class Decoder {
 
   /** Number of decode requests currently in the WebCodecs pipeline. */
   get pendingDecodeCount(): number {
-    return this._configured ? this._decoder?.decodeQueueSize ?? 0 : 0;
+    return this._configured ? (this._decoder?.decodeQueueSize ?? 0) : 0;
+  }
+
+  /** File playback can wait for room instead of dropping a reference frame. */
+  get decodeQueueFull(): boolean {
+    return this.pendingDecodeCount >= BACKPRESSURE_THRESHOLD;
+  }
+
+  /** Drain delayed WebCodecs output at the end of a recording. */
+  async flush(): Promise<void> {
+    if (!this._decoder || this._closed || this.isWasm) return;
+    this._needsKey = true;
+    await this._decoder.flush();
   }
 
   /** Total number of frames dropped due to backpressure. */
@@ -391,7 +412,7 @@ export class Decoder {
       },
     });
     this._decoder.ondequeue = () => {
-      if (!this._closed && epoch === this._decoderEpoch && this.pendingDecodeCount < BACKPRESSURE_THRESHOLD) {
+      if (!this._closed && epoch === this._decoderEpoch && !this.decodeQueueFull) {
         this._setPressure(false);
       }
     };
@@ -463,7 +484,7 @@ export class Decoder {
 
     // A decoder may consume many inputs before returning its first picture.
     // Only the native request queue measures work still waiting to be decoded.
-    if (this.pendingDecodeCount >= BACKPRESSURE_THRESHOLD) {
+    if (this.decodeQueueFull) {
       this._frameDropCount++;
       this._setPressure(true);
       return;
