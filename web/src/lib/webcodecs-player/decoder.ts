@@ -17,8 +17,6 @@ import { WasmH265Decoder } from './wasm-h265-decoder';
 // ─── Constants ────────────────────────────────────────────────────────────
 
 const START_CODE = new Uint8Array([0x00, 0x00, 0x00, 0x01]);
-const DEFAULT_WIDTH = 1920;
-const DEFAULT_HEIGHT = 1080;
 const FALLBACK_H264_CODEC = 'avc1.42001E'; // Baseline L3.0
 const FALLBACK_H265_CODEC = 'hvc1.1.6.L93.B0'; // Main L3.1
 const BACKPRESSURE_THRESHOLD = 5;
@@ -102,39 +100,33 @@ export function prependAnnexB(nalus: Uint8Array[]): Uint8Array {
   return result;
 }
 
-/**
- * Build decoder description bytes (Annex B formatted parameter sets).
- *
- * H.264: SPS + PPS (each with start code prefix)
- * H.265: VPS + SPS + PPS (each with start code prefix)
- */
-function buildDescription(ci: CodecInfo): Uint8Array {
-  const parts: Uint8Array[] = [];
+function nalType(nalu: Uint8Array, hevc: boolean): number {
+  return hevc ? (nalu[0] >> 1) & 0x3f : nalu[0] & 0x1f;
+}
 
-  if (ci.codec === 'h265' && ci.vps) {
-    parts.push(START_CODE);
-    parts.push(ci.vps);
-  }
-  if (ci.sps.length > 0) {
-    parts.push(START_CODE);
-    parts.push(ci.sps);
-  }
-  if (ci.pps.length > 0) {
-    parts.push(START_CODE);
-    parts.push(ci.pps);
-  }
+// Match nalutil.IsKeyframeNALU. Older WS servers omitted HEVC CRA/BLA flags.
+function hasRandomAccessPoint(nalus: Uint8Array[], hevc: boolean): boolean {
+  return nalus.some((nalu) => {
+    const type = nalType(nalu, hevc);
+    return hevc ? type >= 16 && type <= 23 : type === 5;
+  });
+}
 
-  let totalLen = 0;
-  for (const part of parts) totalLen += part.byteLength;
-
-  const result = new Uint8Array(totalLen);
-  let offset = 0;
-  for (const part of parts) {
-    result.set(part, offset);
-    offset += part.byteLength;
-  }
-
-  return result;
+// Annex B carries parameter sets in the access unit. Preserve the latest
+// in-band sets, supplying only missing ones from the connection header.
+function keyAccessUnit(ci: CodecInfo, nalus: Uint8Array[]): Uint8Array[] {
+  const hevc = ci.codec === 'h265';
+  const type = (n: Uint8Array) => nalType(n, hevc);
+  const params = hevc ? [ci.vps, ci.sps, ci.pps] : [ci.sps, ci.pps];
+  const sets = params.filter((n): n is Uint8Array => !!n?.length);
+  const missing = sets.filter((p) => !nalus.some((n) => type(n) === type(p)));
+  if (!missing.length) return nalus;
+  // Keep the sequence VPS, SPS, PPS even if the camera supplied only part.
+  const ordered = sets.flatMap((p) => {
+    const live = nalus.filter((n) => type(n) === type(p));
+    return live.length ? live : [p];
+  });
+  return [...ordered, ...nalus.filter((n) => !sets.some((p) => type(p) === type(n)))];
 }
 
 // ─── Decoder class ──────────────────────────────────────────────────────────
@@ -145,6 +137,7 @@ export class Decoder {
   private _mode: 'webcodecs' | 'wasm' | null = null;
   private _closed = false;
   private _configured = false;
+  private _needsKey = true;
   // Wall low-power mode: only intra (key) frames are handed to the decoder.
   // A still image per GOP is enough for a thumbnail tile and costs a fraction
   // of the decode/render work on a Pi-class box.
@@ -165,7 +158,6 @@ export class Decoder {
   private _errorCount = 0;
   private static readonly MAX_RECOVERY_ATTEMPTS = 3;
   private _pendingFrames: Set<VideoFrame> = new Set();
-  private _pendingDecodeCount = 0;
   private _frameDropCount = 0;
   private _backpressured = false;
   private _backpressureCallback: ((paused: boolean) => void) | null = null;
@@ -217,11 +209,6 @@ export class Decoder {
     }
   }
 
-  /**
-   * Decode NALUs into a video frame.
-   *
-   * Routes to WebCodecs or WASM decoder based on active mode.
-   */
   /** Enable/disable keyframe-only decoding (wall low-power tiles). */
   setKeyframeOnly(on: boolean): void {
     this._keyframeOnly = on;
@@ -233,8 +220,10 @@ export class Decoder {
     this._thumbnailIntervalMs = Math.max(0, ms);
   }
 
-  decode(nalus: Uint8Array[], pts: number, isKeyframe: boolean): void {
-    if (this._closed || !this._configured) return;
+  decode(nalus: Uint8Array[], pts: number, flaggedKeyframe: boolean): void {
+    if (this._closed || !this._configured || !this._lastCodecInfo) return;
+    // Resolve this before the thumbnail filter as well as the startup gate.
+    const isKeyframe = flaggedKeyframe || hasRandomAccessPoint(nalus, this._lastCodecInfo.codec === 'h265');
     if (this._keyframeOnly) {
       if (!isKeyframe) return;
       if (this._thumbnailIntervalMs > 0) {
@@ -280,17 +269,21 @@ export class Decoder {
       }
     }
 
-    // Reset backpressure state
-    this._pendingDecodeCount = 0;
-    if (this._backpressured) {
-      this._backpressured = false;
-      if (this._backpressureCallback) {
-        try {
-          this._backpressureCallback(false);
-        } catch {
-          /* ignore */
-        }
-      }
+    this._resetQueue();
+  }
+
+  private _resetQueue(): void {
+    this._needsKey = true;
+    this._setPressure(false);
+  }
+
+  private _setPressure(paused: boolean): void {
+    if (this._backpressured === paused) return;
+    this._backpressured = paused;
+    try {
+      this._backpressureCallback?.(paused);
+    } catch {
+      /* ignore */
     }
   }
 
@@ -326,7 +319,6 @@ export class Decoder {
       }
     }
     this._pendingFrames.clear();
-    this._pendingDecodeCount = 0;
     this._backpressured = false;
   }
 
@@ -373,7 +365,19 @@ export class Decoder {
 
   /** Number of decode requests currently in the WebCodecs pipeline. */
   get pendingDecodeCount(): number {
-    return this._pendingDecodeCount;
+    return this._configured ? (this._decoder?.decodeQueueSize ?? 0) : 0;
+  }
+
+  /** File playback can wait for room instead of dropping a reference frame. */
+  get decodeQueueFull(): boolean {
+    return this.pendingDecodeCount >= BACKPRESSURE_THRESHOLD;
+  }
+
+  /** Drain delayed WebCodecs output at the end of a recording. */
+  async flush(): Promise<void> {
+    if (!this._decoder || this._closed || this.isWasm) return;
+    this._needsKey = true;
+    await this._decoder.flush();
   }
 
   /** Total number of frames dropped due to backpressure. */
@@ -390,38 +394,31 @@ export class Decoder {
 
   /** Configure WebCodecs VideoDecoder. */
   private async _configureWebCodecs(ci: CodecInfo): Promise<void> {
-    const codec = this.buildCodecString(ci);
-
-    // Check if codec is supported
+    // The WS sends raw NALs and we submit Annex B chunks. A description
+    // would instead signal avcC/hvcC with length-prefixed samples. Let the
+    // bitstream supply the dimensions for both main and sub streams.
+    const config: VideoDecoderConfig = { codec: this.buildCodecString(ci), optimizeForLatency: true };
     if (typeof VideoDecoder !== 'undefined' && VideoDecoder.isConfigSupported) {
-      const config: VideoDecoderConfig = {
-        codec,
-        codedWidth: DEFAULT_WIDTH,
-        codedHeight: DEFAULT_HEIGHT,
-        description: buildDescription(ci),
-      };
       const support = await VideoDecoder.isConfigSupported(config);
-      if (!support.supported) {
-        throw new Error(`Unsupported codec: ${codec}`);
-      }
+      if (!support.supported) throw new Error(`Unsupported codec: ${config.codec}`);
     }
-
-    this._decoderEpoch++;
-    const epoch = this._decoderEpoch;
+    if (this._closed) return;
+    this._resetQueue();
+    const epoch = ++this._decoderEpoch;
     this._decoder = new VideoDecoder({
       output: (frame: VideoFrame) => this.handleOutput(frame, epoch),
-      error: this.handleError.bind(this),
+      error: (err) => {
+        if (!this._closed && epoch === this._decoderEpoch) this.handleError(err);
+      },
     });
-    await this._decoder.configure({
-      codec,
-      codedWidth: DEFAULT_WIDTH,
-      codedHeight: DEFAULT_HEIGHT,
-      description: buildDescription(ci),
-    });
-
+    this._decoder.ondequeue = () => {
+      if (!this._closed && epoch === this._decoderEpoch && !this.decodeQueueFull) {
+        this._setPressure(false);
+      }
+    };
+    this._decoder.configure(config);
     this._configured = true;
     this._lastCodecInfo = ci;
-    this._errorCount = 0;
     this._armStallTimer();
   }
 
@@ -481,74 +478,44 @@ export class Decoder {
 
   /** Decode via WebCodecs. */
   private _decodeWebCodecs(nalus: Uint8Array[], pts: number, isKeyframe: boolean): void {
-    if (!this._decoder || !this._configured) return;
+    if (!this._decoder || !this._configured || !this._lastCodecInfo) return;
+    // Live subscriptions usually start between two random access points.
+    if (this._needsKey && !isKeyframe) return;
 
-    // Backpressure
-    if (this._pendingDecodeCount >= BACKPRESSURE_THRESHOLD) {
+    // A decoder may consume many inputs before returning its first picture.
+    // Only the native request queue measures work still waiting to be decoded.
+    if (this.decodeQueueFull) {
       this._frameDropCount++;
-      if (!this._backpressured) {
-        this._backpressured = true;
-        if (this._backpressureCallback) {
-          try {
-            this._backpressureCallback(true);
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      this._setPressure(true);
       return;
     }
 
-    const data = prependAnnexB(nalus);
+    const data = prependAnnexB(isKeyframe ? keyAccessUnit(this._lastCodecInfo, nalus) : nalus);
     const chunk = new EncodedVideoChunk({
       type: isKeyframe ? 'key' : 'delta',
       timestamp: pts,
       data,
     });
 
-    this._pendingDecodeCount++;
-    this._decoder.decode(chunk);
+    try {
+      this._decoder.decode(chunk);
+      this._needsKey = false;
+    } catch (err) {
+      this._needsKey = true;
+      throw err;
+    }
   }
 
   /** Decode via WASM — synchronous, outputs a frame immediately. */
   private _decodeWasm(nalus: Uint8Array[], pts: number, isKeyframe: boolean): void {
     if (!this._wasmDecoder) return;
 
-    // Backpressure (same threshold for consistency)
-    if (this._pendingDecodeCount >= BACKPRESSURE_THRESHOLD) {
-      this._frameDropCount++;
-      if (!this._backpressured) {
-        this._backpressured = true;
-        if (this._backpressureCallback) {
-          try {
-            this._backpressureCallback(true);
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-      return;
-    }
-
     const frame = this._wasmDecoder.decode(nalus, pts, isKeyframe);
     if (frame) {
-      this._pendingDecodeCount++;
-      // Backpressure recovery (WASM decodes synchronously, count decremented below)
-      if (this._backpressured && this._pendingDecodeCount < BACKPRESSURE_THRESHOLD) {
-        this._backpressured = false;
-        if (this._backpressureCallback) {
-          try {
-            this._backpressureCallback(false);
-          } catch {
-            /* ignore */
-          }
-        }
-      }
       // Route WasmFrame (HTTP, no VideoFrame) vs VideoFrame (HTTPS).
       if (typeof VideoFrame !== 'undefined') {
         this.handleOutput(frame as VideoFrame, this._decoderEpoch);
       } else if (this._wasmFrameCallback) {
-        this._pendingDecodeCount--;
         try {
           this._wasmFrameCallback(frame as any);
         } catch {
@@ -581,23 +548,10 @@ export class Decoder {
     // stamping here lets the stall watchdog distinguish "WS alive, decoder
     // silent" from "decoder working". Cancel the pending stall timer: any
     // output proves the pipeline is functioning.
+    this._errorCount = 0;
     this._lastOutputAt = performance.now();
     this._outputCount++;
     this._clearStallTimer();
-
-    this._pendingDecodeCount--;
-
-    // Check backpressure recovery
-    if (this._backpressured && this._pendingDecodeCount < BACKPRESSURE_THRESHOLD) {
-      this._backpressured = false;
-      if (this._backpressureCallback) {
-        try {
-          this._backpressureCallback(false);
-        } catch {
-          /* ignore */
-        }
-      }
-    }
 
     this._pendingFrames.add(frame);
     if (this._frameCallback) {
@@ -624,6 +578,7 @@ export class Decoder {
   }
   private handleError(error: Error): void {
     this._errorCount++;
+    this._resetQueue();
 
     if (this._errorCallback) {
       this._errorCallback(error);
@@ -680,28 +635,15 @@ export class Decoder {
     }
     this._pendingFrames.clear();
 
-    if (!this._decoder) {
-      const ci = this._lastCodecInfo;
-      queueMicrotask(async () => {
-        try {
-          this._decoderEpoch++;
-          const epoch = this._decoderEpoch;
-          this._decoder = new VideoDecoder({
-            output: (frame: VideoFrame) => this.handleOutput(frame, epoch),
-            error: this.handleError.bind(this),
-          });
-          await this._decoder.configure({
-            codec: this.buildCodecString(ci),
-            codedWidth: DEFAULT_WIDTH,
-            codedHeight: DEFAULT_HEIGHT,
-            description: buildDescription(ci),
-          });
-          this._configured = true;
-          this._errorCount = 0;
-        } catch {
-          this._decoder = null;
-        }
-      });
-    }
+    const ci = this._lastCodecInfo;
+    const epoch = ++this._decoderEpoch;
+    queueMicrotask(async () => {
+      if (this._closed || epoch !== this._decoderEpoch) return;
+      try {
+        await this._configureWebCodecs(ci);
+      } catch {
+        this._decoder = null;
+      }
+    });
   }
 }
