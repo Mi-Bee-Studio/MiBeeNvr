@@ -75,7 +75,12 @@ func TestRunInit(t *testing.T) {
 	// Second run without --force refuses; with --force overwrites.
 	require.ErrorContains(t, runInit(opts, &out), "already exists")
 	opts.force = true
+	opts.listenAddr = "0.0.0.0:9091"
 	require.NoError(t, runInit(opts, &out))
+	// The "open this URL" hint must map a wildcard host to loopback instead of
+	// concatenating it into localhost0.0.0.0:9091.
+	require.Contains(t, out.String(), "http://localhost:9091")
+	require.NotContains(t, out.String(), "localhost0.0.0.0")
 
 	// Short password rejected before any file is written.
 	short := opts
@@ -110,6 +115,12 @@ func TestRunHealth(t *testing.T) {
 	// by the test server.
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	require.NoError(t, runHealth(fmt.Sprintf(":%d", port)))
+	// The fnOS package pins the listen host to a wildcard: the probe must map
+	// 0.0.0.0/[::] back to a reachable loopback name, not concatenate it into
+	// "localhost0.0.0.0:<port>" (which broke the Docker healthcheck).
+	require.NoError(t, runHealth(fmt.Sprintf("0.0.0.0:%d", port)))
+	require.NoError(t, runHealth(fmt.Sprintf("[::]:%d", port)))
+	require.NoError(t, runHealth(fmt.Sprintf("127.0.0.1:%d", port)))
 
 	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
