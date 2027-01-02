@@ -62,6 +62,13 @@ describe('formatDuration (locale-aware units)', () => {
     expect(formatDuration(32)).toBe('32秒');
   });
 
+  it('localizes Swedish units', () => {
+    setLang('sv');
+    expect(formatDuration(5432)).toBe('1 tim 30 min 32 s');
+    expect(formatDuration(192)).toBe('3 min 12 s');
+    expect(formatDuration(12)).toBe('12 s');
+  });
+
   it('falls back to English for an unknown language', () => {
     state.currentLang = 'xx';
     expect(formatDuration(5432)).toBe('1h 30m 32s');

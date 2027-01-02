@@ -145,5 +145,10 @@ describe('formatLength', () => {
     expect(formatLength(45)).toBe('45秒');
     expect(formatLength(200)).toBe('3分20秒');
     expect(formatLength(3900)).toBe('1時間05分');
+
+    setLang('sv');
+    expect(formatLength(45)).toBe('45 s');
+    expect(formatLength(200)).toBe('3 min 20 s');
+    expect(formatLength(3900)).toBe('1 tim 05 min');
   });
 });

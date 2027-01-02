@@ -41,6 +41,7 @@ const FOREIGN_SCRIPTS = {
   ru: [[/[\u3040-\u30ff\u3400-\u9fff]/, 'CJK']],
   en: [[/[\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff]/, 'non-Latin']],
   ja: [[/[\u0400-\u04ff]/, 'Cyrillic']],
+  sv: [[/[\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff]/, 'non-Latin']],
 };
 
 // Dynamic key families built by string concatenation in the SPA

@@ -15,6 +15,8 @@ describe('currentLocale', () => {
     expect(currentLocale()).toBe('ru-RU');
     setLang('ja');
     expect(currentLocale()).toBe('ja-JP');
+    setLang('sv');
+    expect(currentLocale()).toBe('sv-SE');
   });
 
   it('falls back to en-US for unknown state', () => {
@@ -97,5 +99,47 @@ describe('ja UI language', () => {
     const { container } = render(LanguageSwitcher);
     const option = container.querySelector('option[value="ja"]');
     expect(option?.textContent).toBe('日本語');
+  });
+});
+
+describe('sv UI language', () => {
+  afterEach(() => {
+    localStorage.removeItem('mibee_nvr_lang');
+  });
+
+  it('formatDate uses sv-SE for sv', async () => {
+    setLang('sv');
+    const { formatDate } = await import('../lib/format');
+    const out = formatDate('2026-10-07T12:00:00Z');
+    expect(out.toLowerCase()).toContain('okt');
+    expect(out).toMatch(/2026/);
+  });
+
+  it('formatRelativeTime renders Swedish relative units under sv', async () => {
+    setLang('sv');
+    const { formatRelativeTime } = await import('../lib/format');
+    const now = new Date('2026-10-07T12:10:00Z');
+    expect(formatRelativeTime('2026-10-07T12:00:00Z', now).toLowerCase()).toContain('minuter sedan');
+  });
+
+  it('detects a Swedish browser language', () => {
+    localStorage.removeItem('mibee_nvr_lang');
+    const desc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'language');
+    Object.defineProperty(navigator, 'language', { value: 'sv-SE', configurable: true });
+    try {
+      initI18n();
+      expect(state.currentLang).toBe('sv');
+      expect(document.documentElement.lang).toBe('sv');
+    } finally {
+      delete (navigator as unknown as { language?: string }).language;
+      if (desc) Object.defineProperty(Navigator.prototype, 'language', desc);
+    }
+  });
+
+  it('offers Swedish in the language switcher under its own name', () => {
+    setLang('en');
+    const { container } = render(LanguageSwitcher);
+    const option = container.querySelector('option[value="sv"]');
+    expect(option?.textContent).toBe('Svenska');
   });
 });
