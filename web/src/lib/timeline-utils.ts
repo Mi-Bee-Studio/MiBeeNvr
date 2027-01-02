@@ -90,6 +90,7 @@ const COMPACT_UNITS: Record<string, CompactUnits> = {
   zh: { hour: '时', minute: '分', second: '秒', gap: '' },
   ru: { hour: 'ч', minute: 'мин', second: 'с', gap: ' ' },
   ja: { hour: '時間', minute: '分', second: '秒', gap: '' },
+  sv: { hour: 'tim', minute: 'min', second: 's', gap: ' ' },
 };
 
 export function formatLength(sec: number): string {

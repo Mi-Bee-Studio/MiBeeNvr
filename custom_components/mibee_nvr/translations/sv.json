@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Anslut Home Assistant till din MiBee NVR.",
+        "data": {
+          "host": "Värd",
+          "port": "Port (webbgränssnitt, standard 9090)",
+          "username": "Användarnamn",
+          "password": "Lösenord",
+          "verify_ssl": "Verifiera SSL-certifikat",
+          "rtsp_port": "RTSP-utport (standard 8554)"
+        }
+      },
+      "confirm_discovery": {
+        "description": "Hittade MiBee NVR på {host}:{port}. Ange dina inloggningsuppgifter för webbgränssnittet.",
+        "data": {
+          "username": "Användarnamn",
+          "password": "Lösenord",
+          "verify_ssl": "Verifiera SSL-certifikat",
+          "rtsp_port": "RTSP-utport (standard 8554)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Det gick inte att ansluta",
+      "invalid_auth": "Ogiltig autentisering"
+    },
+    "abort": {
+      "already_configured": "Den här NVR-enheten är redan konfigurerad"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "rtsp_port": "RTSP-utport",
+          "scan_interval": "Avsökningsintervall (sekunder)"
+        }
+      }
+    }
+  }
+}
